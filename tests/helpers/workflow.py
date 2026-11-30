@@ -21,9 +21,12 @@ class FakeWorkflowClient:
         self.calls = []
         self.failure = False
         self.result = None
+        self.queue = []
 
     async def call_tool(self, name, arguments, **kwargs):
         self.calls.append((name, arguments))
+        if self.queue:
+            return self.queue.pop(0)
         if name == "search" and self.result is None:
             return CallToolResult(content=[TextContent(type="text", text=json.dumps({"matches": [{"path": "app.py", "line": 1}], "total": 1}))])
         return self.result or CallToolResult(content=[TextContent(type="text", text="evidence")], is_error=self.failure)

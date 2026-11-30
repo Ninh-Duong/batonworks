@@ -97,6 +97,7 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `plans.snapshot.invalid` | WARNING | `config/private/plans.json` could not be read or parsed (`error_type` only). The Hub starts with an empty plan book. |
 | `hub.workflow.updated` | INFO | A client reported a workflow decision or finish: `request_id`, `action`, `stage`, `outcome`, `calls`, `refusals`, `tool_ms`, `elapsed_ms`. No semantic findings, references, targets or result content. |
 | `hub.workflow.refused` | INFO | Workflow scope/stage/budget/concurrency refusal: `request_id`, `stage`. No arguments or raw refusal message. |
+| `hub.workflow.auto_sync` | INFO | The Hub started its one automatic `jira__sync_ticket(force=false)` after a never-synced ticket read in an `auto_sync_missing` stage: `request_id`, `stage`. No issue key or ticket content. |
 | `hub.workflow.call` | INFO | Workflow child execution: `request_id`, `stage`, `outcome` (succeeded/failed/cancelled), `duration_ms`, configured `tool`. No arguments, evidence or model output. |
 | `tool.call.cached` | INFO | A read-only call with a `cacheSeconds` TTL was answered from the Hub result cache (or joined an identical call in flight); the child was not called. Includes `duration_ms`. |
 | `tool.call.interrupted` | WARNING | The call was cancelled before the child answered. |

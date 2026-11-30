@@ -22,7 +22,7 @@ _NODE = {
                    "tier": {"enum": ["orchestrate", "execute"]},
                    "source_coverage": {"type": "boolean"},
                    "ticket_scope": {"enum": ["primary", "related"]}, "ticket_coverage": {"type": "boolean"},
-                   "allow_missing_cache": {"type": "boolean"},
+                   "allow_missing_cache": {"type": "boolean"}, "auto_sync_missing": {"type": "boolean"},
                    "after": {"type": "object", "additionalProperties": {"type": "string"}},
                    "arguments": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"type": ["string", "integer", "boolean"]}}},
                    "reports": {"type": "object", "additionalProperties": _TARGET}},

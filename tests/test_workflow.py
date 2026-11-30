@@ -121,6 +121,8 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result_observations(CallToolResult(content=[]), 20, 2000)["complete"])
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="No access")], is_error=True)), "access")
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="Ticket not cached")], is_error=True)), "cache_missing")
+        jira_missing = "❌ WC-782 has no synced 'ticket.md'. Call jira_sync_ticket first."
+        self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text=jira_missing)], is_error=True)), "cache_missing")
         lines = ["bad", "[]", json.dumps({"event": "hub.workflow.call", "duration_ms": 20}),
                  json.dumps({"event": "hub.workflow.refused"}), json.dumps({"event": "hub.workflow.updated", "action": "finish"})]
         self.assertEqual(workflow_report(lines), ["Workflows: 1 calls, 1 refusals, 1 finished, 20 ms tool time"])

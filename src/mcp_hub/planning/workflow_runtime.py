@@ -212,6 +212,8 @@ class WorkflowRuntimeMixin:
             return result
         if name == "jira__sync_ticket" and outcome == "succeeded":
             self._allow_refreshed_ticket(plan, arguments["issue_key"])
+        if self._should_auto_sync(workflow, name, receipt):
+            return await self._auto_sync_ticket(plan, arguments, request_id, client_name, options)
         allowed = workflow.allowed_tools()
         meta: dict[str, Any] = {
             "hub_plan_id": plan.plan_id, "receipt_id": receipt.receipt_id,
@@ -221,6 +223,25 @@ class WorkflowRuntimeMixin:
         if execution is not None:
             meta["execution"] = execution
         return attach_workflow(result, meta)
+
+    def _should_auto_sync(self, workflow: Any, name: str, receipt: Any) -> bool:
+        """A never-synced ticket in an auto_sync_missing stage is synced once by the Hub (force=false only)."""
+        if name != "jira__read_ticket" or receipt.error_kind != "cache_missing" or not receipt.issue_key:
+            return False
+        if not workflow.node().get("auto_sync_missing") or "jira__sync_ticket" not in self._call_facts:
+            return False
+        return not any(r.tool == "jira__sync_ticket" and r.issue_key == receipt.issue_key
+                       for r in workflow.receipts.values())
+
+    async def _auto_sync_ticket(self, plan: Any, arguments: dict[str, Any], request_id: str,
+                                client_name: str, options: Any = None) -> CallToolResult:
+        sync_args = {"issue_key": arguments["issue_key"], "force": False}
+        self.audit.write("hub.workflow.auto_sync", request_id=request_id, stage=plan.workflow.stage)
+        synced = await self._workflow_child_call(plan, "jira__sync_ticket", sync_args, request_id, client_name, options)
+        policy.record(plan, "jira__sync_ticket", sync_args, result_succeeded(synced))
+        if not result_succeeded(synced):
+            return synced
+        return await self._workflow_child_call(plan, "jira__read_ticket", arguments, request_id, client_name, options)
 
     def _allow_refreshed_ticket(self, plan: Any, issue_key: str) -> None:
         """An explicitly permitted refresh allows one intentional read of the new ticket revision."""

@@ -123,6 +123,29 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("since", state["missing_inputs"])
         self.assertIn("rcid", state["missing_inputs"])
 
+    async def test_ticket_review_auto_syncs_missing_ticket_once(self):
+        pid = await create_plan(self.runtime, playbook="ticket-review", issue_key="EX-1", project=None, env=None,
+                                rcid=None, since=None, until=None)
+        missing = CallToolResult(content=[TextContent(type="text", text="❌ EX-1 has no synced 'ticket.md'. Call jira_sync_ticket first.")], is_error=True)
+        ok = CallToolResult(content=[TextContent(type="text", text="synced")])
+        ticket = CallToolResult(content=[TextContent(type="text", text="ticket facts")])
+        self.client.queue = [missing, ok, ticket]
+        result = await self.tool(pid, "jira__read_ticket", issue_key="EX-1")
+        ref = self.receipt(result)
+        self.assertEqual([name for name, _ in self.client.calls], ["read_ticket", "sync_ticket", "read_ticket"])
+        self.assertEqual(self.client.calls[1][1], {"issue_key": "EX-1", "force": False})
+        state = await self.report(pid, "ticket_reviewed", ref)
+        self.assertEqual(state["active_stage"], "confirm_sources")
+
+    async def test_failed_auto_sync_is_not_retried(self):
+        pid = await create_plan(self.runtime, playbook="ticket-review", issue_key="EX-1", project=None, env=None,
+                                rcid=None, since=None, until=None)
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Ticket not cached")], is_error=True)
+        result = await self.tool(pid, "jira__read_ticket", issue_key="EX-1")
+        self.assertTrue(result.is_error)
+        self.assertEqual([name for name, _ in self.client.calls], ["read_ticket", "sync_ticket"])
+        await self.report(pid, "cache_missing", result.meta[WORKFLOW_META]["receipt_id"])
+
     async def test_jira_ticket_read_does_not_require_log_targets(self):
         self.runtime.projects["orders"] = self.runtime.projects["orders"].__class__("orders", ("dev",), "dev")
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1", rcid=None)

@@ -219,6 +219,7 @@ def error_kind(result: Any) -> str | None:
     text = "\n".join(getattr(block, "text", "") for block in getattr(result, "content", ()) or ()).casefold()
     if any(word in text for word in ("no access", "access denied", "cannot decrypt", "unauthorized", "not configured", "forbidden")):
         return "access"
-    if any(word in text for word in ("not cached", "not synced", "cache missing", "cache is missing")):
+    if any(word in text for word in ("not cached", "not synced", "no synced", "cache missing", "cache is missing",
+                                     "sync_ticket first")):
         return "cache_missing"
     return None
