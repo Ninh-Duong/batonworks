@@ -96,7 +96,7 @@ Connect your client to `mcp-hub` using [the client guide](connecting-a-client.md
 | `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [docs/mcps/mcp-read-source.md](mcps/mcp-read-source.md) |
 | `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [docs/mcps/mcp-sqlserver.md](mcps/mcp-sqlserver.md) |
 
-For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand), then the child's own files. Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials.
+For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the child's own files, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand; it applies only where the child's own files leave a value unset). Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials.
 
 Prepare each child once:
 
