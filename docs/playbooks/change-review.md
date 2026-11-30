@@ -2,7 +2,7 @@
 id: change-review
 when: The user wants to review current workspace git changes or a newly coded feature for shared-caller impact, duplicate new functions, potential bugs requiring requester confirmation, a /ponytail simplification scan, and an end-to-end Mermaid workflow diagram.
 servers: [mcp-read-source, mcp-jira-sync]
-tools: [jira__read_ticket, jira__sync_ticket, jira__read_asset, source__index, source__find_entry, source__trace, source__callers, source__outline, source__read_symbol, source__search, source__read]
+tools: [jira__read_ticket, jira__sync_ticket, jira__read_asset, source__index, source__find_entry, source__trace, source__outline, source__read_symbol, source__search, source__read]
 max_limit: 100
 ---
 ## Goal
@@ -16,7 +16,7 @@ Review uncommitted workspace git changes (or a newly coded feature) across confi
 3. **Bind sources and changed paths.** Ensure at least one registered source alias (`be_project`, `db_project`, `fe_project` from `status.source_choices`) and `changed_paths` are bound in `hub__plan` or `hub__workflow(action="provide_input")`. Once the first `source__*` call runs, the selected repositories and `changed_paths` are locked; start a new scoped plan to widen them.
 4. **Analyze shared-caller impact and duplicate functions (`impact_scan`).**
    - Use `source__outline(project, path)` or `source__read(project, path, start_line, max_lines)` on `changed_paths` to inspect every changed and newly added symbol.
-   - For every **modified** function, method, stored procedure, or endpoint, trace all direct callers with `source__callers(project, symbol, limit)` (exact call-graph lookup for indexed C#/.proto projects) and complement with `source__search(project, query, glob, limit)` across BE, DB, and FE aliases (including SQL/SP, route, and dynamic/reflection references). Use `source__trace(project, symbol)` and `source__read_symbol(project, symbol)` / `source__read` on discovered caller paths to verify whether shared callers are affected or broken by signature, contract, nullability, exception, or behavioral changes.
+   - For every **modified** function, method, stored procedure, or endpoint, find callers with `source__trace(project, symbol)` and `source__search(project, query, glob, limit)` across BE, DB, and FE aliases (including SQL/SP, route, and dynamic/reflection references). Use `source__read_symbol(project, symbol)` / `source__read` on discovered caller paths to verify whether shared callers are affected or broken by signature, contract, nullability, exception, or behavioral changes.
    - For every **newly added** function or helper, search the codebase with `source__search` (symbol and text), `source__find_entry`, and `source__outline` in related modules to verify whether equivalent functionality already exists. Report concrete reuse candidates and explain why a new function was introduced instead of reusing existing code.
    - Call `source__index(project)` only if an indexed repository's graph needs a freshness check; never pass `force=true` inside a playbook workflow.
    - Ensure source evidence is read from every selected source alias (`source_coverage`), then report `impact_analyzed` with actual `impact_scan` receipts to enter Gate 1 (`confirm_risks`).
@@ -50,7 +50,7 @@ Respond in the user's language and preserve technical identifiers.
 ## Never
 
 - Never edit workspace files or apply `/ponytail` suggestions before the user explicitly confirms them.
-- Never claim complete repository-wide caller coverage from bounded `source__search` alone; distinguish exact graph callers (`source__callers`) from bounded text search (`<= 500` files).
+- Never claim complete repository-wide caller coverage from bounded `source__search` alone; distinguish call-graph results (`source__trace`) from bounded text search (`<= 500` files); the reverse-lookup tool `source__callers` is not exposed yet.
 - Never pass `force=true` to `source__index` inside the workflow, never read unselected repositories, and never include secrets or absolute local paths in reports.
 
 ## Workflow definition
@@ -140,7 +140,6 @@ Respond in the user's language and preserve technical identifiers.
         "source__index",
         "source__find_entry",
         "source__trace",
-        "source__callers",
         "source__outline",
         "source__read_symbol",
         "source__search",
@@ -163,7 +162,6 @@ Respond in the user's language and preserve technical identifiers.
       "evidence_any": [
         "source__read",
         "source__read_symbol",
-        "source__callers",
         "source__outline",
         "source__trace"
       ],
@@ -178,7 +176,6 @@ Respond in the user's language and preserve technical identifiers.
         "source__read_symbol",
         "source__outline",
         "source__search",
-        "source__callers",
         "source__trace"
       ],
       "tier": "execute",

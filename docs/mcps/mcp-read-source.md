@@ -16,7 +16,6 @@ All tools are read-only (`readOnlyHint=true`) except `source__register_project`,
 | `source__index` | `project`, optional `force` | `{branch,commit,ai_context,files_seen,parsed,unchanged_content,removed,seeded_from_other_branch,elapsed_ms,indexed,entries}`; checks or incrementally refreshes the encrypted `ai-context/` graph. `force=true` is blocked inside playbook workflows. |
 | `source__find_entry` | `project`, `query`, optional `kind` (`http`, `grpc`, `mediatr`), `limit` (1–100, default 20) | `{matches:[{id,kind,name,handler,path,line,end_line,score}],total}` |
 | `source__trace` | `project`, `entry`, optional `max_depth`, `include_external` | Plain-text call tree (`file:start-end`, DI/gRPC/MediatR/override resolution, capped at 3,000 lines) |
-| `source__callers` | `project`, `symbol`, optional `limit` (1–100, default 50) | `{target,callers:[{caller,kind,path,start_line,end_line,call_lines,via,confidence,ambiguous,stale}],total,truncated}`; reverse lookup of indexed callers (direct, DI, gRPC, MediatR, and untyped `possible` matches) |
 | `source__outline` | `project`, relative `path` | Plain-text file outline listing types, methods, signatures, and line ranges |
 | `source__read_symbol` | `project`, `symbol`, optional `start_line` | `{symbol,kind,path,start_line,end_line,signature,content,read_from,read_to,stale,next_start_line?}`; reads at most 200 lines per call |
 | `source__search` | `project`, `query`, optional `glob`, `limit` (1–100, default 50), `mode` (`auto`, `symbol`, `text`) | `{source,matches:[{path,line,text}],total,truncated}`; symbol lookup in `ai-context` or bounded case-insensitive text scan |
@@ -27,7 +26,7 @@ Search is case-insensitive substring matching. Globs are relative and cannot con
 
 ## Hub result cache
 
-Shared rules: [Hub result cache](README.md#hub-result-cache). Defaults here: 120 s for `source__check_connection`; none for `source__index`, `source__find_entry`, `source__trace`, `source__callers`, `source__outline`, `source__read_symbol`, `source__search`, and `source__read`, because the user may be editing the files. Never repeat an identical search or read within a task, and call `source__check_connection` only to explain a failed call.
+Shared rules: [Hub result cache](README.md#hub-result-cache). Defaults here: 120 s for `source__check_connection`; none for `source__index`, `source__find_entry`, `source__trace`, `source__outline`, `source__read_symbol`, `source__search`, and `source__read`, because the user may be editing the files. Never repeat an identical search or read within a task, and call `source__check_connection` only to explain a failed call.
 
 ## Setup and diagnostics
 

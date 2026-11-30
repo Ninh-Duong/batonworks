@@ -249,11 +249,6 @@
         },
         {
           "server": "mcp-read-source",
-          "name": "source__callers",
-          "exposeAs": "source__callers"
-        },
-        {
-          "server": "mcp-read-source",
           "name": "source__outline",
           "exposeAs": "source__outline"
         },
