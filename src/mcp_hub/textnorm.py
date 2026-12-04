@@ -1,7 +1,11 @@
-"""Text folding for matching: lower case and no diacritics. Leaf module: no mcp_hub imports."""
+"""Text helpers shared by every layer: folding for matching (lower case, no diacritics) and one ISO-8601 parser.
+Leaf module: no mcp_hub imports.
+"""
 from __future__ import annotations
 
 import unicodedata
+from datetime import datetime
+from typing import Any
 
 
 def fold(text: str) -> str:
@@ -12,3 +16,13 @@ def fold(text: str) -> str:
     """
     text = text.replace("\u0111", "d").replace("\u0110", "D")
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c)).casefold()
+
+
+def parse_iso(value: Any) -> datetime | None:
+    """An ISO-8601 date-time (a trailing `Z` means UTC) as the parser reads it, naive when it has no offset; None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None

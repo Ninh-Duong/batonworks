@@ -2,7 +2,7 @@
 
 **Feature Branch**: `010-setup-reliability-hardening`
 **Created**: `2026-12-02`
-**Status**: `Draft`
+**Status**: `In Verification`
 **Input**: Repository review of 2026-12-02 (Spec Kit feature review for bottlenecks and latent bugs, plus a `/ponytail` over-engineering audit). The user reported that installing mcp-hub on another Windows PC often fails or appears frozen, that a non-technical user cannot tell from the Setup output what is happening or what to do next, and that configuration files must always exist after installation so the user only fills in values.
 
 ## Executive Summary
@@ -276,13 +276,13 @@ Docs list OpenCode as a provider, spec 007 records that `source__callers` is tem
 - [ ] **AC-2**: During step 3 the console shows a new line at least every 20 seconds; `logs/setup-*.log` contains uv and winget output and no configuration values.
 - [ ] **AC-3**: A simulated network failure during the uv download ends with `FAILED`, `Why:`, `Next:` and the log path, and no stack trace.
 - [ ] **AC-4**: After Setup, every file listed in FR-008 exists with all template keys; a second Setup run leaves a filled file byte-for-byte unchanged.
-- [ ] **AC-5**: The status app Config tab opens `projects.json` and `agents.json` while the Hub is stopped and shows "cannot be checked" for Jira.
-- [ ] **AC-6**: The end-user `.venv` contains no `pytest`, `ruff`, `coverage` or `PySide6`; `scripts/build_desktop.py` still builds and verifies the installer.
-- [ ] **AC-7**: `hub__approve_job` is not in the tool list; the approve-during-cancel race test and the reject-cancels-job test pass.
-- [ ] **AC-8**: Redaction tests for `structuredContent` and embedded resources, the planless `hub__get_full_result` refusal, the concurrent repeat refusal and the string `limit` refusal pass.
-- [ ] **AC-9**: A concurrent `hub__status` returns within 1 second while a catastrophic regex search runs over a large stored result.
-- [ ] **AC-10**: `git grep` finds no references to the removed symbols outside history docs.
-- [ ] **AC-11**: `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass.
+- [X] **AC-5**: The status app Config tab opens `projects.json` and `agents.json` while the Hub is stopped and shows "cannot be checked" for Jira.
+- [X] **AC-6**: The end-user `.venv` contains no `pytest`, `ruff`, `coverage` or `PySide6`; `scripts/build_desktop.py` still builds and verifies the installer.
+- [X] **AC-7**: `hub__approve_job` is not in the tool list; the approve-during-cancel race test and the reject-cancels-job test pass.
+- [X] **AC-8**: Redaction tests for `structuredContent` and embedded resources, the planless `hub__get_full_result` refusal, the concurrent repeat refusal and the string `limit` refusal pass.
+- [X] **AC-9**: A concurrent `hub__status` returns within 1 second while a catastrophic regex search runs over a large stored result.
+- [X] **AC-10**: `git grep` finds no references to the removed symbols outside history docs.
+- [X] **AC-11**: `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass.
 
 ## Success Criteria
 

@@ -10,6 +10,7 @@ from typing import Any
 
 from ..jsonio import read_json
 from ..audit import AuditLog
+from ..child_logs import DEFAULT_MAX_BYTES, CappedLog, pipe_into
 from ..settings import BitnetSettings
 from .client import BitnetClient
 
@@ -33,13 +34,35 @@ def _spawn_process(
     popen: Callable[..., subprocess.Popen],
     cmd: list[str],
     log_path: Path,
-) -> tuple[subprocess.Popen, Any]:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_file = open(log_path, "a", encoding="utf-8")
+    max_bytes: int = DEFAULT_MAX_BYTES,
+) -> tuple[subprocess.Popen, CappedLog]:
+    """Start the process with its stderr drained into a size-capped log (rotated to `bitnet.log.1`)."""
+    log = CappedLog(log_path, max_bytes)
+    errlog = pipe_into(log, "bitnet")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     kwargs: dict[str, Any] = {"creationflags": flags} if flags else {}
-    proc = popen(cmd, stdout=subprocess.DEVNULL, stderr=log_file, **kwargs)
-    return proc, log_file
+    try:
+        proc = popen(cmd, stdout=subprocess.DEVNULL, stderr=errlog, **kwargs)
+    except BaseException:
+        log.close()
+        raise
+    finally:
+        errlog.close()  # the child holds its own copy; the pump thread ends when that one closes
+    return proc, log
+
+
+async def _end_cancelled_spawn(spawn: asyncio.Future[tuple[subprocess.Popen, CappedLog]]) -> None:
+    """A start was cancelled while its spawn thread ran; the thread cannot be cancelled, so wait for it and end
+    the process it started, or llama-server would keep running with nobody to stop it."""
+    try:
+        proc, log = await spawn
+    except Exception:
+        return
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    log.close()
 
 
 class Sidecar:
@@ -66,7 +89,7 @@ class Sidecar:
         self.state: str = "off"
         self._restarts: int = 0
         self._process: subprocess.Popen | None = None
-        self._log_file: Any = None
+        self._log_file: CappedLog | None = None
         self._task: asyncio.Task[None] | None = None
         self._stopped: bool = False
 
@@ -137,7 +160,12 @@ class Sidecar:
     async def _try_spawn(self, cmd: list[str]) -> bool:
         try:
             log_path = self.log_dir / "bitnet.log"
-            proc, log_file = await asyncio.to_thread(_spawn_process, self._popen, cmd, log_path)
+            spawn = asyncio.ensure_future(asyncio.to_thread(_spawn_process, self._popen, cmd, log_path))
+            try:
+                proc, log_file = await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                await _end_cancelled_spawn(spawn)
+                raise
             self._process, self._log_file = proc, log_file
             return True
         except Exception as exc:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from tests.helpers.fakes import FakeProtector
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, UTC
 from pathlib import Path
@@ -205,6 +206,105 @@ class JobStoreTest(unittest.TestCase):
         plain_req = self.store.get_request(plain_id)
         self.assertIsNone(plain_req["since"])
         self.assertIsNone(plain_req["until"])
+
+
+class _CountingProtector(FakeProtector):
+    def __init__(self) -> None:
+        self.unprotected = 0
+
+    def unprotect(self, data: bytes) -> bytes:
+        self.unprotected += 1
+        return super().unprotect(data)
+
+
+class JobStoreScaleTest(unittest.TestCase):
+    """P7/P8: paging decrypts a result once; the queue is counted in SQL; the lookups have indexes."""
+
+    def setUp(self) -> None:
+        from mcp_hub.jobs.store import JobStore
+
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.protector = _CountingProtector()
+        self.now = datetime(2026, 10, 28, tzinfo=UTC)
+        self.store = JobStore(Path(self.temp.name) / "jobs.sqlite3", protector=self.protector, clock=lambda: self.now)
+        self.addCleanup(self.store.close)
+
+    def test_paging_one_result_decrypts_it_once(self) -> None:
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"rows": ["x" * 50] * 100})
+        before = self.protector.unprotected
+        pages = [self.store.get_detail_page(job_id, "logs-1", offset=offset, limit=1000) for offset in (0, 1000, 2000)]
+        self.assertEqual(self.protector.unprotected - before, 1)
+        self.assertTrue(pages[0]["content"].startswith('{"rows":'))
+
+    def test_a_replaced_result_is_read_again_not_served_from_the_cache(self) -> None:
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "old"})
+        self.assertIn("old", self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)["content"])
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "new"})
+        self.assertIn("new", self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)["content"])
+
+    def test_an_expired_result_is_not_served_from_the_cache(self) -> None:
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "kept"})
+        self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)
+        self.now += timedelta(days=31)
+        with self.assertRaises(KeyError):
+            self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)
+
+    def _page_decrypts(self, job_id: str) -> int:
+        before = self.protector.unprotected
+        self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)
+        return self.protector.unprotected - before
+
+    def test_the_decrypted_page_is_dropped_by_a_purge_and_by_an_approval_expiry(self) -> None:
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "kept"})
+        self.assertEqual(self._page_decrypts(job_id), 1)
+        self.assertEqual(self._page_decrypts(job_id), 0)  # served from the cache
+        self.store.purge_expired()
+        self.assertEqual(self._page_decrypts(job_id), 1)  # the purge dropped the plaintext
+        self.store.transition_job(job_id, "running", event="job.started")
+        self.store.transition_job(job_id, "awaiting_approval", event="job.awaiting_approval")
+        self.assertEqual(self._page_decrypts(job_id), 0)  # cached again
+        self.now += timedelta(hours=1)
+        self.store.expire_awaiting_approval(timedelta(minutes=1), job_id=job_id)
+        self.assertEqual(self._page_decrypts(job_id), 1)
+
+    def test_the_decrypted_page_is_dropped_after_a_short_time(self) -> None:
+        from unittest.mock import patch
+
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "kept"})
+        with patch("mcp_hub.jobs.store._DETAIL_CACHE_SECONDS", 0.05):
+            self.assertEqual(self._page_decrypts(job_id), 1)
+            time.sleep(0.4)  # the timer has dropped the plaintext, with no further read
+            self.assertEqual(self._page_decrypts(job_id), 1)
+
+    def test_closing_the_store_drops_the_decrypted_page_and_its_timer(self) -> None:
+        job_id = self.store.create_job(project="orders", question="check")
+        self.store.save_encrypted_result(job_id, "logs-1", {"v": "kept"})
+        self._page_decrypts(job_id)
+        self.store.close()
+        self.assertIsNone(self.store._detail_cache)
+        self.assertIsNone(self.store._detail_timer)
+
+    def test_jobs_are_counted_by_state_without_listing_them(self) -> None:
+        first = self.store.create_job(project="orders", question="a")
+        self.store.create_job(project="orders", question="b")
+        self.store.transition_job(first, "running", event="job.started")
+        self.assertEqual(self.store.count_jobs_by_state("queued"), 1)
+        self.assertEqual(self.store.count_jobs_by_state("running"), 1)
+        with self.assertRaises(ValueError):
+            self.store.count_jobs_by_state("nope")
+
+    def test_state_and_time_lookups_have_indexes(self) -> None:
+        indexed = {row[1] for row in self.store._connection.execute("SELECT * FROM pragma_index_list('jobs')")}
+        self.assertTrue({"jobs_state_idx", "jobs_created_idx", "jobs_expires_idx"} <= indexed)
+        plan = " ".join(str(tuple(row)) for row in self.store._connection.execute(
+            "EXPLAIN QUERY PLAN SELECT job_id FROM jobs WHERE state='queued'"))
+        self.assertIn("jobs_state_idx", plan)
 
 
 if __name__ == "__main__":

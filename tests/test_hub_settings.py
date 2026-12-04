@@ -75,13 +75,36 @@ class HubSettingsTest(unittest.TestCase):
                 hub_settings.set_server_enabled(server_id, True)
         self.assertFalse(self.hub_json.exists())
 
+    def test_opening_a_child_file_uses_the_shared_create_only_copy(self) -> None:
+        with patch.object(hub_settings.private_templates, "copy_if_missing", return_value="created") as copy:
+            target = hub_settings.prepare_child_config("mcp-jira-sync")
+        self.assertEqual(copy.call_args.args[0].target, target)
+        self.assertEqual(copy.call_args.args[0].template, self.root / "config" / "mcps" / "mcp-jira-sync.example.json")
+
+    def test_private_files_are_created_from_their_templates_and_never_overwritten(self) -> None:
+        for name in hub_settings.PRIVATE_FILES:
+            (self.root / "config" / f"{name}.example.json").write_text(f'{{"template": "{name}"}}', encoding="utf-8")
+            target = hub_settings.prepare_private_file(name)
+            self.assertEqual(target, self.private / f"{name}.json")
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"template": name})
+            target.write_text('{"kept": true}', encoding="utf-8")
+            hub_settings.prepare_private_file(name)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"kept": True})
+
+    def test_other_private_files_and_missing_templates_are_refused(self) -> None:
+        with self.assertRaises(KeyError):
+            hub_settings.prepare_private_file("service")
+        with self.assertRaisesRegex(config.ConfigError, "No template"):
+            hub_settings.prepare_private_file("projects")
+        self.assertFalse((self.private / "projects.json").exists())
+
     def test_tracking_is_saved_for_every_start_and_removed_when_off(self) -> None:
         self.write_hub_json({"version": 1, "servers": {}, "features": {}})
-        hub_settings.set_activity_ui(True)
+        hub_settings.set_extension(ACTIVITY_UI, True)
         self.assertTrue(hub_settings.read_settings().activity_ui)
         self.assertEqual(saved_extensions(self.hub_json), frozenset({ACTIVITY_UI}))
         config.load_config()  # the saved mode never breaks the config schema
-        hub_settings.set_activity_ui(False)
+        hub_settings.set_extension(ACTIVITY_UI, False)
         self.assertNotIn("extensions", json.loads(self.hub_json.read_text(encoding="utf-8")))
 
     def test_set_extension_manages_extensions_list_and_validates(self) -> None:
@@ -118,7 +141,7 @@ class HubSettingsTest(unittest.TestCase):
             self.assertFalse(settings.editable)
             self.assertTrue(settings.activity_ui)
             self.assertEqual(settings.servers, (ServerSwitch("mcp-server-logs", False),))
-            for change in (lambda: hub_settings.set_activity_ui(False),
+            for change in (lambda: hub_settings.set_extension(ACTIVITY_UI, False),
                            lambda: hub_settings.set_server_enabled("mcp-server-logs", True)):
                 with self.assertRaises(config.ConfigError):
                     change()
@@ -127,7 +150,7 @@ class HubSettingsTest(unittest.TestCase):
         for content, error in (("not json", "Could not read"), ("[]", "must be an object")):
             self.hub_json.write_text(content, encoding="utf-8")
             with self.subTest(content=content), self.assertRaisesRegex(config.ConfigError, error):
-                hub_settings.set_activity_ui(True)
+                hub_settings.set_extension(ACTIVITY_UI, True)
         self.write_hub_json({"version": 1, "servers": {"mcp-server-logs": "on"}, "features": {}})
         with self.assertRaises(config.ConfigError):
             hub_settings.set_server_enabled("mcp-server-logs", False)
@@ -135,7 +158,7 @@ class HubSettingsTest(unittest.TestCase):
     def test_a_failed_write_leaves_the_old_file_and_no_temporary_file(self) -> None:
         self.write_hub_json({"version": 1, "servers": {}, "features": {}})
         with patch("mcp_hub.jsonio.os.replace", side_effect=OSError("locked")), self.assertRaises(OSError):
-            hub_settings.set_activity_ui(True)
+            hub_settings.set_extension(ACTIVITY_UI, True)
         self.assertNotIn("extensions", json.loads(self.hub_json.read_text(encoding="utf-8")))
         self.assertEqual(list(self.private.glob(".hub-*")), [])
 

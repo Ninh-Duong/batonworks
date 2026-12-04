@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from mcp_hub.bitnet.sidecar import Sidecar, read_install, _spawn_process
+from mcp_hub.child_logs import CappedLog
 from mcp_hub.settings import BitnetSettings
 
 
@@ -96,9 +98,43 @@ class TestBitnetSidecar(unittest.IsolatedAsyncioTestCase):
         log_file = self.root / "bitnet.log"
         proc, handle = _spawn_process(fake_popen, ["cmd"], log_file)
         self.assertIsNotNone(proc)
-        self.assertFalse(handle.closed)
+        self.assertIsInstance(handle, CappedLog)
         handle.close()
         fake_popen.assert_called_once()
+
+    def test_the_sidecar_log_is_size_capped(self) -> None:
+        # P9: the child's stderr goes through a capped log, not a file that grows without bound.
+        def popen(cmd: list[str], **kwargs: Any) -> FakeProcess:
+            stderr = kwargs["stderr"]
+            stderr.write("x" * 400)
+            stderr.flush()
+            return FakeProcess()
+
+        log_path = self.root / "capped" / "bitnet.log"
+        _proc, handle = _spawn_process(popen, ["cmd"], log_path, max_bytes=300)
+        deadline = time.monotonic() + 3
+        while not log_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        handle.close()
+        self.assertLessEqual(log_path.stat().st_size, 300)
+
+    async def test_stopping_during_a_slow_spawn_ends_the_process_it_started(self) -> None:
+        # P9: the spawn runs on a thread; a cancelled start must not leave llama-server running.
+        gate, started, proc = threading.Event(), threading.Event(), FakeProcess()
+
+        def slow_popen(cmd: list[str], **kwargs: Any) -> FakeProcess:
+            started.set()
+            gate.wait(5)
+            return proc
+
+        self.sidecar = Sidecar(self.root, BitnetSettings(), MagicMock(), popen=slow_popen, client=SidecarFakeClient())
+        await self.sidecar.start()
+        await asyncio.to_thread(started.wait, 5)
+        asyncio.get_running_loop().call_later(0.1, gate.set)
+        await self.sidecar.stop()
+        await asyncio.sleep(0.3)
+        self.assertTrue(proc.killed)
 
     async def test_not_installed_sets_unavailable(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -128,11 +128,6 @@ def remaining_keys(gaps: tuple[MissingGroup, ...], sources: Mapping[str, str] | 
     return tuple(missing)
 
 
-def missing_keys(groups: tuple[Group, ...], values: dict[str, Any]) -> tuple[str, ...]:
-    """Key paths still empty for the groups that no alternative satisfies, from the closest alternative."""
-    return remaining_keys(missing_groups(groups, values))
-
-
 def parse_source_report(payload: Any) -> dict[str, str] | None:
     """A child's `config_status` result `{"groups": {"<id>": "<source>"}}`, or None when it has another shape."""
     groups = payload.get("groups") if isinstance(payload, dict) else None

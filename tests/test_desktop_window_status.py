@@ -625,6 +625,60 @@ class StatusWindowTest(unittest.TestCase):
         self.assertTrue(any("Opened. Save the file" in text for text in texts(page.rows, whole=True)))
         self.assertNotIn(str(self.store.config_file), " ".join(texts(page.rows, whole=True)))
 
+    def test_the_config_tab_lists_the_projects_and_agents_files_and_opens_them_through_the_hub(self) -> None:
+        self.open_config_tab()
+        page = self.window.config_page
+        self.assertEqual(list(page.file_items), ["projects", "agents"])
+        self.assertTrue(any("projects.json" in text for text in texts(page.file_rows, whole=True)))
+        opened: list[str] = []
+        with patch.object(system, "open_file", side_effect=opened.append):
+            page.file_items["agents"][1].click()
+            self.window.process_results()
+        self.assertEqual((self.store.prepared_files, opened), (["agents"], ["/private/agents.json"]))
+        self.assertTrue(any("Opened. Save the file" in text for text in texts(page.file_rows, whole=True)))
+
+    def test_a_stopped_hub_still_opens_the_provisioned_files_from_disk(self) -> None:
+        self.window.apply(HubSnapshot(hub="stopped"))
+        page = self.window.config_page
+        self.assertTrue(page.file_items["projects"][1].isEnabled())
+        opened: list[str] = []
+        with (
+            patch.object(system, "local_private_file", return_value="local/projects.json") as local,
+            patch.object(system, "open_file", side_effect=opened.append),
+        ):
+            page.file_items["projects"][1].click()
+            self.window.process_results()
+        local.assert_called_once_with("projects.json")
+        self.assertEqual((self.store.prepared_files, opened), ([], ["local/projects.json"]))
+
+    def test_a_stopped_hub_without_the_file_says_to_start_it_once(self) -> None:
+        self.window.apply(HubSnapshot(hub="stopped"))
+        page = self.window.config_page
+        with patch.object(system, "local_private_file", side_effect=OSError("missing")):
+            page.file_items["projects"][1].click()
+            self.window.process_results()
+        self.assertTrue(any("Hub is stopped" in text for text in texts(page.file_rows, whole=True)))
+
+    def test_child_rows_stay_after_the_hub_stops_and_open_from_disk(self) -> None:
+        self.open_config_tab()
+        self.window.apply(HubSnapshot(hub="stopped"))
+        page = self.window.config_page
+        self.assertTrue(any("cannot be checked" in text.lower() for text in texts(page.rows, whole=True)))
+        button = page.items["mcp-server-logs"][1]
+        self.assertTrue(button.isEnabled())
+        with (
+            patch.object(system, "local_private_file", return_value="local/child.json") as local,
+            patch.object(system, "open_file"),
+        ):
+            button.click()
+            self.window.process_results()
+        local.assert_called_once_with("mcps/mcp-server-logs.json")
+        self.assertEqual(self.store.prepared, [])
+
+    def test_the_note_says_a_childs_own_file_takes_priority(self) -> None:
+        self.open_config_tab()
+        self.assertIn("takes priority", self.window.config_page.note.text())
+
     def test_a_failed_hub_request_or_editor_is_reported_on_the_row(self) -> None:
         self.open_config_tab()
         page = self.window.config_page

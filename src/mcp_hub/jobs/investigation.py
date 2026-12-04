@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .common import cancel_all, store_call
+from .policy import offers_tool, requires_approval
 from .tools import build_deterministic_args, limit_text
 
 import asyncio
@@ -150,7 +151,7 @@ class InvestigationMixin:
             provider=provider,
             save_result=self.store.save_encrypted_result,
             call_tool=self._call_child_tool,
-            tool_filter=self.policy.offers_tool,
+            tool_filter=offers_tool,
             condenser=self._observed_condenser(),
             condense_min_chars=self.condense_min_chars,
             condense_timeout_seconds=self.condense_timeout_seconds,
@@ -218,7 +219,7 @@ class InvestigationMixin:
         tool: Any,
         source_id: str,
     ) -> CallToolResult:
-        if not self.policy.offers_tool(tool):
+        if not offers_tool(tool):
             raise SpecialistError("This tool is not offered to investigation specialists")
         async with self._tool_count_lock:
             count = self._tool_counts.get(job_id, 0) + 1
@@ -227,7 +228,7 @@ class InvestigationMixin:
             raise SpecialistError(
                 f"Job reached the {self.limits.max_child_calls} child-tool call limit; answer with the evidence you have"
             )
-        if self.policy.requires_approval(name, read_only_hint=is_read_only_tool(tool), arguments=arguments):
+        if requires_approval(name, read_only_hint=is_read_only_tool(tool), arguments=arguments):
             arguments = await self._await_approval(job_id, role, name, arguments)
         return await self._invoke_child(job_id, role, name, arguments, source_id)
 

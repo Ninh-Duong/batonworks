@@ -9,11 +9,15 @@ This folder holds tracked templates for `mcp-hub`. Real local configurations liv
 | `hub.example.json` | `config/private/hub.json` (optional overrides) | Default curated child MCPs, `repository` URLs cloned by `Setup.cmd`, `prepare` prerequisites, tool allowlists, and `cacheSeconds` defaults. Loaded at runtime and merged with `config/private/hub.json`. |
 | `projects.example.json` | `config/private/projects.json` | Safe empty starter (`{"version": 1, "projects": {}}`) valid immediately after copying. |
 | `projects.full.example.json` | `config/private/projects.json` (reference) | Complete schema example showing `default_env`, `allowed_envs`, `logs` targets, and optional `sql` database hints. |
-| `agents.example.json` | `config/private/agents.json` | Model provider, model name, and API key for each investigation role (`coordinator`, `logs`, `source`, `jira`, `pr`, `sql`). |
+| `agents.example.json` | `config/private/agents.json` | Model provider (`openai`, `gemini`, `anthropic`, `opencode`), model name, API key, and an optional `base_url` (`opencode` only) for each investigation role (`coordinator`, `logs`, `source`, `jira`, `pr`, `sql`). A role with an empty `api_key` stays unconfigured. |
 | `client_profiles.example.json` | `config/private/client_profiles.json` (optional override) | Per-AI-client execution modes (`multi_agent` / `single_agent`) and allowed orchestrate/execute models used by `hub__plan`. |
-| `mcps/mcp-*.example.json` | `config/private/mcps/<server-id>.json` (optional override) | Launch settings and empty credential sections (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`) for each default child MCP. |
+| `mcps/mcp-*.example.json` | `config/private/mcps/<server-id>.json` (optional override) | Launch settings and empty credential sections (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`) for each default child MCP. A child's own files take priority over this file, per value. |
 | `mcps/example.example.json` | `config/private/mcps/<id>.json` | Minimal `stdio` template for adding a custom child MCP ([adding-a-child-mcp.md](../docs/adding-a-child-mcp.md)). |
 | `mcps/example-http.example.json` | `config/private/mcps/<id>.json` | Minimal `streamable-http` template for adding a remote HTTPS or loopback HTTP child MCP. |
+
+## Provisioning the private files
+
+`uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `hubctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 6 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
 
 ## Important: `config/private/hub.json` overlay rules
 

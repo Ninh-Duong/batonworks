@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import unicodedata
 import unittest
+from datetime import UTC, datetime, timedelta
 
-from mcp_hub.textnorm import fold
+from mcp_hub.textnorm import fold, parse_iso
 
 
 def _legacy_bitnet_fold(text: str) -> str:
@@ -34,6 +35,20 @@ class FoldTest(unittest.TestCase):
             with self.subTest(sample=sample):
                 self.assertEqual(fold(sample), _legacy_bitnet_fold(sample))
                 self.assertEqual(fold(sample), _legacy_plan_merge_fold(sample))
+
+
+class ParseIsoTest(unittest.TestCase):
+    def test_a_trailing_z_means_utc(self) -> None:
+        self.assertEqual(parse_iso("2026-11-25T01:00:00Z"), datetime(2026, 11, 25, 1, tzinfo=UTC))
+
+    def test_an_offset_is_kept_and_a_missing_offset_stays_naive(self) -> None:
+        self.assertEqual(parse_iso("2026-11-25T08:00:00+07:00").utcoffset(), timedelta(hours=7))
+        self.assertIsNone(parse_iso("2026-11-25T01:00:00").tzinfo)
+
+    def test_text_that_is_not_a_date_time_gives_none(self) -> None:
+        for value in ("yesterday", "", None, 5):
+            with self.subTest(value=value):
+                self.assertIsNone(parse_iso(value))
 
 
 if __name__ == "__main__":

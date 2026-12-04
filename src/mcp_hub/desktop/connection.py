@@ -1,7 +1,7 @@
 """How the app finds the Hub: the connection file the Hub service writes at every start.
 
-The app never reads the Hub's checkout or `config/private/`. The file holds the Hub's loopback URL and
-bearer token; the token is read in process, only ever sent to the Hub, and never displayed or logged.
+The app never reads the Hub's checkout or `config/private/`. The file holds the Hub's loopback URL,
+bearer token, and checkout folder (`root`, only to open the private files while the Hub is stopped); the token is read in process, only ever sent to the Hub, and never displayed or logged.
 Its path matches `service_config.connection_file()` on the Hub side.
 """
 from __future__ import annotations
@@ -35,6 +35,16 @@ def connection_path() -> Path:
         return Path(private).resolve() / "connection.json"
     data = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "state")
     return Path(data) / "mcp-hub" / "connection.json"
+
+
+def hub_root(path: Path | None = None) -> Path | None:
+    """The checkout folder the Hub recorded at its last start, or None when there is no such record."""
+    try:
+        value = json.loads((path or connection_path()).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    root = value.get("root") if isinstance(value, dict) else None
+    return Path(root) if isinstance(root, str) and root else None
 
 
 def load_connection(path: Path | None = None) -> Connection:

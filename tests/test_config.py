@@ -267,7 +267,7 @@ class LoadConfigTest(unittest.TestCase):
                 self.load(self.server(), features=features)
 
     def test_hub_tool_prefix_is_reserved(self) -> None:
-        for name in ("hub__status", "hub__approve_job"):
+        for name in ("hub__status", "hub__cancel_job"):
             with self.subTest(name=name), self.assertRaisesRegex(ConfigError, "reserved"):
                 self.load(self.server(), features={"f": {"enabled": True, "tools": [
                     {"server": "child", "name": "t", "exposeAs": name},

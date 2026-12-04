@@ -4,7 +4,7 @@ The optional `bitnet` extension runs a local 1-bit quantized model (Microsoft Bi
 
 1. **Deterministic planning assistant:** When a client calls `hub__plan` or an issue investigation job is created, the planner inspects the natural-language task to detect the best playbook, the target environment, candidate child MCPs, and absolute time windows (`since` / `until`), filling missing fields before execution.
 2. **Result condenser:** Works alongside core structural JSON/table compaction (which runs even without BitNet, above `settings.bitnet.condenseMinChars`, default 9,000 chars). BitNet model line selection runs only for oversized multi-line unstructured text, while original non-lossless outputs are saved in memory for `hub__get_full_result`.
-3. **Offline draft summarizer:** In cross-system issue investigation jobs, if no external cloud model provider (OpenAI, Anthropic, Gemini) is configured, specialists for logs and SQL execute deterministic read-only queries, and the local BitNet model generates an offline draft summary (`Draft (local model):\n...`) marked as `partial`.
+3. **Offline draft summarizer:** In cross-system issue investigation jobs, if no external cloud model provider (OpenAI, Anthropic, Gemini, OpenCode) is configured, specialists for logs and SQL execute deterministic read-only queries, and the local BitNet model generates an offline draft summary (`Draft (local model):\n...`) marked as `partial`.
 
 ## Install from the desktop app
 

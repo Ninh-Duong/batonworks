@@ -5,6 +5,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Download with retries, hashing, and the uv version check (this file only defines functions).
+. (Join-Path $PSScriptRoot "setup-common.ps1")
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $pythonVersion = (Get-Content -LiteralPath (Join-Path $repoRoot ".python-version") -Raw).Trim()
@@ -26,8 +28,10 @@ if (Test-Path -LiteralPath $localUv -PathType Leaf) {
     $uvPath = $localUv
 } else {
     $uvCommand = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($uvCommand) {
+    if ($uvCommand -and (Test-UvAtLeast -UvPath $uvCommand.Source -Minimum ([version]$uvVersion))) {
         $uvPath = $uvCommand.Source
+    } elseif ($uvCommand) {
+        [Console]::Error.WriteLine("[mcp-hub] The uv on PATH is older than $uvVersion; using the pinned copy in the repository-local .tools directory.")
     }
 }
 
@@ -70,8 +74,8 @@ try {
         $installerPath = Join-Path $uvDirectory "uv-installer.ps1"
         try {
             [Console]::Error.WriteLine("[mcp-hub] Installing uv $uvVersion into the repository-local .tools directory.")
-            Invoke-WebRequest -Uri "https://astral.sh/uv/$uvVersion/install.ps1" -OutFile $installerPath -UseBasicParsing
-            $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            Invoke-Download -Uri "https://astral.sh/uv/$uvVersion/install.ps1" -OutFile $installerPath
+            $installerHash = Get-Sha256Hex -Path $installerPath
             if ($installerHash -ne $uvInstallerSha256) {
                 throw "The downloaded uv $uvVersion installer does not match its pinned SHA-256; it was not run."
             }
@@ -105,19 +109,15 @@ try {
 
 Set-Location -LiteralPath $repoRoot
 if ($Prepare) {
-    & $uvPath sync --locked --python $pythonVersion
+    # No default groups: an end user's environment has neither the QC tools nor Qt (the status app has its own copy).
+    # --inexact: packages that are already installed but not locked for this sync (a developer's ruff, coverage, or Qt) stay;
+    # an exact sync would remove them on every hubctl install, start, and restart.
+    & $uvPath sync --locked --no-default-groups --inexact --python $pythonVersion
     if ($LASTEXITCODE -eq 0) {
         # The service launcher compares this with uv.lock to see whether the environment is current.
         $lockFile = Join-Path $repoRoot "uv.lock"
         if (Test-Path -LiteralPath $lockFile -PathType Leaf) {
-            # Plain .NET hashing: a hidden powershell.exe started by hubctl can lack the Utility module.
-            $sha256 = [Security.Cryptography.SHA256]::Create()
-            try {
-                $lockBytes = [IO.File]::ReadAllBytes($lockFile)
-                $lockHash = ([BitConverter]::ToString($sha256.ComputeHash($lockBytes)) -replace "-", "").ToLowerInvariant()
-            } finally {
-                $sha256.Dispose()
-            }
+            $lockHash = Get-Sha256Hex -Path $lockFile
             [IO.File]::WriteAllText((Join-Path $repoRoot ".venv\.mcp-hub-lock.sha256"), $lockHash, [Text.Encoding]::ASCII)
         }
     }
@@ -134,7 +134,7 @@ if ($Bridge) {
     [Environment]::SetEnvironmentVariable("MCP_HUB_CLIENT_NAME", $clientLabel, "Process")
 }
 try {
-    & $uvPath run --locked --python $pythonVersion $entrypoint
+    & $uvPath run --locked --no-default-groups --python $pythonVersion $entrypoint
     $entrypointExitCode = $LASTEXITCODE
 } finally {
     if ($Bridge) {

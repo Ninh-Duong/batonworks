@@ -99,13 +99,7 @@ class ToolOfferTest(unittest.TestCase):
                 job_id = submitted["job_id"]
                 self.assertTrue(await _state_reached(runner.store, job_id, "awaiting_approval"))
                 self.assertEqual(len(runtime.calls), 1)  # the incremental sync ran without approval
-                for _ in range(400):
-                    code = runner._approval_codes.get(job_id)
-                    if code:
-                        break
-                    await asyncio.sleep(0.005)
-                self.assertTrue(code)
-                self.assertTrue((await runner.approve_job(job_id, code))["approved"])
+                self.assertTrue((await runner.resolve_pending_approval(job_id, approve=True))["applied"])
                 await asyncio.wait_for(runner.wait(job_id), 5)
                 return job_id
 
@@ -214,23 +208,55 @@ class CoordinatorLimitTest(unittest.TestCase):
 
 
 class SlotAndQueueTest(unittest.TestCase):
-    def test_a_job_waiting_for_approval_does_not_hold_an_active_slot(self) -> None:
+    def test_a_job_waiting_for_approval_keeps_its_active_slot(self) -> None:
         runtime = _Runtime([_tool("jira__sync_ticket", WRITE)])
         jira = _Provider(_turn(("c1", "jira__sync_ticket", {"issue_key": "EX-1", "force": True})))
         with _runner(runtime, {"jira": jira}, max_active=1) as runner:
             async def exercise() -> tuple[str, str]:
                 first = (await runner.submit_issue(project="orders", question="Sync", env="dev", issue_key="EX-1"))["job_id"]
                 self.assertTrue(await _state_reached(runner.store, first, "awaiting_approval"))
-                second = await asyncio.wait_for(_run_one(runner, question="Other"), 5)
-                self.assertEqual(runner.store.get_job(first)["state"], "awaiting_approval")
-                self.assertTrue((await runner.approve_job(first, runner._approval_codes[first]))["approved"])
-                await asyncio.wait_for(runner.wait(first), 5)
+                second = (await runner.submit_issue(project="orders", question="Other", env="dev"))["job_id"]
+                await asyncio.sleep(0.1)
+                self.assertEqual(runner.store.get_job(second)["state"], "queued")  # the wait did not free the slot
+                self.assertTrue((await runner.resolve_pending_approval(first, approve=True))["applied"])
+                await asyncio.wait_for(asyncio.gather(runner.wait(first), runner.wait(second)), 5)
                 return first, second
 
             first, second = asyncio.run(exercise())
             self.assertEqual(runner.store.get_job(second)["state"], "partial")
             self.assertIn(runner.store.get_job(first)["state"], {"partial", "completed"})
             self.assertEqual(runtime.calls, [("jira__sync_ticket", {"issue_key": "EX-1", "force": True})])
+
+    def test_the_wait_for_approval_ends_when_the_approval_expires(self) -> None:
+        runtime = _Runtime([_tool("jira__sync_ticket", WRITE)])
+        jira = _Provider(_turn(("c1", "jira__sync_ticket", {"issue_key": "EX-1", "force": True})))
+        with _runner(runtime, {"jira": jira}, approval_code_minutes=0.002) as runner:  # 0.12 seconds
+            job_id = asyncio.run(_run_one(runner, issue_key="EX-1"))
+            self.assertEqual(runtime.calls, [])
+            [message] = jira.tool_messages()
+            self.assertIn("approval", message["content"].lower())
+            self.assertIsNone(runner.store.get_pending_call(job_id))
+            self.assertIn(runner.store.get_job(job_id)["state"], {"partial", "completed"})
+
+    def test_a_rejection_cancels_the_job_and_keeps_the_rejection_summary(self) -> None:
+        runtime = _Runtime([_tool("jira__sync_ticket", WRITE)])
+        jira = _Provider(_turn(("c1", "jira__sync_ticket", {"issue_key": "EX-1", "force": True})), final="Late answer.")
+        with _runner(runtime, {"jira": jira}) as runner:
+            async def exercise() -> tuple[str, asyncio.Task]:
+                job_id = (await runner.submit_issue(project="orders", question="Sync", env="dev", issue_key="EX-1"))["job_id"]
+                self.assertTrue(await _state_reached(runner.store, job_id, "awaiting_approval"))
+                task = runner._tasks[job_id]
+                self.assertTrue((await runner.resolve_pending_approval(job_id, approve=False))["applied"])
+                await asyncio.gather(task, return_exceptions=True)
+                return job_id, task
+
+            job_id, task = asyncio.run(exercise())
+            job = runner.store.get_job(job_id)
+            self.assertTrue(task.cancelled())
+            self.assertEqual(job["state"], "partial")
+            self.assertNotIn("Late answer.", job["summary"])
+            self.assertIn("rejected", job["summary"].lower())
+            self.assertEqual(runtime.calls, [])
 
     def test_queue_is_capped_and_reports_a_clear_error(self) -> None:
         with _runner(_Runtime([]), {}, max_queued=2) as runner:
@@ -266,7 +292,6 @@ class SlotAndQueueTest(unittest.TestCase):
             job_id, task = asyncio.run(exercise())
             self.assertTrue(task.cancelled())
             self.assertNotIn(job_id, runner._tasks)
-            self.assertNotIn(job_id, runner._job_slots)
             self.assertEqual(runner.store.get_job(job_id)["state"], "cancelled")
 
 
@@ -306,7 +331,6 @@ class OffloadAndRestartTest(unittest.TestCase):
                 waiting = runner.watch_pending_approvals()
                 self.assertEqual(store.get_job(old)["state"], "partial")
                 self.assertEqual(store.get_job(young)["state"], "awaiting_approval")
-                self.assertNotIn(young, runner._approval_codes)  # MCP codes do not survive a restart
                 clock.now = start + timedelta(minutes=26)
                 await asyncio.wait_for(asyncio.gather(*runner._timers), 5)
                 return waiting

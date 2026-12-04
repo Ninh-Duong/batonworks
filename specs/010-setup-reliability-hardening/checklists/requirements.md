@@ -24,4 +24,4 @@
 - [X] Every finding traces to `research.md` with location and verification status
 - [X] Dependency-ordered tasks (`T001`–`T071`) are test-first and close each phase with `/ponytail` and `package_qc.py`
 - [X] Constitution Check (AGENTS.md) passes with no new runtime dependencies and one new leaf module
-- [ ] User has reviewed the spec (T002)
+- [X] User has reviewed the spec (T002)

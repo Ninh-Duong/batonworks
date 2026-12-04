@@ -62,3 +62,7 @@ Expose `mcp-read-source`'s full read-only graph toolset (`source__index`, `sourc
 - **Gate 1 without source evidence**: Reporting `risks_confirmed` at `confirm_risks` before at least one `SOURCE_EVIDENCE_TOOLS` receipt succeeds is refused.
 - **Missing or stale Jira cache when `issue_key` is set**: Follows the existing `cache_missing` / `cache_stale` -> `continue_from` write-permission flow; never refreshes silently.
 - **No matches or truncated graph/search results**: Bounded results remain explicit limitations; never claim zero callers or complete repository coverage from a truncated or empty search.
+
+## Amendment (2026-11-30): `source__callers` withdrawn
+
+Commit `0794bc8` removed `source__callers` from `config/hub.example.json`, `docs/mcps/mcp-read-source.md`, and the `change-review` playbook, because `mcp-read-source` provides no such tool, so smoke failed with "tool not found". Until the child provides it, the Hub exposes seven source tools (`source__index`, `source__find_entry`, `source__trace`, `source__outline`, `source__read_symbol`, `source__search`, `source__read`) and `change-review` finds callers with `source__trace` and bounded `source__search`. Read every mention of `source__callers` above (summary, FR-001, FR-004, and the edge cases) as the intended design that is not shipped yet: FR-001 is met without it. `SOURCE_EVIDENCE_TOOLS` and the `callers` path extraction stay in `src/mcp_hub/planning/` so the tool can be re-enabled without a design change.

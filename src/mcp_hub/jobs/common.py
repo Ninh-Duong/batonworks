@@ -13,7 +13,7 @@ async def store_call[T](function: Callable[..., T], /, *args: Any, **kwargs: Any
     return await asyncio.to_thread(function, *args, **kwargs)
 
 class JobSlot:
-    """One job's hold on an active-job slot; released while the job waits for an approval."""
+    """One job's hold on an active-job slot; released when the job ends."""
 
     def __init__(self, slots: asyncio.Semaphore) -> None:
         self._slots = slots

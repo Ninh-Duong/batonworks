@@ -6,16 +6,16 @@ Changes apply at the next Hub start.
 """
 from __future__ import annotations
 
-import json
-import shutil
+import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .jsonio import read_json, write_json_atomic
-from . import config
+from . import config, private_templates
 from .extensions import ACTIVITY_UI, BITNET, EXTENSIONS_KEY, KNOWN_EXTENSIONS, saved_extensions
 
+PRIVATE_FILES = ("projects", "agents")
 _EMPTY_CONFIG = {"version": 1, "servers": {}, "features": {}}
 
 
@@ -59,13 +59,23 @@ def prepare_child_config(server_id: str, config_path: str | Path | None = None) 
         raise config.ConfigError("MCP_HUB_CONFIG is set; change that file instead")
     if server_id not in {switch.server_id for switch in config.server_switches(config_path)}:
         raise KeyError(server_id)
-    target = config.child_config_file(server_id, config_path)
+    template = config.HUB_ROOT / "config" / "mcps" / f"{server_id}.example.json"
+    return _provisioned(template, config.child_config_file(server_id, config_path), "child MCP")
+
+
+def prepare_private_file(name: str) -> Path:
+    """`projects.json` or `agents.json` in the private folder, created from its template when it does not exist yet."""
+    if name not in PRIVATE_FILES:
+        raise KeyError(name)
+    template = config.HUB_ROOT / "config" / f"{name}.example.json"
+    return _provisioned(template, config.PRIVATE_ROOT / f"{name}.json", "private file")
+
+
+def _provisioned(template: Path, target: Path, what: str) -> Path:
     if not target.is_file():
-        template = config.HUB_ROOT / "config" / "mcps" / f"{server_id}.example.json"
-        if not template.is_file():
-            raise config.ConfigError("No template for this child MCP")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(template, target)
+        entry = private_templates.TemplateTarget(template, target, target.name, "")
+        if private_templates.copy_if_missing(entry) == "no_template":
+            raise config.ConfigError(f"No template for this {what}")
     return target
 
 
@@ -90,17 +100,12 @@ def set_extension(name: str, enabled: bool, config_path: str | Path | None = Non
     _write(config.resolved_config_path(config_path), raw)
 
 
-def set_activity_ui(enabled: bool, config_path: str | Path | None = None) -> None:
-    """Remember the activity UI for every later start, or go back to fast mode."""
-    set_extension(ACTIVITY_UI, enabled, config_path=config_path)
-
-
 def _editable_config(config_path: str | Path | None) -> dict[str, Any]:
     if not config.uses_default_config(config_path):
         raise config.ConfigError("MCP_HUB_CONFIG is set; change that file instead")
     path = config.resolved_config_path(config_path)
     if not path.is_file():
-        return json.loads(json.dumps(_EMPTY_CONFIG))
+        return copy.deepcopy(_EMPTY_CONFIG)
     try:
         raw = read_json(path)
     except (OSError, ValueError) as exc:

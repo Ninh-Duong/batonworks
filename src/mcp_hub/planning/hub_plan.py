@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from mcp.types import (
@@ -21,9 +23,14 @@ from ..extensions import processing_step
 from ..planning.merge import merge_plan_arguments
 from ..planning import confirm as plan_confirm, policy
 from ..planning.plan_store import write_snapshot
-from ..planning.policy import PLAN_TOOL, PlanCatalog, PolicyRefused, Violation
+from ..planning.policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
 from ..instructions import runtime_contract
-from ..results.runtime import error_result
+from ..results.runtime import FULL_RESULT_TOOL, error_result
+from ..results.shape import result_succeeded
+
+
+# The plan snapshot is written at most this often, however many calls change the plans.
+_SNAPSHOT_INTERVAL_SECONDS = 0.25
 
 
 class PlanningMixin:
@@ -115,28 +122,53 @@ class PlanningMixin:
         return CallToolResult(content=[TextContent(type="text", text=text)])
 
     def _schedule_plan_save(self) -> None:
-        """Persist plan metadata off the event loop when a snapshot path is configured."""
+        """Mark the plan metadata changed; one writer saves it off the event loop, at most once per interval."""
         path = self.plans.persist_path
         if path is None:
             return
-        entries = self.plans.snapshot_entries()
         try:
             asyncio.get_running_loop()
         except RuntimeError:
+            self._write_plan_snapshot(path, *self._plan_write_args())
+            return
+        self._plans_dirty = True
+        if self._plan_writer is None or self._plan_writer.done():
+            self._plan_writer = asyncio.ensure_future(self._write_plans_while_dirty(path))
+            self._keep_background(self._plan_writer)
+
+    async def _write_plans_while_dirty(self, path: Path) -> None:
+        while self._plans_dirty:
+            self._plans_dirty = False
+            await asyncio.to_thread(self._write_plan_snapshot, path, *self._plan_write_args())
+            await asyncio.sleep(_SNAPSHOT_INTERVAL_SECONDS)
+
+    def _plan_write_args(self) -> tuple[list[dict[str, Any]], int]:
+        """The plans as they are now and their sequence number; taken on the event loop, in write order."""
+        self._plan_seq += 1
+        return self.plans.snapshot_entries(), self._plan_seq
+
+    def _write_plan_snapshot(self, path: Path, entries: list[dict[str, Any]], seq: int) -> None:
+        """Save a snapshot unless a newer one is already saved: a thread that outlived its cancelled writer cannot
+        put an older snapshot over a newer one."""
+        with self._plan_write_lock:
+            if seq < self._plan_written_seq:
+                return
             try:
                 write_snapshot(path, entries)
-            except OSError:
-                pass
-            return
+            except OSError as exc:
+                self.audit.write("plan.snapshot.failed", level=logging.WARNING, error_type=type(exc).__name__)
+            self._plan_written_seq = seq
 
-        async def _save() -> None:
-            async with self._plan_save_lock:
-                try:
-                    await asyncio.to_thread(write_snapshot, path, entries)
-                except OSError:
-                    pass
-
-        self._keep_background(asyncio.ensure_future(_save()))
+    async def flush_plan_snapshot(self) -> None:
+        """At shutdown: stop the writer and save a change it had not saved yet."""
+        writer = self._plan_writer
+        if writer is not None:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+        path = self.plans.persist_path
+        if self._plans_dirty and path is not None:
+            self._plans_dirty = False
+            await asyncio.to_thread(self._write_plan_snapshot, path, *self._plan_write_args())
 
     def _confirm_and_execution(
         self, arguments: dict[str, Any], fields: dict[str, Any], client_name: str,
@@ -231,16 +263,58 @@ class PlanningMixin:
             return error_result(f"Policy: {exc}"), None
         return None, execution
 
+    async def _call_full_result(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        """A client's direct `hub__get_full_result`: the plan rule of `hub__batch`, then the lookup off the loop."""
+        plan_id, arguments = policy.split_plan_id(arguments)
+        plan = self.plans.get(plan_id)
+        violation = None
+        if self.policy_mode != "off":
+            violation = policy.check(
+                plan, _FULL_RESULT_FACTS, arguments, self._health_tools, plan_id, builtin_tools=frozenset({FULL_RESULT_TOOL}),
+            )
+        if violation is not None and self.policy_mode == "enforce":
+            return self._policy_denied(FULL_RESULT_TOOL, request_id, violation)
+        policy.reserve(plan, FULL_RESULT_TOOL, arguments)
+        result = await self._run_full_result(plan, arguments, request_id)
+        if violation is None:
+            return result
+        self._policy_audit("tool.call.policy_warned", FULL_RESULT_TOOL, request_id, violation)
+        warning = TextContent(type="text", text=f"Policy warning: {violation.message}")
+        return result.model_copy(update={"content": [warning, *result.content]})
+
+    async def _run_full_result(self, plan: Any, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        """The lookup on a worker thread (a client regex over a large result must not stall the Hub); recorded in the plan."""
+        return await self._run_recorded(
+            plan, FULL_RESULT_TOOL, arguments, lambda: asyncio.to_thread(self._get_full_result, arguments, request_id),
+        )
+
+    async def _run_recorded(
+        self, plan: Any, name: str, arguments: dict[str, Any], call: Callable[[], Awaitable[CallToolResult]],
+    ) -> CallToolResult:
+        """Run a reserved call and record its outcome in the plan, however it ends: a cancelled, timed-out or
+        raising call counts as a failed attempt."""
+        ok = False
+        try:
+            result = await call()
+            ok = result_succeeded(result)
+        finally:
+            policy.record(plan, name, arguments, ok)
+        return result
+
     def _policy_denied(self, name: str, request_id: str, violation: Violation) -> CallToolResult:
         self._policy_audit("tool.call.denied", name, request_id, violation)
         return error_result(f"Policy: {violation.message}")
 
     def _policy_audit(self, event: str, name: str, request_id: str, violation: Violation) -> None:
-        route = self.routes[name]
+        route = self.routes.get(name)  # a Hub tool, or one a route rebuild just removed, has none
+        feature, server, tool = (route.feature, route.server_id, route.tool_name) if route else ("hub", "mcp-hub", name)
         self.audit.write(
-            event, level=logging.WARNING, request_id=request_id, feature=route.feature, server=route.server_id,
-            tool=route.tool_name, reason=f"policy:{violation.rule}",
+            event, level=logging.WARNING, request_id=request_id, feature=feature, server=server,
+            tool=tool, reason=f"policy:{violation.rule}",
         )
+
+
+_FULL_RESULT_FACTS = CallFacts(FULL_RESULT_TOOL, "mcp-hub", True, False)
 
 
 def _has_execution_args(arguments: dict[str, Any]) -> bool:

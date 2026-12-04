@@ -39,6 +39,8 @@ class ServerSwitch:
     missing: tuple[str, ...] = ()
     requirements: str = "none"
     config_file_exists: bool = False
+    # "unchecked": the child keeps its values in its own files, which the Hub cannot read.
+    state: str = "checked"
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,7 @@ def _switch_from(item: dict[str, Any]) -> ServerSwitch:
         missing=tuple(key for key in missing if isinstance(key, str)) if isinstance(missing, list) else (),
         requirements=requirements if requirements in {"declared", "none", "invalid"} else "none",
         config_file_exists=item.get("config_file_exists") is True,
+        state="unchecked" if item.get("state") == "unchecked" else "checked",
     )
 
 
@@ -103,7 +106,14 @@ class HubClient:
 
     def prepare_child_config(self, server_id: str) -> str:
         """The child's private config file path, created from its template when missing (the Hub returns only the path)."""
-        value = self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}/config-file", {})
+        return self._path_of(self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}/config-file", {}))
+
+    def prepare_private_file(self, name: str) -> str:
+        """`projects.json` or `agents.json`: the path, created from its template when missing."""
+        return self._path_of(self._call(f"/dashboard/api/settings/files/{quote(name, safe='')}", {}))
+
+    @staticmethod
+    def _path_of(value: dict[str, Any]) -> str:
         path = value.get("path")
         if not isinstance(path, str) or not path:
             raise ValueError("The Hub returned no config file path")
@@ -132,9 +142,6 @@ class HubClient:
 
     def retry_update(self, components: tuple[str, ...]) -> UpdateStatus:
         return update_status_from(self._call(f"{UPDATE_PATH}/retry", {"components": list(components)}))
-
-    def read_pending_approvals(self) -> tuple[status.PendingApproval, ...]:
-        return status.pending_approvals_from(self._call("/dashboard/api/jobs/pending").get("pending"))
 
     def decide_pending_approval(self, job_id: str, approve: bool) -> bool:
         action = "approve" if approve else "reject"

@@ -6,8 +6,8 @@ Use your AI client to review tickets, investigate bugs, review pull requests, in
 
 ## Get started
 
-1. Clone this repository, then double-click **Setup.cmd** on Windows. Setup installs the Hub, its default child tools and the **mcp-hub Status** app. It copies a connection prompt for your AI client.
-2. Configure your accounts yourself in the child repositories listed by Setup. Register your source project aliases and, for log investigations, their environments and log targets. See [configuration after setup](docs/parent-child-architecture.md#post-setup-credential-configuration) and [project setup](docs/operations/shared-agent-hub.md#2-configure-projects-and-agents). Do not paste credentials into chat.
+1. Clone this repository, then double-click **Setup.cmd** on Windows. Setup installs the Hub, its default child tools and the **mcp-hub Status** app. It copies a connection prompt for your AI client. Setup prints each step with its usual duration, shows the output of long installs as it arrives (it warns when your copy has no `.git` folder, because Hub updates need a Git clone), and ends with a summary table and a numbered "What to do now" list. If a step fails it says why and what to do next; the full output is in `logs/setup-<time>.log` (the five newest are kept). Its exit code is `1` when a step failed.
+2. Configure your accounts yourself in the private config files that Setup lists at the end (it creates them from their templates and never overwrites one). Register your source project aliases and, for log investigations, their environments and log targets. See [configuration after setup](docs/parent-child-architecture.md#post-setup-credential-configuration) and [project setup](docs/operations/shared-agent-hub.md#2-configure-projects-and-agents). Do not paste credentials into chat.
 3. Paste the copied connection prompt into your AI client and follow its instructions. For another client, follow [connect an AI client](docs/connecting-a-client.md).
 4. Open **mcp-hub Status** from the Start Menu. Start the Hub if stopped. Reload the MCP connection in your client after a Hub restart.
 

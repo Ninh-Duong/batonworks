@@ -1,6 +1,6 @@
 # Source checkout bootstrap and package QC
 
-`mcp-hub` is distributed as a source checkout. The client-facing stdio entrypoints remain `scripts/start.ps1` on Windows and `scripts/start.sh` on macOS/Linux; there is no separate binary, wheel, or ZIP to install.
+`mcp-hub` is distributed as a source checkout. The client-facing stdio entrypoints remain `scripts/start.ps1` on Windows and `scripts/start.sh` on macOS/Linux; there is no separate binary or wheel to install. A ZIP download of the repository works for Setup and the Hub, but it has no Git history: Setup downloads the child MCPs with `git clone` (and installs Git with winget when it is missing), and the status app's Update cannot update a ZIP copy (it reports that the folder is not a Git clone). Clone the repository to receive updates.
 
 ## Support matrix
 
@@ -22,7 +22,7 @@ The launchers prepare the local runtime without prompting, so an AI client can s
 
 1. Find `uv` in the repo-local `.tools/` first, then on `PATH`; if missing, install the pinned uv version into the ignored repo-local `.tools/` directory (see below).
 2. Read the required Python major/minor version from `.python-version`; install it through `uv` if it is unavailable.
-3. Run `uv run --locked`, which creates or synchronizes the environment against `uv.lock` before executing the existing `mcp-hub` entrypoint.
+3. Run `uv run --locked --no-default-groups`, which creates or synchronizes the environment against `uv.lock` (without the `dev`, `build` and `desktop` groups) before executing the existing `mcp-hub` entrypoint.
 
 The first launch needs network access to download missing tools, Python, and packages. It also needs write access to the checkout and uv-managed data/cache directories. Bootstrap status and errors go to stderr. If a download, install, or dependency sync fails, the launcher exits before the Hub starts. MCP clients continue to use the same server name, transport, command and arguments documented in [connecting-a-client.md](connecting-a-client.md).
 
@@ -32,7 +32,7 @@ When no uv is found, the launchers download the installer of one pinned uv relea
 
 ### Dependency groups
 
-`pyproject.toml` groups the runtime dependencies by purpose: core (MCP, HTTP service, validation), investigation providers (`openai`, `anthropic`, `google-genai`, imported only when a role makes its first request; a missing one is shown as "provider package not installed"), the desktop status app (`PySide6-Essentials` and `pyside6-fluent-widgets`), and child-shared packages (`httpx`, `python-dotenv`, `cryptography`, `tree-sitter`, `tree-sitter-c-sharp`) that `mcp-jira-sync` and `mcp-read-source` use from the Hub's venv. A status app run from source keeps Qt libraries open, so `hubctl` stops it before an environment sync and reopens it afterwards; the installed app has its own copy and is never stopped. The launchers sync all of them. The `dev` dependency group holds the QC tools (`ruff`, `coverage`); uv syncs it by default (`[tool.uv] default-groups`). The `build` group holds PyInstaller for the desktop installer and is synced only on request (`uv run --isolated --group build ...`).
+`pyproject.toml` groups the runtime dependencies by purpose: core (MCP, HTTP service, validation), investigation providers (`openai`, `anthropic`, `google-genai`, imported only when a role makes its first request; a missing one is shown as "provider package not installed"), and child-shared packages (`httpx`, `python-dotenv`, `cryptography`, `tree-sitter`, `tree-sitter-c-sharp`) that `mcp-jira-sync` and `mcp-read-source` use from the Hub's venv. A status app run from source keeps Qt libraries open, so `hubctl` stops it before an environment sync and reopens it afterwards; the installed app has its own copy and is never stopped. The launchers sync exactly these: `start.ps1 -Prepare` runs `uv sync --locked --no-default-groups --inexact`, and `start.ps1` itself runs `uv run --locked --no-default-groups`, so an end user's `.venv` has no QC tools and no Qt (`--inexact` leaves packages that are already installed but not locked for that sync: a developer's `ruff`, `coverage` and Qt survive every `hubctl install`, `start` and `restart`, which an exact sync would strip; the sign-in launcher runs the same `start.ps1 -Prepare`, so its lock stamp and the sync options cannot differ) (the Hub and the bridge never import Qt; `tests/test_bootstrap_scripts.py` checks it). Three dependency groups hold the rest: `desktop` (`PySide6-Essentials` and `pyside6-fluent-widgets`, for running the status app from source or building it), `dev` (the QC tools `ruff` and `coverage`, plus `desktop`, because the app's tests import Qt; uv syncs it by default through `[tool.uv] default-groups`), and `build` (PyInstaller plus `desktop`, for the installer, synced only on request with `uv run --isolated --group build ...`). The status app run from source is started with `uv run --locked --inexact --no-default-groups --group desktop pythonw -m mcp_hub.desktop`. Regenerate `uv.lock` with the uv version pinned in `scripts/start.ps1` (`uv tool run --from uv==<version> uv lock`), so the launcher's uv can read it.
 
 ### Desktop installer
 

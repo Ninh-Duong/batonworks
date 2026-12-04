@@ -33,8 +33,6 @@ JOB_TOOLS: tuple[tuple[str, str, dict[str, Any], tuple[str, ...], bool], ...] = 
      ("job_id", "source_id"), True),
     ("hub__provide_job_input", "Supply a validated environment to an investigation waiting for input.",
      {**JOB_ID_SCHEMA, "env": ENV_SCHEMA}, ("job_id", "env"), False),
-    ("hub__approve_job", "Approve the exact pending write in a job using its one-time code.",
-     {**JOB_ID_SCHEMA, "code": {"type": "string"}}, ("job_id", "code"), False),
     ("hub__cancel_job", "Cancel a queued, waiting, or running investigation.",
      JOB_ID_SCHEMA, ("job_id",), False),
 )

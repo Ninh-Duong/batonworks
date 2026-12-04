@@ -117,5 +117,73 @@ class ChildHotToggleTest(unittest.IsolatedAsyncioTestCase):
                 audit.close()
 
 
+class ReloadWindowTest(unittest.IsolatedAsyncioTestCase):
+    """B12: a call that arrives while a reloaded child is still connecting is answered, never raised."""
+
+    async def test_a_call_during_the_reload_window_gets_the_reconnecting_answer(self) -> None:
+        import asyncio
+        from contextlib import asynccontextmanager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit = AuditLog(root / "audit.jsonl")
+            try:
+                child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
+                config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
+                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off")))
+                runtime.child_log_dir = root / "children"
+                runtime.child_connected(ALPHA, SimpleNamespace(), {"count": COUNT})
+                hold = asyncio.Event()
+
+                @asynccontextmanager
+                async def slow_opener(_cfg, _errlog, _on_closed, *, message_handler=None):
+                    del message_handler
+                    await hold.wait()
+                    yield SimpleNamespace()
+
+                runtime.child_opener = slow_opener
+                reload = asyncio.create_task(runtime.reload_server(ALPHA, config_loader=lambda: config))
+                await asyncio.sleep(0.05)  # inside the window: the new config is set, the routes are not rebuilt yet
+                result = await runtime.call_child_tool("alpha-server__count", {})
+                self.assertTrue(result.is_error)
+                self.assertIn("reconnecting", result.content[0].text)
+                hold.set()
+                await asyncio.wait_for(reload, 5)
+                await runtime.close_children()
+                runtime.events.close()
+            finally:
+                audit.close()
+
+    async def test_reloading_a_child_that_the_new_config_disables_answers_calls_without_a_key_error(self) -> None:
+        """B12, disabled case: the new config lacks the server while its routes are still the old ones."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit = AuditLog(root / "audit.jsonl")
+            try:
+                child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
+                config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
+                disabled = HubConfig(root / "hub.json", {}, ())
+                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off")))
+                runtime.child_log_dir = root / "children"
+                runtime.child_connected(ALPHA, SimpleNamespace(), {"count": COUNT})
+                # The reload's own state between swapping the config and rebuilding the routes.
+                runtime.config = disabled
+                runtime.clients.pop(ALPHA)
+                in_window = await runtime.call_child_tool("alpha-server__count", {})
+                self.assertTrue(in_window.is_error)
+                self.assertIn("reconnecting", in_window.content[0].text)
+                runtime.config = config
+                runtime.child_connected(ALPHA, SimpleNamespace(), {"count": COUNT})
+                self.assertFalse(await runtime.reload_server(ALPHA, config_loader=lambda: disabled))
+                after = await runtime.call_child_tool("alpha-server__count", {})
+                self.assertTrue(after.is_error)
+                self.assertIn("not enabled", after.content[0].text)
+                self.assertEqual(runtime.tools_by_server().get(ALPHA, []), [])
+                await runtime.close_children()
+                runtime.events.close()
+            finally:
+                audit.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -80,6 +80,8 @@
   "protocol.tool_exposure": "all",
   "protocol.tools_list_ttl_ms": 0,
   "protocol.validate_arguments": "warn",
+  "results.full_result_max_regex_chars": 256,
+  "results.full_result_max_regex_line_chars": 1024,
   "security.max_description_chars": 4096,
   "security.redact_results": true,
   "security.tool_pin_mode": "warn"

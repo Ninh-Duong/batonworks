@@ -11,7 +11,7 @@ Agent runbook. The built-in children (the servers in `config/hub.example.json`) 
 
 ## 2. Create the private child config
 
-Copy the template, then fill in the non-secret fields:
+A default child listed in `config/hub.example.json` with a template in `config/mcps/` is provisioned by `uv run python scripts/private_config.py init --server <id>` (`keys` and `set` do the same when the file is missing). A custom child has no such template: copy the generic one, then fill in the non-secret fields:
 
 ```powershell
 Copy-Item config/mcps/example.example.json config/private/mcps/<id>.json

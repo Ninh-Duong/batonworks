@@ -100,7 +100,7 @@ class CondenseShapeTest(unittest.IsolatedAsyncioTestCase):
         self.declare(OUTPUT_SCHEMA)
         result = CallToolResult(content=[TextContent(type="text", text=LARGE)], structured_content={"count": 3})
         call = BatchCall(index=0, tool="logs__query", arguments={}, server_id="logs-server")
-        packed = self.runtime._pack_batch_items([BatchItem(call, result, True, 1)], "find errors", "req-1")
+        packed = await self.runtime._pack_batch_items([BatchItem(call, result, True, 1)], "find errors", "req-1")
         self.assertEqual(packed[0].result, result)
         Draft202012Validator(OUTPUT_SCHEMA).validate(packed[0].result.structured_content)
 

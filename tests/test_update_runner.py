@@ -1,11 +1,13 @@
 """Offline tests for detached update orchestration."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from mcp_hub import config, update_runner, update_state
 
@@ -150,6 +152,29 @@ class UpdateRunnerTest(unittest.TestCase):
         hub = next(item for item in update_state.read(self.state_path)["components"] if item["id"] == "mcp-hub")
         self.assertEqual(result, 1)
         self.assertEqual((hub["state"], hub["error_code"]), ("failed", "hub_start_failed"))
+
+
+class RestartCommandTest(unittest.TestCase):
+    """hubctl stops every process holding .venv open; the updater runs from .venv, so it names its own PID."""
+
+    def test_hubctl_is_told_not_to_stop_the_updater_itself(self) -> None:
+        run = MagicMock(return_value=SimpleNamespace(returncode=0))
+        with patch.dict(os.environ, {"SystemRoot": "WinRoot"}), patch.object(update_runner.subprocess, "run", run):
+            for command in ("stop", "restart", "start"):
+                self.assertTrue(update_runner._restart_hub(command))
+                arguments = run.call_args.args[0]
+                self.assertEqual(arguments[-3:], [command, "-KeepPid", str(os.getpid())])
+
+    def test_a_checkout_without_git_history_is_told_to_clone_or_download_again(self) -> None:
+        # A ZIP download has no .git: the update stops with repo_missing, shown with this text.
+        with tempfile.TemporaryDirectory() as tmp:
+            item, error = update_runner._check_repo({"id": "mcp-hub", "repo": tmp})
+        self.assertEqual(error, "repo_missing")
+        for language in ("en", "vi"):
+            texts = json.loads((Path(update_runner.__file__).parent / "desktop" / "locales" / f"{language}.json").read_text(encoding="utf-8"))
+            message = texts["desktop.update.error.repoMissing"]
+            self.assertIn("ZIP", message)
+            self.assertNotEqual(message, "The repository is missing")
 
 
 if __name__ == "__main__":

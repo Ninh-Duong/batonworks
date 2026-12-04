@@ -71,7 +71,7 @@ class IssueWorkflowTest(unittest.TestCase):
             store = JobStore(Path(directory) / "jobs.sqlite3", protector=FakeProtector())
             job_id = store.create_job(project="orders", question="sync ticket", env="dev")
             store.transition_job(job_id, "running", event="job.started")
-            code = store.create_pending_call(
+            store.create_pending_call(
                 job_id, "jira__sync_ticket", {"issue_key": "EX-1", "summary": "approved"}, agent="jira",
             )
             runtime = Runtime()
@@ -82,7 +82,7 @@ class IssueWorkflowTest(unittest.TestCase):
             )
             try:
                 async def wait_for_approved_write():
-                    self.assertTrue((await runner.approve_job(job_id, code))["approved"])
+                    self.assertTrue((await runner.resolve_pending_approval(job_id, approve=True))["applied"])
                     await runner.wait(job_id)
 
                 asyncio.run(wait_for_approved_write())
@@ -113,12 +113,10 @@ class IssueWorkflowTest(unittest.TestCase):
                 agents={role: AgentConfig(role, None, None) for role in AGENT_ROLES},
             )
 
-            async def waiting_for(task: asyncio.Task, issue_key: str, previous_code: str | None) -> bool:
+            async def waiting_for(task: asyncio.Task, issue_key: str) -> bool:
                 for _ in range(200):
                     pending = store.get_pending_call(job_id, include_arguments=True)
-                    code = runner._approval_codes.get(job_id)
-                    if (pending and pending["arguments"] == {"issue_key": issue_key}
-                            and code and code != previous_code):
+                    if pending and pending["arguments"] == {"issue_key": issue_key}:
                         return not task.done()
                     if task.done():
                         return False
@@ -134,12 +132,9 @@ class IssueWorkflowTest(unittest.TestCase):
 
                 task = asyncio.create_task(two_writes())
                 runner._tasks[job_id] = task
-                previous_code = None
                 for key in ("EX-1", "EX-2"):
-                    self.assertTrue(await waiting_for(task, key, previous_code), f"{key} did not wait for approval")
-                    code = runner._approval_codes[job_id]
-                    self.assertTrue((await runner.approve_job(job_id, code))["approved"])
-                    previous_code = code
+                    self.assertTrue(await waiting_for(task, key), f"{key} did not wait for approval")
+                    self.assertTrue((await runner.resolve_pending_approval(job_id, approve=True))["applied"])
                 return await asyncio.wait_for(task, 5)
 
             try:
@@ -153,7 +148,7 @@ class IssueWorkflowTest(unittest.TestCase):
         names = {tool.name for tool in JobRunner.tool_definitions(SimpleNamespace(limits=JobSettings()))}
         self.assertEqual(names, {
             "hub__list_projects", "hub__submit_issue", "hub__get_job", "hub__get_job_detail",
-            "hub__provide_job_input", "hub__approve_job", "hub__cancel_job",
+            "hub__provide_job_input", "hub__cancel_job",
         })
 
     def test_project_discovery_returns_aliases_and_environments_not_roots(self) -> None:

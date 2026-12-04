@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
@@ -136,7 +137,12 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         self.events = HubEvents(settings.protocol.list_changed_debounce_seconds, on_publish=self._audit_tools_published)
         self._background: set[asyncio.Task[None]] = set()
         self._reload_lock = asyncio.Lock()
-        self._plan_save_lock = asyncio.Lock()
+        self._plans_dirty = False
+        self._plan_writer: asyncio.Task[None] | None = None
+        # One snapshot write at a time, and never an older one over a newer one (see _write_plan_snapshot).
+        self._plan_write_lock = threading.Lock()
+        self._plan_seq = 0
+        self._plan_written_seq = 0
         self._setup_pins(pin_path, settings)
         self._starting = False
 
@@ -192,8 +198,9 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         enable_core_condenser(self)
 
     async def close_children(self) -> None:
-        """Stop every supervisor and its child process; no reconnect follows."""
+        """Stop every supervisor and its child process, and save the plans; no reconnect follows."""
         await asyncio.gather(*(supervisor.stop() for supervisor in self.supervisors.values()))
+        await self.flush_plan_snapshot()
 
 
     def _register_routes(self, only_server: str | None = None) -> str:
@@ -261,7 +268,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         if self.observers:
             self.notify_client(ctx)
         base = self._exposed_tools()
-        tools = [*base, full_result_tool()] if self.full_results is not None else base
+        tools = [*base, _full_result_public_tool()] if self.full_results is not None else base
         self.audit.write(
             "hub.tools.listed",
             request_id=str(ctx.request_id) if ctx.request_id is not None else None,
@@ -355,7 +362,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         if params.name == "hub__status":
             return self._hub_status(request_id)
         if params.name == FULL_RESULT_TOOL and self.full_results is not None:
-            return self._get_full_result(arguments, request_id)
+            return await self._call_full_result(arguments, request_id)
         if params.name == PLAN_TOOL:
             plan_client = client_name if self.observers else request_client_name(ctx)
             return await self._create_plan(arguments, request_id, plan_client)
@@ -379,10 +386,11 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             violation = policy.check(plan, facts, arguments, self._health_tools, plan_id)
         if violation is not None and self.policy_mode == "enforce":
             return self._policy_denied(name, request_id, violation)
-        result = await self._workflow_child_call(
-            plan, name, arguments, request_id, client_name, options,
+        policy.reserve(plan, name, arguments)
+        result = await self._run_recorded(
+            plan, name, arguments,
+            lambda: self._workflow_child_call(plan, name, arguments, request_id, client_name, options),
         )
-        policy.record(plan, name, arguments, result_succeeded(result))
         result = await self._maybe_condense(name, result, plan.task if plan else None, request_id)
         if violation is None:
             return result
@@ -554,6 +562,12 @@ def _in_list_order(routes: tuple[ToolRoute, ...], servers: Mapping[str, ServerCo
 def _tools_signature(parts: list[tuple[str, str, str]]) -> str:
     """One digest over each exposed tool's server, name and definition fingerprint, in server then name order."""
     return hashlib.sha256(json.dumps(sorted(parts), separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _full_result_public_tool() -> Tool:
+    """`hub__get_full_result` with the plan ID argument, which its plan rule needs."""
+    tool = full_result_tool()
+    return tool.model_copy(update={"input_schema": policy.with_plan_id(tool.input_schema)})
 
 
 def _hub_status_tool() -> Tool:

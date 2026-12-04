@@ -36,3 +36,7 @@ All five workflows pass offline happy/failure/branch cases; no invalid call reac
 ## Assumptions
 
 The client reports semantic findings and user choices truthfully, as with current plan/write declarations. The Hub cannot authenticate a chat approval independently. Evidence stays in the existing bounded stores. No arbitrary user content enters audit events.
+
+## Note (2026-12-03): playbook count and open task
+
+This spec was written for five playbooks. Seven exist today: `rcid-bug`, `jira-ticket-bug`, `service-errors`, `pr-review`, `source-search`, `ticket-review` (spec 004), and `change-review` (spec 007). Read "five" above as the original five; the owning catalog is `docs/playbooks/README.md`. Task T010 in `tasks.md` (live smoke) stays open.

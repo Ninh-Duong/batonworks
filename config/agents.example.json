@@ -1,11 +1,12 @@
 {
   "version": 1,
+  "_comment": "provider is one of: openai, gemini, anthropic, opencode. base_url is only for opencode (empty uses the default address). Replace each <SET_BY_USER> to turn a role on.",
   "agents": {
-    "coordinator": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" },
-    "logs": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" },
-    "source": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" },
-    "jira": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" },
-    "pr": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" },
-    "sql": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>" }
+    "coordinator": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "logs": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "source": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "jira": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "pr": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "sql": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" }
   }
 }

@@ -37,8 +37,6 @@ _CHUNK = 1 << 20
 _MANIFEST_MAX_BYTES = 64 * 1024
 _RELEASE_MAX_BYTES = 2 * 1024 * 1024
 _USER_AGENT = "mcp-hub-bitnet-installer"
-# Steps in the order they run; the desktop app shows one text per step.
-STEPS = ("prepare", "runtime", "model", "extract")
 
 Progress = Callable[[str, int | None], None]
 Opener = Callable[..., Any]

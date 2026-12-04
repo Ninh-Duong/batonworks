@@ -94,6 +94,13 @@
     "methods": [
       "POST"
     ],
+    "name": "private_file",
+    "path": "/dashboard/api/settings/files/{name:str}"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
     "name": "server",
     "path": "/dashboard/api/settings/servers/{server_id:str}"
   },

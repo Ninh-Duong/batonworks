@@ -44,6 +44,8 @@ The values an operator may want to change live in one optional `settings` object
 | `logs` | `backups` | `3` | Rotated audit logs kept (`.1` to `.3`); `0` or more. |
 | `cache` | `maxEntries` | `256` | Read-only results the Hub keeps in memory for their `cacheSeconds`. |
 | `cache` | `maxBytes` | `4194304` (4 MiB) | Total size of those cached results. |
+| `results` | `fullResultMaxRegexChars` | `256` | Longest `regex` a client may pass to `hub__get_full_result`; a longer one is refused. The search runs on a worker thread, but Python's `re` cannot be interrupted. A `regex` with nested quantifiers (a quantified group that holds a quantifier, such as `(a+)+` or `(.*)*`) is refused before it runs. This is a heuristic, not a guarantee: it does not see alternation overlap such as `(a\|a)+`, and a pattern like `a*a*a*c` is still slow (polynomial); only `fullResultMaxRegexLineChars` bounds that cost. |
+| `results` | `fullResultMaxRegexLineChars` | `1024` | Most characters of one line or row that a `regex` of `hub__get_full_result` is run on; a longer line or row is matched on its first characters only, and the answer says how many were cut (`regex_cut` in JSON answers, a closing note in text answers). A single line of text with no line breaks is searched window by window instead. `contains` is not capped. |
 | `activity` | `batchSize` | `50` | Events the activity UI's recorder writes to its store in one batch. |
 | `activity` | `batchSeconds` | `1` | Longest wait before a partly filled batch is written. |
 | `activity` | `queueLimit` | `10000` | Events the recorder holds while it waits to write; more are dropped and counted. |
@@ -53,14 +55,14 @@ The values an operator may want to change live in one optional `settings` object
 | `jobs` | `maxJobSeconds` | `900` | The time window of one investigation; the notes name it (for example "15-minute"). |
 | `jobs` | `maxChildCalls` | `30` | Child tool calls one investigation may make. |
 | `jobs` | `retentionDays` | `30` | Days finished jobs and their encrypted evidence are kept. |
-| `jobs` | `approvalCodeMinutes` | `10` | Lifetime of a one-time write-approval code. |
+| `jobs` | `approvalCodeMinutes` | `10` | Lifetime of a pending write approval, in minutes (the wait for the admin decision ends then). The name is legacy and kept for compatibility: no approval code exists any more. |
 | `jobs` | `maxWindowHours` | `168` | Longest `since` to `until` span accepted in a plan or investigation job (in hours). |
 | `jobs` | `coordinatorSeconds` | `90` | Time the coordinator gets after an investigation's window ends, to summarize what exists. |
 | `jobs` | `specialistMaxRounds` | `8` | Model rounds one specialist may take before it stops. |
 | `jobs` | `toolResultChars` | `6000` | Characters of one child tool result a specialist reads; the rest is kept as evidence. |
 | `jobs` | `contextChars` | `48000` | Character budget of a specialist's conversation; older tool results are replaced by one-line evidence references. |
 | `jobs` | `promptCache` | `true` | Ask the model provider to cache the stable start of each prompt (tool definitions first). |
-| `jobs` | `providerTimeoutSeconds` | `60` | Timeout of one request to a model provider (OpenAI, Anthropic, Gemini). |
+| `jobs` | `providerTimeoutSeconds` | `60` | Timeout of one request to a model provider (OpenAI, Anthropic, Gemini, OpenCode). |
 | `jobs` | `providerOutputTokens` | `2048` | Output budget of one model call made by a specialist. |
 | `jobs` | `coordinatorInputChars` | `12000` | Characters of the findings the coordinator reads (and the redaction limit of that payload). |
 | `jobs` | `coordinatorOutputTokens` | `1200` | Output budget of the coordinator's summary call. |

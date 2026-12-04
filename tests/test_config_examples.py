@@ -14,6 +14,11 @@ class ConfigExamplesTest(unittest.TestCase):
             with self.subTest(path=path.relative_to(HUB_ROOT)):
                 self.assertIsInstance(json.loads(path.read_text(encoding="utf-8")), dict)
 
+    def test_the_sql_server_template_lists_every_key_the_child_reads(self) -> None:
+        config = json.loads((HUB_ROOT / "config" / "mcps" / "mcp-sqlserver.example.json").read_text(encoding="utf-8"))
+        for key in ("connect_timeout", "query_timeout", "lock_timeout_ms", "masked_column_patterns", "context_directory"):
+            self.assertIn(key, config["mssql"])
+
     def test_every_child_config_example_has_valid_launch_fields(self) -> None:
         paths = sorted((HUB_ROOT / "config" / "mcps").glob("*.example.json"))
         self.assertTrue(paths)

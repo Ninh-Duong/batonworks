@@ -102,8 +102,8 @@ class InvestigationTest(unittest.TestCase):
 class ApprovalsTest(unittest.TestCase):
     def test_an_unknown_job_is_not_approved(self) -> None:
         with _runner(_Runtime([]), {}) as runner:
-            result = asyncio.run(runner.approve_job("job-does-not-exist", "000000"))
-        self.assertEqual(result, {"job_id": "job-does-not-exist", "approved": False})
+            result = asyncio.run(runner.resolve_pending_approval("job-does-not-exist", approve=True))
+        self.assertEqual(result, {"job_id": "job-does-not-exist", "action": "approve", "applied": False})
 
 
 if __name__ == "__main__":

@@ -16,15 +16,16 @@ from mcp.types import (
     TextContent,
     Tool,
 )
+from .audit import describe_exception
 from .results.shape import result_succeeded
 from .results.condense import condense_text_rules
 from .extensions import ProcessingEvent, emit_processing
 from .planning import policy
 from .planning.policy import CallFacts
 from .results.shape import is_condensable
-from .results.runtime import FULL_RESULT_TOOL, error_result, join_text
+from .results.runtime import FULL_RESULT_TOOL, OFFLOAD_CHARS, error_result, join_text
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from .settings import BatchSettings
 
@@ -73,6 +74,8 @@ class BatchItem:
     result: CallToolResult | None
     ok: bool
     duration_ms: int
+    # (exception type, message) when the call raised; the runtime audits it. None for a timeout or a normal result.
+    error: tuple[str, str] | None = None
 
 
 def batch_tool(max_calls: int = _DEFAULTS.max_calls) -> Tool:
@@ -135,13 +138,19 @@ async def run_batch(
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    return [_item(call, task, timeout) for call, task in zip(calls, tasks, strict=True)]
+    return [_item(call, task, timeout, request_id) for call, task in zip(calls, tasks, strict=True)]
 
 
-def _item(call: BatchCall, task: asyncio.Task, timeout: float) -> BatchItem:
-    if task.cancelled() or task.exception() is not None:
+def _item(call: BatchCall, task: asyncio.Task, timeout: float, request_id: str) -> BatchItem:
+    """The call's item: its result, or an error result naming the exception type, or None for a cancelled (timed out) call."""
+    if task.cancelled():
         return BatchItem(call, None, False, int(timeout * 1000))
-    return task.result()
+    exc = task.exception()
+    if exc is None:
+        return task.result()
+    error_type, message = describe_exception(exc)
+    text = f"Call failed: {error_type}. See Hub log request_id={request_id}.{call.index}."
+    return BatchItem(call, error_result(text), False, 0, (error_type, message))
 
 
 def batch_result(items: list[BatchItem], limit: int = MAX_BATCH_RESULT_CHARS) -> CallToolResult:
@@ -167,6 +176,13 @@ def batch_result(items: list[BatchItem], limit: int = MAX_BATCH_RESULT_CHARS) ->
                           **({"_meta": {"mcp-hub/workflow": {"items": metadata}}} if metadata else {}))
 
 
+async def _condense_rules(text: str, budget: int, task: str | None) -> Any:
+    """Rule-based condensing; text above `OFFLOAD_CHARS` runs on a worker thread."""
+    if len(text) > OFFLOAD_CHARS:
+        return await asyncio.to_thread(condense_text_rules, text, budget, task)
+    return condense_text_rules(text, budget, task)
+
+
 class BatchMixin:
     """hub__batch on HubRuntime: packing, policy, and the call that runs a batch in parallel."""
 
@@ -190,19 +206,10 @@ class BatchMixin:
         self.audit.write("tool.call.started", **fields, calls=len(calls))
         started = perf_counter()
         plan = self.plans.get(plan_id)
-
-        async def call_child(tool: str, tool_arguments: dict[str, Any], item_id: str) -> CallToolResult:
-            if tool == FULL_RESULT_TOOL and self.full_results is not None:
-                res = self._get_full_result(tool_arguments, item_id)
-                policy.record(plan, tool, tool_arguments, result_succeeded(res))
-                return res
-            res = await self._workflow_child_call(plan, tool, tool_arguments, item_id, client_name)
-            policy.record(plan, tool, tool_arguments, result_succeeded(res))
-            return await self._maybe_condense(tool, res, plan.task if plan else None, item_id)
-
-        items = await run_batch(calls, call_child, request_id, result_succeeded,
-                                timeout=self.settings.batch.timeout_seconds, per_child=self.settings.batch.max_per_child)
-        items = self._pack_batch_items(items, plan.task if plan else None, request_id)
+        gave_up: set[str] = set()
+        items = await self._run_reserved_batch(plan, calls, request_id, client_name, gave_up)
+        self._audit_raised_items(items, request_id)
+        items = await self._pack_batch_items(items, plan.task if plan else None, request_id, gave_up)
         items = [replace(item, result=self._workflow_result(plan, item.result)) if item.result else item for item in items]
         result = batch_result(items)
         failed = sum(not item.ok for item in items)
@@ -211,8 +218,46 @@ class BatchMixin:
                          duration_ms=int((perf_counter() - started) * 1000))
         return result
 
-    def _pack_batch_items(self, items: list[BatchItem], task: str | None, request_id: str) -> list[BatchItem]:
-        """Shrink oversized un-condensed batch items proportionally to keep the whole batch inline."""
+    async def _run_reserved_batch(
+        self, plan: Any, calls: list[BatchCall], request_id: str, client_name: str, gave_up: set[str],
+    ) -> list[BatchItem]:
+        """Reserve every call in the plan, run the batch, and count a call that never finished as a failed attempt."""
+        reserved = [(call.tool, call.arguments) for call in calls]
+        for name, call_arguments in reserved:
+            policy.reserve(plan, name, call_arguments)
+
+        async def call_child(tool: str, tool_arguments: dict[str, Any], item_id: str) -> CallToolResult:
+            if tool == FULL_RESULT_TOOL and self.full_results is not None:
+                return await self._run_full_result(plan, tool_arguments, item_id)
+            res = await self._run_recorded(
+                plan, tool, tool_arguments,
+                lambda: self._workflow_child_call(plan, tool, tool_arguments, item_id, client_name),
+            )
+            return await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up)
+
+        try:
+            return await run_batch(calls, call_child, request_id, result_succeeded,
+                                   timeout=self.settings.batch.timeout_seconds, per_child=self.settings.batch.max_per_child)
+        finally:
+            policy.record_unfinished(plan, reserved)
+
+    def _audit_raised_items(self, items: list[BatchItem], request_id: str) -> None:
+        """A call that raised is audited like any failed call; the batch itself carries on."""
+        for item in items:
+            if item.error is not None:
+                self.audit.write(
+                    "tool.call.failed", level=logging.ERROR, request_id=f"{request_id}.{item.call.index}",
+                    feature="hub", server=item.call.server_id, tool=item.call.tool,
+                    error_type=item.error[0], error=item.error[1],
+                )
+
+    async def _pack_batch_items(
+        self, items: list[BatchItem], task: str | None, request_id: str, gave_up: Collection[str] = frozenset(),
+    ) -> list[BatchItem]:
+        """Shrink oversized un-condensed batch items proportionally to keep the whole batch inline.
+
+        An item in `gave_up` (the store could not hold it) is left as it is: packing it again would fail the same way.
+        """
         if self.condenser is None or self.full_results is None:
             return items
         pack_limit = self.settings.batch.pack_chars
@@ -223,6 +268,7 @@ class BatchMixin:
             (idx, item, join_text(item.result.content))
             for idx, item in enumerate(items)
             if item.ok and item.result and item.call.tool != FULL_RESULT_TOOL
+            and f"{request_id}.{item.call.index}" not in gave_up
             and "[Condensed by mcp-hub:" not in join_text(item.result.content)
             and "[Compacted losslessly by mcp-hub.]" not in join_text(item.result.content)
             and len(join_text(item.result.content)) >= 1200
@@ -235,7 +281,7 @@ class BatchMixin:
         packed = list(items)
         for idx, item, text in eligible:
             if len(text) > budget:
-                condensed = self._pack_condense(text, budget, task)
+                condensed = await self._pack_condense(text, budget, task)
                 route = self.routes.get(item.call.tool)
                 server = route.server_id if route else "unknown"
                 new_res = self._finish_condensed(
@@ -244,13 +290,13 @@ class BatchMixin:
                 packed[idx] = BatchItem(item.call, new_res, item.ok, item.duration_ms)
         return packed
 
-    def _pack_condense(self, text: str, budget: int, task: str | None) -> Any:
+    async def _pack_condense(self, text: str, budget: int, task: str | None) -> Any:
         if self.processing_observer is None:
-            return condense_text_rules(text, budget, task)
+            return await _condense_rules(text, budget, task)
         started = monotonic()
         emit_processing(self.processing_observer, ProcessingEvent("condense", "started", "rules"))
         try:
-            result = condense_text_rules(text, budget, task)
+            result = await _condense_rules(text, budget, task)
         except Exception:
             emit_processing(self.processing_observer, ProcessingEvent(
                 "condense", "failed", "fallback", duration_ms=int((monotonic() - started) * 1000),

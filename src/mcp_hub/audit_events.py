@@ -15,11 +15,3 @@ TOOL_DESCRIPTION_SUSPICIOUS = "tool.description.suspicious"
 TOOL_ARGUMENTS_INVALID = "tool.arguments.invalid"
 # An operator explicitly accepted updated tool definitions for a child server.
 TOOL_PINS_ACCEPTED = "tool.pins.accepted"
-
-ALL = (
-    TOOLS_LIST_CHANGED_PUBLISHED,
-    TOOL_DEFINITION_CHANGED,
-    TOOL_DESCRIPTION_SUSPICIOUS,
-    TOOL_ARGUMENTS_INVALID,
-    TOOL_PINS_ACCEPTED,
-)

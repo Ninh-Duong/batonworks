@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mcp_hub.desktop import config_page, hub_api, status
+from mcp_hub.desktop import config_page, hub_api, status, system
 from tests.helpers.desktop import TOKEN, FakeOpener
 from tests.helpers.desktop import write
 
@@ -36,6 +36,17 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(config_page.config_status(item, True, None).key, "desktop.settings.config.readyRestart")
         self.assertEqual(config_page.config_status(item, False, None), config_page.ConfigStatus("ok", "desktop.settings.config.ready"))
 
+    def test_a_child_the_hub_cannot_check_says_so_instead_of_missing(self) -> None:
+        item = switch(missing=("jira.api_token",), requirements="declared", state="unchecked")
+        self.assertEqual(config_page.config_status(item, False, None),
+                         config_page.ConfigStatus("off", "desktop.settings.config.cannotCheck"))
+
+    def test_while_the_hub_is_stopped_no_child_state_is_claimed(self) -> None:
+        item = switch(requirements="declared")
+        self.assertEqual(config_page.config_status(item, False, None, running=False).key,
+                         "desktop.settings.config.cannotCheck")
+        self.assertEqual(config_page.config_status(item, False, ("wait", "x"), running=False).key, "x")
+
     def test_no_declaration_is_off_not_an_error(self) -> None:
         self.assertEqual(config_page.config_status(switch(), False, None),
                          config_page.ConfigStatus("off", "desktop.settings.config.none"))
@@ -52,6 +63,9 @@ class HubSettingsFieldsTest(unittest.TestCase):
         self.assertEqual(first.missing, ("openobserve.dev.token",))
         self.assertEqual((first.requirements, first.config_file_exists), ("declared", True))
         self.assertEqual((second.missing, second.requirements, second.config_file_exists), ((), "none", False))
+        self.assertEqual((first.state, second.state), ("checked", "checked"))
+        unchecked = hub_api.settings_from({"editable": True, "servers": [{"id": "a", "state": "unchecked"}]})
+        self.assertEqual(unchecked.servers[0].state, "unchecked")
 
 
 class SnapshotTest(unittest.TestCase):
@@ -87,11 +101,47 @@ class PrepareChildConfigTest(unittest.TestCase):
         self.assertEqual(opener.requests[-1][:3], ("POST", "/dashboard/api/settings/servers/mcp-server-logs/config-file",
                                                    f"Bearer {TOKEN}"))
 
+    def test_a_private_file_is_prepared_through_its_own_route(self) -> None:
+        opener = FakeOpener({"/dashboard/api/settings/files/projects": {"path": "example/projects.json"}})
+        client = hub_api.HubClient(opener=opener, connection_file=self.path)
+        self.assertEqual(client.prepare_private_file("projects"), "example/projects.json")
+        self.assertEqual(opener.requests[-1][:2], ("POST", "/dashboard/api/settings/files/projects"))
+        with self.assertRaises(ValueError):
+            hub_api.HubClient(opener=FakeOpener({"/dashboard/api/settings/files/agents": {}}),
+                              connection_file=self.path).prepare_private_file("agents")
+
     def test_a_reply_without_a_path_is_refused(self) -> None:
         opener = FakeOpener({"/dashboard/api/settings/servers/mcp-server-logs/config-file": {}})
         client = hub_api.HubClient(opener=opener, connection_file=self.path)
         with self.assertRaises(ValueError):
             client.prepare_child_config("mcp-server-logs")
+
+
+class LocalFileTest(unittest.TestCase):
+    """While the Hub is stopped the app finds the provisioned files from the root the Hub recorded in its connection file."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve() / "mcp-hub"
+        (self.root / "config" / "private" / "mcps").mkdir(parents=True)
+        self.connection = write(Path(self.tmp.name) / "connection.json",
+                                {"version": 1, "url": "http://127.0.0.1:8765", "token": TOKEN, "root": str(self.root)})
+
+    def test_the_recorded_root_gives_the_path_of_an_existing_file(self) -> None:
+        for relative in ("projects.json", "mcps/mcp-jira-sync.json"):
+            target = self.root / "config" / "private" / relative
+            target.write_text("{}", encoding="utf-8")
+            self.assertEqual(system.local_private_file(relative, self.connection), str(target))
+
+    def test_a_missing_file_a_missing_root_or_an_odd_name_is_an_error(self) -> None:
+        with self.assertRaises(OSError):
+            system.local_private_file("agents.json", self.connection)
+        write(self.connection, {"version": 1, "url": "http://127.0.0.1:8765", "token": TOKEN})
+        with self.assertRaises(OSError):
+            system.local_private_file("projects.json", self.connection)
+        with self.assertRaises(OSError):
+            system.local_private_file("mcps/../../hub.json", self.connection)
 
 
 if __name__ == "__main__":

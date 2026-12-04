@@ -39,24 +39,22 @@ class ApprovalStoreTest(unittest.TestCase):
             store=self.store, runtime=_Runtime(), projects={"orders": ProjectConfig("orders", ("dev",))}, agents=agents,
         )
 
-    def test_code_is_one_time_bound_to_exact_pending_call(self) -> None:
-        code = self.store.create_pending_call(
+    def test_admin_approval_is_one_time_and_bound_to_exact_pending_call(self) -> None:
+        self.store.create_pending_call(
             self.job_id, "logs__export_openobserve_logs", {"env": "prod", "org": "safe-test"}, agent="logs",
         )
-        self.assertNotIn(code, repr(self.store.get_pending_call(self.job_id)))
         self.assertEqual(self.store.get_pending_call(self.job_id)["agent"], "logs")
-        self.assertFalse(self.store.approve_pending_call(self.job_id, "wrong-code"))
-        self.assertTrue(self.store.approve_pending_call(self.job_id, code))
-        self.assertFalse(self.store.approve_pending_call(self.job_id, code))
+        self.assertTrue(self.store.approve_pending_call(self.job_id))
+        self.assertFalse(self.store.approve_pending_call(self.job_id))
         self.assertEqual(self.store.get_job(self.job_id)["state"], "running")
         self.assertEqual(self.store.consume_approved_call(self.job_id), (
             "logs__export_openobserve_logs", {"env": "prod", "org": "safe-test"},
         ))
 
-    def test_expired_code_is_not_accepted(self) -> None:
-        code = self.store.create_pending_call(self.job_id, "jira__sync_ticket", {"issue_key": "EX-1"})
+    def test_expired_approval_is_not_accepted(self) -> None:
+        self.store.create_pending_call(self.job_id, "jira__sync_ticket", {"issue_key": "EX-1"})
         self.now += timedelta(minutes=11)
-        self.assertFalse(self.store.approve_pending_call(self.job_id, code))
+        self.assertFalse(self.store.approve_pending_call(self.job_id))
         self.assertEqual(self.store.get_job(self.job_id)["state"], "awaiting_approval")
 
     def test_restart_expires_approval_waits_older_than_the_job_window(self) -> None:

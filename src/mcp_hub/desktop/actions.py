@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 from typing import Any
-from . import hub_api, system
+from . import config_page, hub_api, system
 
 
 class ActionsMixin:
@@ -43,26 +43,47 @@ class ActionsMixin:
         write = partial(self.hub_store.set_bitnet, enabled)
         self._run("hub_changed", self._write_hub_settings, write, error_key="desktop.error.settings")
 
+    def _hub_running(self) -> bool:
+        return self.snapshot is not None and self.snapshot.hub == "running"
+
     def open_child_config(self, server_id: str) -> None:
-        """Create the child's private config file if needed, then open it in the editor (off the Qt thread)."""
-        if server_id in self.config_busy:
+        """Open the child's private config file: the Hub creates it first when needed, or it is found on disk if the Hub is stopped."""
+        if self._hub_running():
+            locate = partial(self.hub_store.prepare_child_config, server_id)
+        else:
+            locate = partial(system.local_private_file, f"mcps/{server_id}.json")
+        self._open_config(server_id, locate)
+
+    def open_private_file(self, name: str) -> None:
+        """Open `projects.json` or `agents.json`, the same way."""
+        if self._hub_running():
+            locate = partial(self.hub_store.prepare_private_file, name)
+        else:
+            locate = partial(system.local_private_file, f"{name}.json")
+        self._open_config(config_page.file_key(name), locate)
+
+    def _open_config(self, key: str, locate: Callable[[], str]) -> None:
+        """Find the file, then open it in the editor, off the Qt thread. `key` names the row the outcome belongs to."""
+        if key in self.config_busy:
             return
-        self.config_busy.add(server_id)
-        self.config_feedback.pop(server_id, None)
+        self.config_busy.add(key)
+        self.config_feedback.pop(key, None)
+        running = self._hub_running()
         self.render()
 
         def job() -> None:
             try:
-                path = self.hub_store.prepare_child_config(server_id)
+                path = locate()
             except (OSError, ValueError):
-                self.results.put(("config_failed", (server_id, "desktop.error.configOpen.hub")))
+                reason = "desktop.error.configOpen.hub" if running else "desktop.error.configOpen.stopped"
+                self.results.put(("config_failed", (key, reason)))
                 return
             try:
                 system.open_file(path)
             except OSError:
-                self.results.put(("config_failed", (server_id, "desktop.error.configOpen.editor")))
+                self.results.put(("config_failed", (key, "desktop.error.configOpen.editor")))
                 return
-            self.results.put(("config_opened", server_id))
+            self.results.put(("config_opened", key))
 
         self.run_worker(job)
 

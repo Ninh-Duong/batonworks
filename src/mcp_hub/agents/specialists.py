@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, TextContent
 from ..audit import SENSITIVE_FIELD_RE, redact
 from ..config import DOCS_ROOT
 from ..extensions import ResultCondenser
+from ..results.shape import SUMMARY_REDACTION_MARGIN
 from ..tool_meta import is_read_only_tool
 from ..settings import BitnetSettings, JobSettings
 from .harness import ContextBudget, Exchange
@@ -123,6 +124,8 @@ def minimize_model_content(
         parsed = None
     if parsed is not None:
         text = json.dumps(_filter_sensitive_fields(parsed), ensure_ascii=False, separators=(",", ":"))
+    # Cut before the redaction regexes run; the margin keeps a secret cut at the limit matchable.
+    text = text[:limit + SUMMARY_REDACTION_MARGIN]
     text = redactor(text) if redactor else redact(text, limit=limit)
     text = _EMAIL.sub("[REDACTED_EMAIL]", text)
     return text[:limit]
@@ -310,7 +313,9 @@ class SpecialistExecutor:
                         target = outcome.result
             audit = getattr(self.runtime, "audit", None)
             redactor = (lambda t: audit.redact_content(t, limit=self.tool_result_chars)) if audit is not None else None
-            content = minimize_model_content(target, limit=self.tool_result_chars, redactor=redactor)
+            content = await asyncio.to_thread(
+                minimize_model_content, target, limit=self.tool_result_chars, redactor=redactor,
+            )
             if outcome.result.is_error:
                 content = f"The tool returned an error result [{outcome.source_id}]:\n{content}"
         return Exchange(call.call_id, outcome.source_id, content), EvidenceRef(outcome.source_id, call.name, role)

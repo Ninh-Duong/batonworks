@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
-import hmac
-import secrets
 import sqlite3
 import threading
 import uuid
@@ -14,7 +11,6 @@ from typing import Any, Protocol
 from ..config import PRIVATE_ROOT
 from ..security.dpapi import default_protector
 from .activity_store import ActivityStoreMixin
-from .timeutil import utc_now, utc_timestamp
 
 
 JOB_STATES = {
@@ -83,12 +79,17 @@ _SCHEMA = """
         error_type TEXT
     );
     CREATE INDEX IF NOT EXISTS jobs_updated_idx ON jobs(updated_at DESC);
+    CREATE INDEX IF NOT EXISTS jobs_state_idx ON jobs(state);
+    CREATE INDEX IF NOT EXISTS jobs_created_idx ON jobs(created_at);
+    CREATE INDEX IF NOT EXISTS jobs_expires_idx ON jobs(expires_at);
     CREATE INDEX IF NOT EXISTS events_job_idx ON events(job_id, event_id);
     CREATE INDEX IF NOT EXISTS details_expiry_idx ON details(expires_at);
     CREATE INDEX IF NOT EXISTS tool_calls_started_idx ON tool_calls(started_at DESC);
     CREATE INDEX IF NOT EXISTS tool_calls_child_idx ON tool_calls(server_id, started_at DESC);
 """
 
+# ponytail: a fixed 60 s, not a setting: it only bounds how long decrypted evidence stays in memory after a client paged it.
+_DETAIL_CACHE_SECONDS = 60.0
 _APPROVAL_EXPIRED_SUMMARY = (
     "The approval window ended before the pending write was approved; the write was not run "
     "and the investigation did not resume."
@@ -111,7 +112,7 @@ class JobStore(ActivityStoreMixin):
         path: str | Path = PRIVATE_ROOT / "jobs.sqlite3",
         *,
         protector: Protector | None = None,
-        clock=utc_now,
+        clock=lambda: datetime.now(UTC),
         retention_days: int = 30,
     ) -> None:
         self.path = Path(path)
@@ -120,6 +121,11 @@ class JobStore(ActivityStoreMixin):
         self.clock = clock
         self.retention = timedelta(days=retention_days)
         self._lock = threading.RLock()
+        # The last decrypted detail blob: (job_id, source_id), its sealed bytes, its text. Paging a long result
+        # would otherwise decrypt all of it again for every page. The plaintext stays only `_DETAIL_CACHE_SECONDS`
+        # (a timer drops it), and a purge, an approval expiry or `close` drops it at once.
+        self._detail_cache: tuple[tuple[str, str], bytes, str] | None = None
+        self._detail_timer: threading.Timer | None = None
         self._connection = sqlite3.connect(self.path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode=WAL")
@@ -149,6 +155,7 @@ class JobStore(ActivityStoreMixin):
 
     def close(self) -> None:
         with self._lock:
+            self._set_detail_cache(None)
             self._connection.close()
 
     def create_job(
@@ -216,6 +223,12 @@ class JobStore(ActivityStoreMixin):
             ).fetchall()
             return [row["job_id"] for row in rows]
 
+    def count_jobs_by_state(self, state: str) -> int:
+        if state not in JOB_STATES:
+            raise ValueError("Unknown job state")
+        with self._lock:
+            return self._connection.execute("SELECT COUNT(*) FROM jobs WHERE state=?", (state,)).fetchone()[0]
+
     def save_summary(self, job_id: str, summary: str) -> None:
         now = self._timestamp()
         with self._lock, self._connection:
@@ -258,12 +271,37 @@ class JobStore(ActivityStoreMixin):
             ).fetchone()
             if row is None:
                 raise KeyError(source_id)
-            text = self.protector.unprotect(row["result_blob"]).decode("utf-8")
+            text = self._detail_text((job_id, source_id), row["result_blob"])
             end = min(len(text), offset + limit)
             return {
                 "source_id": source_id, "offset": offset, "limit": limit,
                 "content": text[offset:end], "next_offset": end if end < len(text) else None,
             }
+
+    def _detail_text(self, key: tuple[str, str], blob: bytes) -> str:
+        """The decrypted text of a detail blob; the last one is kept, and a replaced blob is never served stale."""
+        cached = self._detail_cache
+        if cached is not None and cached[0] == key and cached[1] == blob:
+            return cached[2]
+        text = self.protector.unprotect(blob).decode("utf-8")
+        self._set_detail_cache((key, blob, text))
+        return text
+
+    def _set_detail_cache(self, entry: tuple[tuple[str, str], bytes, str] | None) -> None:
+        """Keep `entry` for `_DETAIL_CACHE_SECONDS`, or drop the cache when it is None."""
+        if self._detail_timer is not None:
+            self._detail_timer.cancel()
+            self._detail_timer = None
+        self._detail_cache = entry
+        if entry is not None:
+            self._detail_timer = threading.Timer(_DETAIL_CACHE_SECONDS, self._expire_detail_cache, (entry,))
+            self._detail_timer.daemon = True
+            self._detail_timer.start()
+
+    def _expire_detail_cache(self, entry: tuple[tuple[str, str], bytes, str]) -> None:
+        with self._lock:
+            if self._detail_cache is entry:
+                self._set_detail_cache(None)
 
     def append_event(
         self,
@@ -337,13 +375,11 @@ class JobStore(ActivityStoreMixin):
         *,
         ttl: timedelta = timedelta(minutes=10),
         agent: str | None = None,
-    ) -> str:
-        code = secrets.token_urlsafe(24)
-        code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    ) -> None:
         now = self._timestamp()
         expires_at = (datetime.fromisoformat(now) + ttl).isoformat()
         if ttl <= timedelta(0):
-            raise ValueError("Approval code lifetime must be positive")
+            raise ValueError("Approval lifetime must be positive")
         with self._lock, self._connection:
             row = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
             if row is None:
@@ -352,13 +388,13 @@ class JobStore(ActivityStoreMixin):
                 raise ValueError("An approval call can be created only for a running job")
             self._connection.execute(
                 "INSERT INTO pending_calls(job_id,tool_name,agent,arguments_blob,code_hash,expires_at) VALUES(?,?,?,?,?,?)",
-                (job_id, tool_name, agent, self._seal(arguments), code_hash, expires_at),
+                # ponytail: the code_hash column is kept (written empty) to avoid a schema migration.
+                (job_id, tool_name, agent, self._seal(arguments), "", expires_at),
             )
             self._connection.execute(
                 "UPDATE jobs SET state='awaiting_approval',updated_at=? WHERE job_id=?", (now, job_id)
             )
             self._insert_event(job_id, "job.awaiting_approval", agent, tool_name, None, "running", "awaiting_approval")
-        return code
 
     def get_pending_call(self, job_id: str, *, include_arguments: bool = False) -> dict[str, Any] | None:
         with self._lock:
@@ -400,30 +436,15 @@ class JobStore(ActivityStoreMixin):
                 })
             return items
 
-    def approve_pending_call(
-        self,
-        job_id: str,
-        code: str,
-    ) -> bool:
-        return self._approve_pending_row(job_id, code=code, require_code=True)
-
-    def approve_pending_call_admin(self, job_id: str) -> bool:
-        """Approve a pending write from the admin-authenticated local channel without a code."""
-        return self._approve_pending_row(job_id, code=None, require_code=False)
-
-    def _approve_pending_row(self, job_id: str, *, code: str | None, require_code: bool) -> bool:
+    def approve_pending_call(self, job_id: str) -> bool:
+        """Approve a pending write (admin channel only); False when it is missing, expired, or already approved."""
         now = self._timestamp()
         with self._lock, self._connection:
             row = self._connection.execute(
-                "SELECT code_hash,expires_at,approved,tool_name FROM pending_calls WHERE job_id=?", (job_id,)
+                "SELECT expires_at,approved,tool_name FROM pending_calls WHERE job_id=?", (job_id,)
             ).fetchone()
             if row is None or row["approved"] or row["expires_at"] <= now:
                 return False
-            if require_code:
-                if not isinstance(code, str):
-                    return False
-                if not hmac.compare_digest(hashlib.sha256(code.encode("utf-8")).hexdigest(), row["code_hash"]):
-                    return False
             job = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
             if job is None or job["state"] != "awaiting_approval":
                 return False
@@ -432,6 +453,25 @@ class JobStore(ActivityStoreMixin):
                 "UPDATE jobs SET state='running',updated_at=? WHERE job_id=?", (now, job_id)
             )
             self._insert_event(job_id, "job.approved", None, row["tool_name"], None, "awaiting_approval", "running")
+            return True
+
+    def expire_pending_call(self, job_id: str) -> bool:
+        """Drop a pending write nobody approved and let the job continue; False when it was approved or is gone."""
+        with self._lock, self._connection:
+            row = self._connection.execute(
+                "SELECT agent,tool_name,approved FROM pending_calls WHERE job_id=?", (job_id,)
+            ).fetchone()
+            if row is None or row["approved"]:
+                return False
+            self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
+            job = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+            if job is not None and job["state"] == "awaiting_approval":
+                self._connection.execute(
+                    "UPDATE jobs SET state='running',updated_at=? WHERE job_id=?", (self._timestamp(), job_id)
+                )
+                self._insert_event(
+                    job_id, "approval.expired", row["agent"], row["tool_name"], None, "awaiting_approval", "running",
+                )
             return True
 
     def reject_pending_call(self, job_id: str) -> bool:
@@ -495,6 +535,8 @@ class JobStore(ActivityStoreMixin):
             ]
             for row in expired:
                 self._expire_approval_row(row, now)
+            if expired:
+                self._set_detail_cache(None)
             return [row["job_id"] for row in expired]
 
     def _expire_approval_row(self, row: sqlite3.Row, now: str) -> None:
@@ -507,10 +549,11 @@ class JobStore(ActivityStoreMixin):
 
     def purge_expired(self) -> int:
         now = self._timestamp()
-        tool_call_cutoff = utc_timestamp(datetime.fromisoformat(now) - self.retention)
+        tool_call_cutoff = (datetime.fromisoformat(now) - self.retention).isoformat()
         with self._lock, self._connection:
             cursor = self._connection.execute("DELETE FROM jobs WHERE expires_at<=?", (now,))
             self._connection.execute("DELETE FROM tool_calls WHERE started_at<?", (tool_call_cutoff,))
+            self._set_detail_cache(None)
             return cursor.rowcount
 
 

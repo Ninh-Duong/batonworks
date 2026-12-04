@@ -20,10 +20,6 @@ class ProcessingFeed:
         self._events: deque[dict[str, Any]] = deque(maxlen=3)
         self._subscribers: set[asyncio.Queue] = set()
 
-    @property
-    def subscriber_count(self) -> int:
-        return len(self._subscribers)
-
     def processing_event(self, event: ProcessingEvent) -> None:
         self.sequence += 1
         record = self._project(event)

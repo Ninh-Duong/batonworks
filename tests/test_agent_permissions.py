@@ -49,19 +49,18 @@ class AgentPermissionsTest(unittest.TestCase):
 
     def test_policy_offers_read_only_tools_and_the_cache_refresh_allowlist_only(self) -> None:
         from mcp_hub.agents.specialists import tools_for_role
-        from mcp_hub.jobs.policy import SideEffectPolicy
+        from mcp_hub.jobs.policy import offers_tool
 
-        policy = SideEffectPolicy()
         tools = [
             _tool("jira__read_ticket"),
             _tool("jira__sync_ticket", WRITE),
             _tool("jira__update_ticket", WRITE),
             SimpleNamespace(name="jira__comment"),
         ]
-        offered = [tool.name for tool in tools_for_role("jira", tools, policy.offers_tool)]
+        offered = [tool.name for tool in tools_for_role("jira", tools, offers_tool)]
         self.assertEqual(offered, ["jira__read_ticket", "jira__sync_ticket"])
-        self.assertTrue(policy.offers_tool({"name": "pr__sync_my_open_prs"}))
-        self.assertFalse(policy.offers_tool({"name": "pr__merge", "annotations": {"readOnlyHint": False}}))
+        self.assertTrue(offers_tool({"name": "pr__sync_my_open_prs"}))
+        self.assertFalse(offers_tool({"name": "pr__merge", "annotations": {"readOnlyHint": False}}))
 
 
 if __name__ == "__main__":

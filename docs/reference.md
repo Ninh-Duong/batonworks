@@ -9,6 +9,8 @@ This is the one list of both. `scripts/check_docs.py` (part of `package_qc.py`) 
 | `MCP_HUB_CONFIG` | `config.py` | Use this Hub config file instead of merging `config/private/hub.json` with the defaults. It must be inside `config/private/`, and every server in it must be `"enabled": true`. The desktop app and the settings API then show the settings read-only. |
 | `MCP_HUB_PRIVATE_DIR` | `config.py`, `hubctl.ps1`, `desktop/connection.py` | Move `config/private/` (tests and tools). The connection file then lives in that folder, so tests never replace the real one. |
 | `MCP_HUB_LOG_DIR` | `audit.py` | Move `logs/` (the audit log and child stderr logs; tests and tools). |
+| `MCP_HUB_SETUP_LOG` | `setup-common.ps1`, `setup.ps1`, `hubctl.ps1` | Path of the active Setup log (`logs/setup-<time>.log`). Setup sets it for itself and for the `hubctl` it starts, so both write one file; unset, `hubctl install` starts its own. Not a setting to change. |
+| `MCP_HUB_SETUP_STEP` | `setup-common.ps1`, `setup.ps1`, `hubctl.ps1` | The step number of the running Setup (`1` to `6`), the first part of the `[<step>/<sub-step>]` context of a Setup log line. Setup sets it so the `hubctl` it starts logs under the same step; unset, the step shows as `-`. Not a setting to change. |
 | `MCP_HUB_CONNECTION_FILE` | `service_config.py`, `hubctl.ps1`, `desktop/connection.py` | Path of the connection file (default `%LOCALAPPDATA%\mcp-hub\connection.json`). |
 | `MCP_HUB_CLIENT_NAME` | `bridge.py` | The AI client's name the stdio bridge reports; `start.ps1 -Bridge -ClientName <name>` sets it. Default `unknown`. |
 | `MCP_HUB_E2E` | `tests/test_stdio.py` | `1` runs the launcher test that needs the network (CI sets it). |
@@ -31,13 +33,14 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/dashboard/api/jobs/pending` | admin token only | List pending investigation writes (`job_id`, `tool_name`, `agent`, `expires_at`, `argument_keys`) |
 | POST | `/dashboard/api/jobs/{job_id}/decision` | admin token only | `{"action": "approve"\|"reject"}`: approve or reject a pending investigation write |
 | POST | `/dashboard/api/security/pins/accept` | admin token only | `{"server_id"?: str}`: accept changed tool definitions for one or all connected children |
-| GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, and whether the config is editable: booleans and IDs only |
+| GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, and whether the config is editable: booleans, IDs, and per child a `state` (`unchecked` for an enabled child that has gaps in its Hub file but never reports through `config_status`, else `checked`) |
 | POST | `/dashboard/api/settings/tracking` | admin token only | `{"enabled": bool}`: the activity UI at the next start |
 | POST | `/dashboard/api/settings/bitnet` | admin token only | `{"enabled": bool}`: the BitNet extension at the next start |
 | POST | `/dashboard/api/bitnet/install` | admin token only | Start the BitNet install in the background (`202` with the `bitnet` status block; `409` when installed); see [bitnet.md](bitnet.md#install-from-the-desktop-app) |
 | GET | `/dashboard/api/bitnet/processing/stream` | admin token | BitNet only: transient processing events and last-three snapshots over SSE; see [bitnet.md](bitnet.md#processing-stream) |
 | POST | `/dashboard/api/settings/servers/{server_id}` | admin token only | `{"enabled": bool}` for one child; saves `hub.json` and live-reloads that child (`reloaded` flag; 404 unknown, 409 with `MCP_HUB_CONFIG`) |
 | POST | `/dashboard/api/settings/servers/{server_id}/config-file` | admin token only | Create the child's private config from its template if missing; returns `{"path"}` (404 unknown, 409 with `MCP_HUB_CONFIG`, 500 when the file cannot be written) |
+| POST | `/dashboard/api/settings/files/{name}` | admin token only | Create `projects` or `agents` in `config/private/` from its template if missing; returns `{"path"}` (404 for another name, 500 when the file cannot be created) |
 | GET, POST | `/dashboard/api/settings/autostart` | admin token only | The Hub's sign-in task, `{"hub": bool}` (503 when `hubctl` fails) |
 | GET | `/dashboard/api/update` | admin token only | Current bounded update state and sanitized component events |
 | POST | `/dashboard/api/update/check` | admin token only | Start asynchronous update discovery; returns update state |
@@ -46,7 +49,7 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/dashboard/api/activity` | admin token | Activity UI only: one day's calls (`date`, `limit`, `offset`, filters) |
 | GET | `/dashboard/api/activity/stream` | admin token | Activity UI only: live call events (server-sent events, keep-alive every 15 s) |
 
-The client token gets `403` on every `/dashboard` API route. Job inspection and write approvals remain MCP job features; no browser interface is provided.
+The client token gets `403` on every `/dashboard` API route. Job inspection remains an MCP job feature; write approvals are admin-only (the routes above); no browser interface is provided.
 
 
 ## MCP tools
@@ -57,11 +60,10 @@ The client token gets `403` on every `/dashboard` API route. Job inspection and 
 | `hub__plan` | client token | Declare or confirm a scoped task plan (or playbook) and session execution profile; returns `hub_plan_id`, allowed tools, targets, and concise runtime child contracts. |
 | `hub__batch` | client token | Run 2 to `settings.batch.maxCalls` independent read-only tool calls in parallel under one `hub_plan_id`. |
 | `hub__workflow` | client token | Inspect or advance a playbook workflow (`status`, `provide_input`, `report`, `finish`) for a given `hub_plan_id`. |
-| `hub__get_full_result` | client token | Retrieve full or filtered (`contains`, `regex`, `fields`) pages from condensed results by `result_id` or `result_ids` (default raw text, or `format="json"`; works standalone and in `hub__batch`). |
+| `hub__get_full_result` | client token | Retrieve full or filtered (`contains`, `regex`, `fields`) pages from condensed results by `result_id` or `result_ids` (default raw text, or `format="json"`; works standalone and in `hub__batch`; in `enforce` mode a standalone call needs a `hub_plan_id` like a batch item, and an identical repeat in the plan is refused; the search runs on a worker thread and a `regex` is refused when it is longer than `results.fullResultMaxRegexChars` or has nested quantifiers such as `(a+)+`; a line or row longer than `results.fullResultMaxRegexLineChars` is matched on its start only and the answer says so. The nested-quantifier check is a heuristic, not a full guarantee against slow patterns). |
 | `hub__list_projects` | client token (shared service) | List registered project aliases, allowed environments, default environment, and optional SQL database hints without local roots. |
 | `hub__submit_issue` | client token (shared service) | Start an asynchronous cross-system investigation job using configured `logs`, `source`, `jira`, `pr`, and `sql` specialists. |
 | `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, pending approval metadata, and timeline events. |
 | `hub__get_job_detail` | client token (shared service) | Read one bounded page of an encrypted stored tool result by `job_id` and `source_id`. |
 | `hub__provide_job_input` | client token (shared service) | Supply a validated environment to an investigation job waiting in `awaiting_input`. |
-| `hub__approve_job` | client token (shared service) | Approve a pending gated write in a job using the user's one-time code. |
 | `hub__cancel_job` | client token (shared service) | Cancel a queued, waiting, or running investigation job. |

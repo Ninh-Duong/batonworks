@@ -18,9 +18,9 @@ from typing import Any
 
 from mcp.types import CallToolResult
 
+from ..settings import CacheSettings
 
-DEFAULT_MAX_ENTRIES = 256
-DEFAULT_MAX_BYTES = 4 * 1024 * 1024
+
 _KEY_SEPARATOR = "\n"
 
 
@@ -45,8 +45,8 @@ def cache_key(tool: str, arguments: dict[str, Any] | None) -> str | None:
 class ResultCache:
     def __init__(
         self,
-        max_entries: int = DEFAULT_MAX_ENTRIES,
-        max_bytes: int = DEFAULT_MAX_BYTES,
+        max_entries: int = CacheSettings.max_entries,
+        max_bytes: int = CacheSettings.max_bytes,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.max_entries = max_entries

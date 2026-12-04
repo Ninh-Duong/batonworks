@@ -1,6 +1,7 @@
 """The usage policy: `hub__plan`, its checks, and the Hub runtime's gate on direct client calls."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import tempfile
@@ -14,6 +15,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 from mcp_hub.client_profiles import load_client_profiles
 from mcp_hub.planning import confirm as plan_confirm, policy
 from mcp_hub.config import ConfigError, HubConfig, ServerConfig, ToolRoute
+from mcp_hub.planning.plan_store import write_snapshot
 from mcp_hub.planning.playbooks import Playbook, load_playbooks, parse_playbook
 from mcp_hub.planning.policy import CallFacts, PlanBook, PlanCatalog, PolicyRefused
 from mcp_hub.projects import LogTarget, ProjectConfig
@@ -467,6 +469,79 @@ class EnforceGateTest(RuntimeGateTest):
         self.assertEqual(self.logs.calls, [("query", {"env": "dev"})])
 
 
+class GateClient:
+    """A child whose calls wait until the test opens the gate."""
+
+    def __init__(self) -> None:
+        self.gate = asyncio.Event()
+        self.calls: list[tuple[str, dict]] = []
+
+    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        self.calls.append((name, arguments))
+        await self.gate.wait()
+        return CallToolResult(content=[TextContent(type="text", text=f"{name} ok")])
+
+
+class ReservationTest(RuntimeGateTest):
+    """B8: a call's key is reserved before the child call, so concurrent identical calls cannot both pass."""
+
+    async def test_two_identical_calls_at_once_reach_the_child_once(self) -> None:
+        client = GateClient()
+        self.runtime.clients["logs-child"] = client
+        plan_id = await self.plan(env="stg")
+        arguments = {"env": "stg", "hub_plan_id": plan_id}
+        first = asyncio.create_task(self.call("logs__query", arguments))
+        await asyncio.sleep(0.01)
+        second = asyncio.create_task(self.call("logs__query", arguments))
+        await asyncio.sleep(0.05)
+        client.gate.set()
+        results = await asyncio.wait_for(asyncio.gather(first, second), 2)
+        self.assertEqual(len(client.calls), 1)
+        refused = [result for result in results if result.is_error]
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(refused[0].content[0].text.startswith("Policy:"))
+        self.assertEqual(self.events("tool.call.denied")[-1]["reason"], "policy:repeat")
+
+    async def test_a_cancelled_call_is_counted_as_failed_and_frees_its_key(self) -> None:
+        client = GateClient()
+        self.runtime.clients["logs-child"] = client
+        plan_id = await self.plan(env="stg")
+        arguments = {"env": "stg", "hub_plan_id": plan_id}
+        task = asyncio.create_task(self.call("logs__query", arguments))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        plan = self.runtime.plans.get(plan_id)
+        self.assertEqual(plan.in_flight, set())
+        self.assertEqual(list(plan.seen.values()), [1])
+        self.assertTrue(plan.had_failure)
+
+    async def test_a_batch_that_times_out_counts_the_unfinished_call(self) -> None:
+        from dataclasses import replace
+
+        from mcp_hub.settings import BatchSettings
+
+        client = GateClient()
+        self.runtime.clients["logs-child"] = client
+        self.runtime.settings = replace(self.runtime.settings, batch=BatchSettings(timeout_seconds=0.1))
+        plan_id = await self.plan(servers=["logs-child", "jira-child"], env="stg")
+        calls = [{"tool": "logs__query", "arguments": {"env": "stg"}}, {"tool": "jira__read", "arguments": {}}]
+        await self.call("hub__batch", {"hub_plan_id": plan_id, "calls": calls})
+        plan = self.runtime.plans.get(plan_id)
+        self.assertEqual(plan.in_flight, set())
+        self.assertEqual(sorted(plan.seen.values()), [-1, 1])  # jira__read succeeded; the timed-out query failed once
+
+
+class RemovedRouteTest(RuntimeGateTest):
+    async def test_a_denial_for_a_tool_whose_route_is_gone_is_audited_not_raised(self) -> None:
+        self.runtime.routes.pop("logs__query")  # B9: a route rebuild can remove it between the check and the audit
+        violation = policy.Violation("repeat", "again")
+        result = self.runtime._policy_denied("logs__query", "7", violation)
+        self.assertTrue(result.is_error)
+        denied = self.events("tool.call.denied")[-1]
+        self.assertEqual((denied["server"], denied["tool"], denied["reason"]), ("mcp-hub", "logs__query", "policy:repeat"))
+
+
 class WarnGateTest(RuntimeGateTest):
     mode = "warn"
 
@@ -548,6 +623,10 @@ class PlaybookPlanTest(unittest.TestCase):
         self.assertIsNone(rule("logs__query", {"organization": "org-1", "stream": "stream-1", "limit": 100}))
         self.assertEqual(rule("logs__check", {}), "playbook_tool")
         self.assertEqual(rule("logs__query", {"limit": 500}), "limit")
+        self.assertEqual(rule("logs__query", {"limit": "500"}), "limit")  # B10: a numeric string is a number too
+        self.assertEqual(rule("logs__query", {"limit": " 500.0 "}), "limit")
+        self.assertIsNone(rule("logs__query", {"limit": "100"}))
+        self.assertIsNone(rule("logs__query", {"limit": "many"}))  # not a number: the child's schema decides
         self.assertEqual(rule("logs__query", {"organization": "org-2"}), "target")
         self.assertEqual(rule("logs__query", {"stream": "other"}), "target")
         self.assertEqual(rule("logs__query", {"field": "trace_id"}), "target")
@@ -715,7 +794,7 @@ class PlanPersistenceTest(unittest.TestCase):
             book = PlanBook(max_plans=4, persist_path=snap, ttl_seconds=120.0, wall_clock=lambda: now[0])
             created = book.create(plan_args(env="stg"), CATALOG)
             self.assertEqual(book.active_servers(), created.servers)
-            book.save_snapshot()
+            write_snapshot(snap, book.snapshot_entries())
             raw = json.loads(snap.read_text(encoding="utf-8"))
             self.assertEqual(raw["version"], plan_store.SNAPSHOT_VERSION)
             self.assertEqual(len(raw["plans"]), 1)
@@ -771,7 +850,7 @@ class PlanPersistenceTest(unittest.TestCase):
                 execution=exec_cfg,
             )
             plan.workflow.record("logs__find_openobserve_logs_by_rcid", "succeeded", 12)
-            book.save_snapshot()
+            write_snapshot(snap, book.snapshot_entries())
             raw = snap.read_text(encoding="utf-8")
             self.assertNotIn(TARGET.organization, raw)  # resolved log targets stay out of snapshot
 

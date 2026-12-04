@@ -3,7 +3,8 @@
 Run as `python -m mcp_hub.preflight [--install]`. Each child declares its needs in the
 `prepare` block of its server entry: a runtime (for example Node.js with a minimum
 version and a winget package) and a command that installs and builds its dependencies.
-Only names, states, and error types are reported; child output is never printed.
+Only names, states, and error types are reported; child output is never printed. Each long step is announced
+on its own flushed line first, so a Setup window that streams this output is never silent for minutes.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from .audit import AuditLog
 from .children import child_environment
 from .config import HUB_ROOT, HubConfig, PrepareSpec, RuntimeRequirement, ServerConfig, load_config
 from .extensions import BITNET, saved_extensions
+from .process_tree import run_bounded
 
 _VERSION_RE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 VERSION_TIMEOUT_SECONDS = 30.0
@@ -70,13 +72,14 @@ def _candidate_names(name: str, platform: str) -> list[str]:
     return [name + ext for ext in extensions]
 
 
+def progress(text: str) -> None:
+    """Print one status line at once; the caller that streams this process shows it while the step runs."""
+    print(text, flush=True)
+
+
 def run_hidden(command: Sequence[str], *, cwd: str | None = None, env: dict[str, str] | None = None,
                timeout: float) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        list(command), cwd=cwd, env=env, timeout=timeout, check=False,
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    return run_bounded(command, cwd=cwd, env=env, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
@@ -108,6 +111,8 @@ def install_runtime(requirement: RuntimeRequirement, *, upgrade: bool, runner: R
     if winget is None:
         return False
     action = "upgrade" if upgrade else "install"
+    progress(f"{'Upgrading' if upgrade else 'Installing'} {requirement.name} {format_version(requirement.min_version)} with winget "
+             "(usually 1-5 minutes). Windows may ask for permission; approve it.")
     command = [winget, action, "--id", requirement.winget_id, "-e", "--silent",
                "--accept-package-agreements", "--accept-source-agreements"]
     try:
@@ -167,6 +172,7 @@ def ensure_runtime(server_id: str, requirement: RuntimeRequirement, *, install: 
     version = installed_version(requirement, runner=runner, which=which)
     if version is None or version < requirement.min_version:
         return CheckResult(server_id, requirement.name, False, f"{found}; still not usable after install")
+    progress(f"{requirement.name} {format_version(version)} installed.")
     return CheckResult(server_id, requirement.name, True, f"installed {format_version(version)}")
 
 
@@ -183,6 +189,13 @@ def prepare_executable(name: str, cwd: str, which: Which = find_executable) -> s
 
 def run_prepare(server: ServerConfig, spec: PrepareSpec, *, runner: Runner = run_hidden,
                 which: Which = find_executable) -> CheckResult:
+    progress(f"Preparing {server.server_id}: {' '.join(spec.command)} (this can take several minutes).")
+    result = _run_prepare(server, spec, runner=runner, which=which)
+    progress(f"{server.server_id}: {'ready' if result.ok else 'failed'} ({result.detail})")
+    return result
+
+
+def _run_prepare(server: ServerConfig, spec: PrepareSpec, *, runner: Runner, which: Which) -> CheckResult:
     executable = prepare_executable(spec.command[0], str(server.cwd), which)
     if executable is None:
         return CheckResult(server.server_id, "prepare", False, f"`{spec.command[0]}` was not found on PATH")
@@ -266,6 +279,11 @@ def report(results: list[CheckResult], audit: AuditLog) -> None:
         print(f"{result.server_id:<18} {result.step:<8} {'OK' if result.ok else 'FAIL':<5} {result.detail}")
     if not results:
         print("No enabled child MCP declares prepare requirements.")
+    # BitNet is an optional extension the desktop app installs, not a child the Hub starts without.
+    not_ready = [result for result in results if not result.ok and result.server_id != "bitnet"]
+    if not_ready:
+        print("Not ready (the Hub starts without them): "
+              + "; ".join(f"{result.server_id} ({result.step}: {result.detail})" for result in not_ready))
 
 
 def main(argv: list[str] | None = None) -> int:

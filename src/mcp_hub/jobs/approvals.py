@@ -1,7 +1,5 @@
-"""Approvals for pending writes in investigation jobs: the one-time code, the approved call, and the waits for approval."""
+"""Approvals for pending writes in investigation jobs: the admin decision, the approved call, and the waits for approval."""
 from __future__ import annotations
-
-from .common import JobSlot, store_call
 
 import asyncio
 from datetime import datetime, timedelta
@@ -9,55 +7,50 @@ from typing import Any
 
 from mcp.types import CallToolResult
 
-from ..agents.specialists import (
-    SpecialistError,
-)
+from ..agents.specialists import SpecialistError
+from .common import JobSlot, store_call
 
 
 class ApprovalMixin:
     """Approval flow of JobRunner (moved out of runner.py)."""
 
-    async def approve_job(self, job_id: str, code: str) -> dict[str, Any]:
-        approved = await self._approve_pending_call(job_id, code=code)
-        return {"job_id": job_id, "approved": approved}
-
     async def list_pending_approvals(self) -> list[dict[str, Any]]:
-        """List unapproved pending writes (admin channel only; never exposes raw values or codes)."""
+        """List unapproved pending writes (admin channel only; never exposes raw values)."""
         return await store_call(self.store.list_pending_calls)
 
     async def resolve_pending_approval(self, job_id: str, *, approve: bool) -> dict[str, Any]:
         """Approve or reject a pending write from the admin-authenticated local channel."""
         action = "approve" if approve else "reject"
         if approve:
-            applied = await self._approve_pending_call(job_id, admin=True)
+            applied = await self._approve_pending_call(job_id)
             return {"job_id": job_id, "action": action, "applied": applied}
         applied = await store_call(self.store.reject_pending_call, job_id)
-        if applied:
-            event = self._approval_events.get(job_id)
-            if event is not None:
-                event.set()
+        task = self._tasks.get(job_id)
+        if applied and task is not None and not task.done():
+            task.cancel()  # the job stops; its rejection summary stays
         return {"job_id": job_id, "action": action, "applied": applied}
 
-    async def _approve_pending_call(self, job_id: str, *, code: str | None = None, admin: bool = False) -> bool:
-        live = job_id in self._approval_events
-        pending = await store_call(self._approve_in_store, job_id, code, live, admin)
+    async def _approve_pending_call(self, job_id: str) -> bool:
+        task = self._tasks.get(job_id)
+        if task is not None and not task.done() and job_id not in self._approval_events:
+            return False  # the job runs on, but no specialist is left to run this write
+        pending = await store_call(self._approve_in_store, job_id, job_id in self._approval_events)
         if pending is None:
             return False
         event = self._approval_events.get(job_id)
-        task = self._tasks.get(job_id)
-        if event is not None and task is not None and not task.done():
+        if event is not None:
             event.set()
-        elif task is None or task.done():
+        else:
             # No investigation is waiting (for example after a restart): run only the stored operation.
             self._tasks[job_id] = asyncio.create_task(
                 self._run_approved_write(job_id, pending), name=f"mcp-hub-approved-write-{job_id}",
             )
         return True
 
-    def _approve_in_store(self, job_id: str, code: str | None, live: bool, admin: bool = False) -> dict[str, Any] | None:
-        """Approve the pending call; return it, or None when it is missing, expired, or the code is wrong.
+    def _approve_in_store(self, job_id: str, live: bool) -> dict[str, Any] | None:
+        """Approve the pending call; return it, or None when it is missing or expired.
 
-        A live wait is bounded by its running job; a wait restored after a restart expires
+        A live wait is bounded by its approval lifetime; a wait restored after a restart expires
         once the job window since creation has passed.
         """
         pending = self.store.get_pending_call(job_id, include_arguments=True)
@@ -65,8 +58,7 @@ class ApprovalMixin:
             return None
         if not live and self.store.expire_awaiting_approval(self._job_window, job_id=job_id):
             return None
-        ok = self.store.approve_pending_call_admin(job_id) if admin else self.store.approve_pending_call(job_id, code or "")
-        return pending if ok else None
+        return pending if self.store.approve_pending_call(job_id) else None
 
     async def _run_approved_write(self, job_id: str, expected: dict[str, Any]) -> None:
         slot = JobSlot(self._slots)
@@ -93,7 +85,6 @@ class ApprovalMixin:
             slot.release()
             self._tasks.pop(job_id, None)
             self._approval_events.pop(job_id, None)
-            self._approval_codes.pop(job_id, None)
 
     def _finish_approved_write(self, job_id: str, agent: str | None, tool_name: str, result: CallToolResult) -> None:
         source_id = "approved-write"
@@ -116,7 +107,7 @@ class ApprovalMixin:
     def watch_pending_approvals(self) -> int:
         """At service start, settle expired approvals and time out the younger ones.
 
-        MCP one-time codes were held in memory and do not survive the restart. Returns how many still wait.
+        Returns how many still wait.
         """
         self.store.expire_awaiting_approval(self._job_window)
         waiting = self.store.list_job_ids_by_state("awaiting_approval")
@@ -134,9 +125,10 @@ class ApprovalMixin:
         await store_call(self.store.expire_awaiting_approval, self._job_window, job_id=job_id)
 
     async def _await_approval(self, job_id: str, role: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Hold a write until its one-time code approves exactly this call; return the approved arguments.
+        """Hold a write until the admin approves exactly this call; return the approved arguments.
 
-        A job has one pending write at a time, and it gives up its active slot while it waits.
+        A job has one pending write at a time. It keeps its active slot while it waits, and the wait ends when the
+        approval expires.
         """
         async with self._approval_locks.setdefault(job_id, asyncio.Lock()):
             # Registered before the pending call exists, so an approval can never miss this wait.
@@ -144,22 +136,18 @@ class ApprovalMixin:
             self._approval_events[job_id] = event
             try:
                 ttl = timedelta(minutes=self.limits.approval_code_minutes)
-                code = await store_call(self.store.create_pending_call, job_id, name, arguments, ttl=ttl, agent=role)
-                self._approval_codes[job_id] = code
-                await store_call(self.store.append_event, job_id, "approval.code_issued", agent=role, tool=name)
-                await self._wait_without_slot(job_id, event)
+                await store_call(self.store.create_pending_call, job_id, name, arguments, ttl=ttl, agent=role)
+                await self._wait_for_decision(job_id, event, ttl.total_seconds())
             finally:
                 if self._approval_events.get(job_id) is event:
                     del self._approval_events[job_id]
             return await self._consume_approval(job_id, name, arguments)
 
-    async def _wait_without_slot(self, job_id: str, event: asyncio.Event) -> None:
-        slot = self._job_slots.get(job_id)
-        if slot is not None:
-            slot.release()
-        await event.wait()
-        if slot is not None:
-            await slot.acquire()
+    async def _wait_for_decision(self, job_id: str, event: asyncio.Event, seconds: float) -> None:
+        try:
+            await asyncio.wait_for(event.wait(), seconds)
+        except TimeoutError:
+            await store_call(self.store.expire_pending_call, job_id)
 
     async def _consume_approval(self, job_id: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if (await store_call(self.store.get_job, job_id))["state"] == "cancelled":

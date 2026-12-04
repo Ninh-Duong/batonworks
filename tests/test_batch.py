@@ -4,11 +4,12 @@ from tests.helpers.fakes import tool
 import asyncio
 from dataclasses import replace
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
@@ -46,6 +47,14 @@ class SlowClient:
             self.running -= 1
         text = f"{name} {arguments.get('env', '')}".strip()
         return CallToolResult(content=[TextContent(type="text", text=text)], is_error=name in self.fail)
+
+
+class BigClient:
+    """A child that answers every call with a long multi-line text."""
+
+    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        text = chr(10).join(f"line {i} value {i * 7919} {arguments.get('n', '')}" for i in range(1500))
+        return CallToolResult(content=[TextContent(type="text", text=text)])
 
 
 def calls(*items: tuple[str, dict]) -> dict:
@@ -158,8 +167,73 @@ class BatchRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.jira.running, 0)
         self.assertIn("tool.call.interrupted", [event for event, _ in self.events()])
 
+    async def test_a_call_that_raises_is_reported_by_type_and_audited(self) -> None:
+        async def broken(*_args: object, **_kwargs: object) -> CallToolResult:
+            raise RuntimeError("boom")
+
+        self.runtime._workflow_child_call = broken
+        self.audit.reset_mock()
+        result = await self.call(calls(("logs__query", {"delay": 0}), ("jira__read", {"delay": 0})))
+        texts = [block.text for block in result.content]
+        self.assertTrue(texts[0].startswith("[1] logs__query: error"))
+        self.assertIn("RuntimeError", texts[1])
+        self.assertIn("request_id=7.1", texts[1])
+        self.assertFalse(any("Timed out" in text for text in texts))
+        failed = [kwargs for event, kwargs in self.events() if event == "tool.call.failed" and kwargs.get("tool") == "logs__query"]
+        self.assertEqual((failed[0]["request_id"], failed[0]["error_type"], failed[0]["error"]), ("7.1", "RuntimeError", "boom"))
+
+    async def test_a_huge_item_is_packed_on_a_worker_thread(self) -> None:
+        self.runtime.enable_core_condenser()
+        threads: list[threading.Thread] = []
+        real = batch.condense_text_rules
+
+        def spy(*args: object) -> object:
+            threads.append(threading.current_thread())
+            return real(*args)
+
+        text = chr(10).join(f"row {i} {i * 31}" for i in range(20_000))
+        self.assertGreater(len(text), 100_000)
+        call = batch.BatchCall(1, "logs__query", {}, "logs-child")
+        item = batch.BatchItem(call, CallToolResult(content=[TextContent(type="text", text=text)]), True, 0)
+        with patch("mcp_hub.batch.condense_text_rules", spy):
+            packed = await self.runtime._pack_batch_items([item], None, "7", set())
+        self.assertIn("[Condensed by mcp-hub:", packed[0].result.content[0].text)
+        self.assertNotEqual(threads, [])
+        self.assertNotIn(threading.main_thread(), threads)
+
+    async def test_an_item_the_store_could_not_hold_is_not_condensed_again(self) -> None:
+        from mcp_hub.results.full_results import FullResultStore
+
+        self.runtime.clients["logs-child"] = BigClient()
+        self.runtime.enable_core_condenser()
+        self.runtime.full_results = FullResultStore(max_entries=10, ttl_seconds=60.0, max_bytes=100)
+        packed_calls: list[int] = []
+        real = batch.condense_text_rules
+
+        def spy(*args: object) -> object:
+            packed_calls.append(1)
+            return real(*args)
+
+        with patch("mcp_hub.batch.condense_text_rules", spy):
+            result = await self.call(calls(("logs__query", {"n": 1}), ("logs__query", {"n": 2})))
+        self.assertFalse(result.is_error)
+        self.assertEqual(packed_calls, [])  # the first attempt gave up; the packing pass must not repeat it
+
 
 class BatchUnitTest(unittest.IsolatedAsyncioTestCase):
+    async def test_an_exception_is_kept_on_the_item_and_a_timeout_is_not(self) -> None:
+        async def call_child(tool_name: str, arguments: dict, _item_id: str) -> CallToolResult:
+            if tool_name == "logs__slow":
+                await asyncio.sleep(5)
+            raise ValueError("bad")
+
+        parsed = [batch.BatchCall(1, "logs__bad", {}, "logs-child"), batch.BatchCall(2, "logs__slow", {}, "logs-child")]
+        items = await batch.run_batch(parsed, call_child, "9", lambda result: True, timeout=0.05)
+        self.assertEqual(items[0].error, ("ValueError", "bad"))
+        self.assertIn("ValueError", items[0].result.content[0].text)
+        self.assertIsNone(items[1].result)
+        self.assertIsNone(items[1].error)
+
     async def test_one_child_serves_at_most_the_per_child_limit_at_once(self) -> None:
         client = SlowClient(delay=0.05)
 

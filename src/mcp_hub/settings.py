@@ -79,12 +79,21 @@ class CacheSettings:
 
 
 @dataclass(frozen=True)
+class ResultsSettings:
+    # Longest `regex` a client may pass to `hub__get_full_result`; a longer one is refused.
+    full_result_max_regex_chars: int = 256
+    # Most characters of one line or row a `regex` is run on; longer ones are matched on their start, and the answer says so.
+    full_result_max_regex_line_chars: int = 1024
+
+
+@dataclass(frozen=True)
 class JobSettings:
     max_active: int = 2
     max_queued: int = 20
     max_job_seconds: float = 15 * 60
     max_child_calls: int = 30
     retention_days: int = 30
+    # Legacy name (jobs.approvalCodeMinutes, kept for compatibility): no code exists; it is the pending-write approval wait.
     approval_code_minutes: float = 10.0
     max_window_hours: int = 168
     # The coordinator's time after the window ends, and the specialists' round and context budgets.
@@ -195,6 +204,7 @@ class Settings:
     children: ChildrenSettings = field(default_factory=ChildrenSettings)
     logs: LogSettings = field(default_factory=LogSettings)
     cache: CacheSettings = field(default_factory=CacheSettings)
+    results: ResultsSettings = field(default_factory=ResultsSettings)
     jobs: JobSettings = field(default_factory=JobSettings)
     batch: BatchSettings = field(default_factory=BatchSettings)
     policy: PolicySettings = field(default_factory=PolicySettings)

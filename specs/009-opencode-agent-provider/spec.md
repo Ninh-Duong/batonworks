@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-27
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: User description: "Support OpenCode (OpenCode Zen / OpenAI-compatible Chat Completions endpoint with custom base_url) as a model provider in config/private/agents.json for cross-system issue investigation jobs."
 

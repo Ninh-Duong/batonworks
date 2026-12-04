@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from time import monotonic
 from collections.abc import Mapping
 from typing import Any
@@ -14,7 +15,7 @@ from mcp.types import (
 )
 
 from ..extensions import processing_step
-from ..results.shape import is_condensable, parse_page_args, with_condensed_meta
+from ..results.shape import is_condensable, parse_page_args, result_error_summary, with_condensed_meta
 
 
 class ResultsMixin:
@@ -23,21 +24,29 @@ class ResultsMixin:
     def _get_full_result(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
         fields = {"request_id": request_id, "feature": "hub", "server": "mcp-hub", "tool": FULL_RESULT_TOOL}
         self.audit.write("tool.call.started", **fields)
+        started = monotonic()
+        result = self._full_result_answer(arguments)
+        duration_ms = int((monotonic() - started) * 1000)
+        if result.is_error:
+            self.audit.write("tool.call.failed", level=logging.WARNING, **fields, duration_ms=duration_ms,
+                             error_summary=result_error_summary(result) or "")
+        else:
+            self.audit.write("tool.call.succeeded", **fields, duration_ms=duration_ms)
+        return result
+
+    def _full_result_answer(self, arguments: dict[str, Any]) -> CallToolResult:
         ids = _extract_result_ids(arguments)
         fmt = arguments.get("format", "raw")
         page = parse_page_args(arguments, default_offset=0, default_limit=20000)
         error = _input_error(ids, fmt, page)
         if error is not None:
-            self.audit.write("tool.call.succeeded", **fields, duration_ms=0)
             return error_result(error)
         assert ids is not None and not isinstance(page, str)
         offset, limit = page
         try:
             pages = [self._fetch_one_result(rid, arguments, offset, limit) for rid in ids]
         except ValueError as exc:
-            self.audit.write("tool.call.succeeded", **fields, duration_ms=0)
             return error_result(str(exc))
-        self.audit.write("tool.call.succeeded", **fields, duration_ms=0)
         return _format_full_results(ids, pages, fmt)
 
     def _fetch_one_result(
@@ -47,20 +56,29 @@ class ResultsMixin:
         limit = min(limit, 50000)
         contains = arguments.get("contains")
         regex = arguments.get("regex")
+        longest = self.settings.results.full_result_max_regex_chars
+        if isinstance(regex, str) and len(regex) > longest:
+            # ponytail: stdlib `re` cannot be interrupted; the bounds, the nested-quantifier refusal and the worker thread limit the harm, not remove it.
+            raise ValueError(f"'regex' may have at most {longest} characters.")
         proj = arguments.get("fields")
         if contains or regex or proj:
             return self.full_results.search(
                 rid, contains=contains if isinstance(contains, str) else None,
                 regex=regex if isinstance(regex, str) else None,
                 fields=proj if isinstance(proj, list) else None,
-                offset=offset, limit=limit,
+                offset=offset, limit=limit, regex_line_chars=self.settings.results.full_result_max_regex_line_chars,
             )
         return self.full_results.page(rid, offset=offset, limit=limit)
 
     async def _maybe_condense(
         self, name: str, result: CallToolResult, task: str | None, request_id: str,
+        gave_up: set[str] | None = None,
     ) -> CallToolResult:
-        """Condense a large read-only success result; any failure returns `result` unchanged."""
+        """Condense a large read-only success result; any failure returns `result` unchanged.
+
+        A caller that packs later passes `gave_up`: it receives `request_id` when the store could not hold the
+        original, because condensing that result again cannot succeed either.
+        """
         if self.condenser is None or self.full_results is None:
             return result
         if name not in self._read_only or not is_condensable(self._output_schema(name), result):
@@ -68,7 +86,7 @@ class ResultsMixin:
         total_len = sum(len(getattr(item, "text", "")) for item in result.content if isinstance(item, TextContent))
         if total_len < self.settings.bitnet.condense_min_chars:
             return result
-        text = await asyncio.to_thread(join_text, result.content) if total_len > 100_000 else join_text(result.content)
+        text = await asyncio.to_thread(join_text, result.content) if total_len > OFFLOAD_CHARS else join_text(result.content)
         route = self.routes.get(name)
         server = route.server_id if route else "unknown"
         started = monotonic()
@@ -86,7 +104,10 @@ class ResultsMixin:
                 kept_lines=0, total_lines=0, source="fallback", duration_ms=duration_ms,
             )
             return result
-        return self._finish_condensed(result, text, condensed, request_id, server, name, duration_ms)
+        finished = self._finish_condensed(result, text, condensed, request_id, server, name, duration_ms)
+        if finished is result and gave_up is not None:
+            gave_up.add(request_id)
+        return finished
 
     def _output_schema(self, name: str) -> Mapping[str, Any] | None:
         """The output schema the child declared for a routed tool, or None."""
@@ -192,6 +213,8 @@ def full_result_tool() -> Tool:
 
 
 FULL_RESULT_TOOL = "hub__get_full_result"
+# Text longer than this is processed on a worker thread, not on the event loop.
+OFFLOAD_CHARS = 100_000
 
 
 def error_result(text: str) -> CallToolResult:

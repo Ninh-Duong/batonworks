@@ -9,12 +9,14 @@ source there is no installed exe to start, so that switch is unavailable.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
+from . import connection
 from .constants import HUB_TASK, RUN_VALUE
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -55,6 +57,23 @@ def open_file(path: str) -> None:
     if startfile is None:
         raise OSError("Opening files requires Windows")
     startfile(path)
+
+
+_PRIVATE_FILE = re.compile(r"^(mcps/)?[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
+
+
+def local_private_file(relative: str, connection_file: Path | None = None) -> str:
+    """Path of an existing `config/private/<relative>` file, for opening it while the Hub is stopped.
+
+    The checkout comes from the Hub's last connection file. Raises OSError when it is unknown or the file is missing.
+    """
+    root = connection.hub_root(connection_file)
+    if root is None or not _PRIVATE_FILE.fullmatch(relative):
+        raise OSError("The Hub's folder is not known")
+    path = root / "config" / "private" / relative
+    if not path.is_file():
+        raise OSError("The file does not exist yet")
+    return str(path)
 
 
 def installed_exe() -> str | None:

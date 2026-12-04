@@ -70,7 +70,8 @@ class ProcessingFeedTest(unittest.TestCase):
         self.assertEqual(queue.get_nowait(), {"resync": True})
         self.assertEqual(feed.snapshot()["events"][-1]["sequence"], 100)
         feed.unsubscribe(queue)
-        self.assertEqual(feed.subscriber_count, 0)
+        feed.processing_event(ProcessingEvent("plan", "started", "local"))
+        self.assertTrue(queue.empty())
 
 
 class ProcessingProducerTest(unittest.IsolatedAsyncioTestCase):
@@ -131,11 +132,11 @@ class ProcessingProducerTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.enable_core_condenser()
         result = CallToolResult(content=[TextContent(type="text", text="private-content" * 20_000)])
         items = [BatchItem(BatchCall(1, "test__read", {}, "child"), result, True, 0)]
-        self.runtime._pack_batch_items(items, "private-task", "private-request")
+        await self.runtime._pack_batch_items(items, "private-task", "private-request")
         self.assertEqual(self.codes(), [("condense", "started", "rules"), ("condense", "succeeded", "rules")])
         with patch("mcp_hub.batch.condense_text_rules", side_effect=RuntimeError("private-error")):
             with self.assertRaises(RuntimeError):
-                self.runtime._pack_batch_items(items, "private-task", "private-request")
+                await self.runtime._pack_batch_items(items, "private-task", "private-request")
         self.assertEqual(self.events[-1].state, "failed")
         self.assertNotIn("private", repr(self.events))
 

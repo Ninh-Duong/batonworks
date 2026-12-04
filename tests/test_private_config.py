@@ -112,5 +112,91 @@ class PrivateConfigTest(unittest.TestCase):
         self.assertIn("source=default", lines["codex"])
 
 
+class InitTest(unittest.TestCase):
+    """`init` provisions every private file from its template, and `keys`/`set` provision the one they need."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "mcp-hub"
+        self.private = self.root / "config" / "private"
+        (self.root / "config" / "mcps").mkdir(parents=True)
+        hub = {"version": 1, "servers": {"mcp-jira-sync": {}, "mcp-no-template": {}}}
+        (self.root / "config" / "hub.example.json").write_text(json.dumps(hub), encoding="utf-8")
+        (self.root / "config" / "mcps" / "mcp-jira-sync.example.json").write_text('{"jira": {"api_token": ""}}', encoding="utf-8")
+        for name in ("projects", "agents"):
+            (self.root / "config" / f"{name}.example.json").write_text("{}", encoding="utf-8")
+        for target in (patch.object(private_config, "HUB_ROOT", self.root),
+                       patch.object(private_config, "PRIVATE_ROOT", self.private)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def run_main(self, *argv: str) -> str:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            private_config.main(list(argv))
+        return output.getvalue()
+
+    def test_init_creates_every_file_then_lists_what_to_fill(self) -> None:
+        text = self.run_main("init")
+        self.assertIn("created config/private/mcps/mcp-jira-sync.json", text)
+        self.assertIn("no template for mcp-no-template", text)
+        self.assertIn("created config/private/projects.json", text)
+        self.assertIn("created config/private/agents.json", text)
+        self.assertIn("Files to fill:", text)
+        self.assertIn("1. config/private/mcps/mcp-jira-sync.json (Jira address, email, API token)", text)
+        self.assertNotIn("mcp-no-template.json (", text)
+        self.assertNotIn(str(self.root), text)
+
+    def test_a_second_init_leaves_every_file_alone(self) -> None:
+        self.run_main("init")
+        edited = self.private / "projects.json"
+        edited.write_text('{"mine": true}', encoding="utf-8")
+        text = self.run_main("init")
+        self.assertIn("exists  config/private/projects.json", text)
+        self.assertNotIn("created", text)
+        self.assertEqual(edited.read_text(encoding="utf-8"), '{"mine": true}')
+
+    def test_init_for_one_server_touches_only_its_file(self) -> None:
+        text = self.run_main("init", "--server", "mcp-jira-sync")
+        self.assertIn("created config/private/mcps/mcp-jira-sync.json", text)
+        self.assertFalse((self.private / "projects.json").exists())
+
+    def test_init_for_an_unknown_server_is_refused(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            self.run_main("init", "--server", "not-a-child")
+        self.assertIn("not-a-child", str(caught.exception))
+
+    def test_keys_and_set_provision_the_missing_file_instead_of_failing(self) -> None:
+        self.assertIn("jira.api_token = <set>", self.run_main("keys", "mcp-jira-sync"))
+        (self.private / "mcps" / "mcp-jira-sync.json").unlink()
+        self.assertIn("set jira.host", self.run_main("set", "mcp-jira-sync", "jira.host", '"jira.example.com"'))
+        saved = json.loads((self.private / "mcps" / "mcp-jira-sync.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["jira"]["host"], "jira.example.com")
+
+    def test_keys_for_a_server_without_a_template_still_fails(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            self.run_main("keys", "mcp-no-template")
+        self.assertIn("No private config", str(caught.exception))
+
+    def test_keys_reports_a_provisioning_failure_instead_of_a_missing_file(self) -> None:
+        with patch.object(private_config.private_templates, "copy_if_missing", side_effect=PermissionError("denied")):
+            with self.assertRaises(SystemExit) as caught:
+                self.run_main("keys", "mcp-jira-sync")
+        self.assertEqual(str(caught.exception), "Could not create the private config (PermissionError)")
+
+    def test_a_template_that_cannot_be_copied_gives_exit_code_one(self) -> None:
+        with patch.object(private_config.private_templates, "copy_if_missing", side_effect=OSError("denied")):
+            with self.assertRaises(SystemExit) as caught:
+                self.run_main("init")
+        self.assertEqual(caught.exception.code, 1)
+
+    def test_an_unreadable_template_list_gives_exit_code_one(self) -> None:
+        (self.root / "config" / "hub.example.json").write_text("not json", encoding="utf-8")
+        with self.assertRaises(SystemExit) as caught:
+            self.run_main("init")
+        self.assertIn("Could not read the template list", str(caught.exception))  # a message exits with code 1
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -146,6 +146,7 @@ class WindowFakeStore:
         self.update = UpdateStatus("", "idle", (), ())
         self.retries: list[tuple[str, ...]] = []
         self.prepared: list[str] = []
+        self.prepared_files: list[str] = []
         self.prepare_error: Exception | None = None
         self.config_file = Path("/private/mcps/mcp-server-logs.json")
 
@@ -179,6 +180,12 @@ class WindowFakeStore:
             raise self.prepare_error
         self.prepared.append(server_id)
         return str(self.config_file)
+
+    def prepare_private_file(self, name: str) -> str:
+        if self.prepare_error is not None:
+            raise self.prepare_error
+        self.prepared_files.append(name)
+        return f"/private/{name}.json"
 
     def set_activity_ui(self, enabled: bool) -> None:
         self.activity_ui = enabled

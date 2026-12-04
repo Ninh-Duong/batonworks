@@ -163,7 +163,8 @@ begin
     Result := '[OK]  mcp-hub was found on this PC.'
   else
     Result := '[!]   mcp-hub was not found. The app installs, but shows "Not installed" until you run' + #13#10 +
-      '      scripts\hubctl.ps1 install in your mcp-hub folder.';
+      '      Setup.cmd, or in your mcp-hub folder:' + #13#10 +
+      '      powershell -ExecutionPolicy Bypass -File scripts\hubctl.ps1 install';
 end;
 
 function SystemReport(): String;

@@ -1,8 +1,9 @@
-"""The Config tab: each child's required settings, and a button that opens its private config file.
+"""The Config tab: `projects.json`, `agents.json`, and each child's required settings, each with a button that opens its file.
 
-The app never reads that file. The Hub creates it from the template when it is missing and returns only its
-path; the app then opens it in the user's editor. Pages only report presses through callbacks: StatusWindow
-runs the work off the Qt thread and passes the outcome back through `sync`.
+The app never reads those files. While the Hub runs it creates a missing file from its template and returns only
+the path; while it is stopped the app opens an existing file from the folder the Hub recorded. Either way the file
+opens in the user's editor. Pages only report presses through callbacks: StatusWindow runs the work off the Qt
+thread and passes the outcome back through `sync`.
 """
 from __future__ import annotations
 
@@ -20,6 +21,12 @@ from .widgets import Page, Row, icon_button, label
 # The outcome of the last press for one child: a tone and a locale key.
 Feedback = tuple[str, str]
 _EMPTY: Mapping[str, Feedback] = {}
+# The Hub-wide private files listed above the children, and the key their press outcome is stored under.
+FILES = ("projects", "agents")
+
+
+def file_key(name: str) -> str:
+    return f"file:{name}"
 
 
 @dataclass(frozen=True)
@@ -29,12 +36,17 @@ class ConfigStatus:
     values: tuple[tuple[str, str], ...] = ()
 
 
-def config_status(item: ServerSwitch, loaded_gap: bool, feedback: Feedback | None) -> ConfigStatus:
-    """What the row says. A press outcome wins until the next read; then the file's own state shows."""
+def config_status(item: ServerSwitch, loaded_gap: bool, feedback: Feedback | None, running: bool = True) -> ConfigStatus:
+    """What the row says. A press outcome wins until the next read; then the file's own state shows.
+
+    A stopped Hub cannot report anything, and a child that keeps its values in its own files cannot be checked.
+    """
     if feedback is not None:
         return ConfigStatus(feedback[0], feedback[1])
     if item.requirements == "invalid":
         return ConfigStatus("error", "desktop.settings.config.invalid")
+    if not running or (item.state == "unchecked" and item.missing):
+        return ConfigStatus("off", "desktop.settings.config.cannotCheck")
     if item.missing:
         return ConfigStatus("wait", "desktop.settings.config.missing", (("keys", ", ".join(item.missing)),))
     if loaded_gap:
@@ -48,10 +60,14 @@ def config_status(item: ServerSwitch, loaded_gap: bool, feedback: Feedback | Non
 class ConfigPage(Page):
     """One row per child MCP; rows are rebuilt only when the set of children changes."""
 
-    def __init__(self, *, on_open: Callable[[str], None]) -> None:
+    def __init__(self, *, on_open: Callable[[str], None], on_open_file: Callable[[str], None]) -> None:
         super().__init__()
         self.on_open = on_open
         self.t: Translator | None = None
+        self.file_rows = QVBoxLayout()
+        self.file_rows.setSpacing(theme.SPACE_XS)
+        self.content.addLayout(self.file_rows)
+        self.file_items = {name: self._file_row(name, on_open_file) for name in FILES}
         self.rows = QVBoxLayout()
         self.rows.setSpacing(theme.SPACE_XS)
         self.content.addLayout(self.rows)
@@ -62,6 +78,13 @@ class ConfigPage(Page):
         self.running = True
         # A child whose row should take the keyboard focus once it exists (set by the Child MCPs warning).
         self.pending_focus: str | None = None
+
+    def _file_row(self, name: str, on_open_file: Callable[[str], None]) -> tuple[Row, TransparentToolButton]:
+        row = Row(detail_right=True)
+        button = icon_button(FluentIcon.EDIT, lambda chosen=name: on_open_file(chosen))
+        row.layout_.addWidget(button)
+        self.file_rows.addWidget(row)
+        return row, button
 
     def focus_row(self, server_id: str) -> None:
         """Move the keyboard focus to the child's edit button, now if its row exists, else once it is built."""
@@ -87,17 +110,25 @@ class ConfigPage(Page):
         loaded_gaps: frozenset[str] = frozenset(),
     ) -> None:
         self.settings, self.running = settings, running
+        self._sync_files(busy, feedback)
         ids = tuple(switch.server_id for switch in settings.servers) if settings else ()
         if ids != tuple(self.items):
             self._rebuild(ids)
         for switch in settings.servers if settings else ():
             row, button = self.items[switch.server_id]
-            status = config_status(switch, switch.server_id in loaded_gaps, feedback.get(switch.server_id))
+            status = config_status(switch, switch.server_id in loaded_gaps, feedback.get(switch.server_id), running)
             row.show_state(status.tone, switch.server_id, self._caption(status))
-            button.setEnabled(running and settings is not None and settings.editable and switch.server_id not in busy)
+            button.setEnabled((settings.editable or not running) and switch.server_id not in busy)
             button.setToolTip(self._tooltip(switch.server_id))
         self._apply_focus()
         self._apply_texts()
+
+    def _sync_files(self, busy: frozenset[str], feedback: Mapping[str, Feedback]) -> None:
+        for name, (row, button) in self.file_items.items():
+            pressed = feedback.get(file_key(name))
+            tone, key = pressed if pressed is not None else ("off", f"desktop.settings.config.{name}File")
+            row.show_state(tone, f"{name}.json", self.t(key) if self.t is not None else "")
+            button.setEnabled(file_key(name) not in busy)
 
     def _caption(self, status: ConfigStatus) -> str:
         if self.t is None:
@@ -107,9 +138,7 @@ class ConfigPage(Page):
     def _tooltip(self, server_id: str) -> str:
         if self.t is None:
             return ""
-        if not self.running:
-            return self.t("desktop.settings.config.disabled.needsHub")
-        if self.settings is not None and not self.settings.editable:
+        if self.running and self.settings is not None and not self.settings.editable:
             return self.t("desktop.settings.config.disabled.readOnly")
         return self.t("desktop.settings.config.open", id=server_id)
 
@@ -133,14 +162,18 @@ class ConfigPage(Page):
             return
         for server_id, (_row, button) in self.items.items():
             button.setAccessibleName(self.t("desktop.settings.config.open", id=server_id))
+        for name, (_row, button) in self.file_items.items():
+            button.setAccessibleName(self.t("desktop.settings.config.open", id=f"{name}.json"))
+            button.setToolTip(self.t("desktop.settings.config.open", id=f"{name}.json"))
+        self.note.setText(self._note_text(self.t))
+
+    def _note_text(self, t: Translator) -> str:
         if not self.running:
-            note = "desktop.settings.needsHub"
-        elif self.settings is None:
-            note = "desktop.settings.loading"
-        elif not self.settings.servers:
-            note = "desktop.settings.mcps.empty"
-        elif not self.settings.editable:
-            note = "desktop.settings.mcps.readOnly"
-        else:
-            note = "desktop.settings.config.note"
-        self.note.setText(self.t(note))
+            return t("desktop.settings.config.stopped")
+        if self.settings is None:
+            return t("desktop.settings.loading")
+        if not self.settings.servers:
+            return t("desktop.settings.mcps.empty")
+        if not self.settings.editable:
+            return t("desktop.settings.mcps.readOnly")
+        return t("desktop.settings.config.note") + " " + t("desktop.settings.config.childPriority")

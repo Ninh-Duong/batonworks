@@ -49,7 +49,7 @@ class ServerFullResultToolTest(unittest.IsolatedAsyncioTestCase):
         self.audit = AuditLog(self.root / "audit.jsonl")
         self.addCleanup(self.audit.close)
         self.config = HubConfig(self.root / "hub.json", {}, ())
-        self.runtime = HubRuntime(self.config, self.audit)
+        self.runtime = HubRuntime(self.config, self.audit, Settings(policy=PolicySettings(mode="off")))  # the plan rule has its own tests
         self.ctx = SimpleNamespace(request_id="req-1", session=None)
 
     async def test_tool_absent_from_list_tools_when_full_results_is_none(self) -> None:

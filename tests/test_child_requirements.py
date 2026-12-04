@@ -13,6 +13,10 @@ def groups_of(raw: object) -> tuple[req.Group, ...]:
     return req.parse_requirements(raw)
 
 
+def missing_keys(groups: tuple[req.Group, ...], values: dict) -> tuple[str, ...]:
+    return req.remaining_keys(req.missing_groups(groups, values))
+
+
 OPENOBSERVE_OR_SEQ = {
     "version": 1,
     "groups": [{"label": "OpenObserve or Seq", "anyOf": [
@@ -71,43 +75,43 @@ class ReadRequirementsTest(unittest.TestCase):
 
 class MissingKeysTest(unittest.TestCase):
     def test_no_groups_means_nothing_is_missing(self) -> None:
-        self.assertEqual(req.missing_keys((), {}), ())
+        self.assertEqual(missing_keys((), {}), ())
 
     def test_a_satisfied_alternative_hides_the_others(self) -> None:
         values = {"seq": {"server_url": "https://seq.example.com", "api_key": "secret-value"}}
-        self.assertEqual(req.missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values), ())
+        self.assertEqual(missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values), ())
 
     def test_the_closest_alternative_is_reported_when_none_is_satisfied(self) -> None:
         values = {"openobserve": {"default_env": "dev", "dev": {"url": ""}}}
-        self.assertEqual(req.missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values), ("openobserve.dev.url", "openobserve.dev.token"))
+        self.assertEqual(missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values), ("openobserve.dev.url", "openobserve.dev.token"))
 
     def test_the_closest_alternative_is_reported_for_seq_when_nothing_is_filled(self) -> None:
-        self.assertEqual(req.missing_keys(groups_of(OPENOBSERVE_OR_SEQ), {}), ("seq.server_url", "seq.api_key"))
+        self.assertEqual(missing_keys(groups_of(OPENOBSERVE_OR_SEQ), {}), ("seq.server_url", "seq.api_key"))
 
     def test_empty_whitespace_null_and_placeholder_values_count_as_missing(self) -> None:
         raw = {"version": 1, "groups": [{"label": "jira", "anyOf": [["jira.base_url", "jira.api_token"]]}]}
         values = {"jira": {"base_url": "   ", "api_token": req.SECRET_PLACEHOLDER}}
-        self.assertEqual(req.missing_keys(groups_of(raw), values), ("jira.base_url", "jira.api_token"))
-        self.assertEqual(req.missing_keys(groups_of(raw), {"jira": {"base_url": None, "api_token": ""}}),
+        self.assertEqual(missing_keys(groups_of(raw), values), ("jira.base_url", "jira.api_token"))
+        self.assertEqual(missing_keys(groups_of(raw), {"jira": {"base_url": None, "api_token": ""}}),
                          ("jira.base_url", "jira.api_token"))
 
     def test_numbers_and_booleans_count_as_filled(self) -> None:
         raw = {"version": 1, "groups": [{"label": "limit", "anyOf": [["jira.max_mb", "jira.enabled"]]}]}
-        self.assertEqual(req.missing_keys(groups_of(raw), {"jira": {"max_mb": 15, "enabled": False}}), ())
+        self.assertEqual(missing_keys(groups_of(raw), {"jira": {"max_mb": 15, "enabled": False}}), ())
 
     def test_a_key_is_reported_once_even_in_several_groups(self) -> None:
         raw = {"version": 1, "groups": [
             {"label": "a", "anyOf": [["x.one"]]},
             {"label": "b", "anyOf": [["x.one", "x.two"]]},
         ]}
-        self.assertEqual(req.missing_keys(groups_of(raw), {}), ("x.one", "x.two"))
+        self.assertEqual(missing_keys(groups_of(raw), {}), ("x.one", "x.two"))
 
     def test_lookup_stops_at_a_non_object(self) -> None:
         self.assertIsNone(req.lookup({"openobserve": "text"}, "openobserve.dev.url"))
 
     def test_the_result_names_keys_and_never_values(self) -> None:
         values = {"openobserve": {"default_env": "dev", "dev": {"url": "https://logs.example.com", "token": ""}}}
-        missing = req.missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values)
+        missing = missing_keys(groups_of(OPENOBSERVE_OR_SEQ), values)
         self.assertEqual(missing, ("openobserve.dev.token",))
         self.assertNotIn("logs.example.com", json.dumps(missing))
 

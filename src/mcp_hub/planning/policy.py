@@ -39,7 +39,6 @@ from .plan_store import (
     restore_window,
     restore_workflow,
     serialize_plan,
-    write_snapshot,
 )
 from .workflow import Workflow, WorkflowError
 from .workflow_scope import fill_context, source_projects, related_issues
@@ -125,6 +124,8 @@ class Plan:
     sql_target: SqlTarget | None = None
     # Call key -> number of failed attempts, or _SUCCEEDED once it succeeded.
     seen: dict[str, int] = field(default_factory=dict)
+    # Call keys whose child call is running now; reserved before the call, freed by `record`.
+    in_flight: set[str] = field(default_factory=set)
     had_failure: bool = False
     # A succeeded call may run again once `repeat_after` seconds of `clock` time have passed; 0 refuses every repeat.
     repeat_after: float = 0.0
@@ -261,10 +262,6 @@ class PlanBook:
             if created >= cutoff:
                 entries.append(serialize_plan(plan, created))
         return entries
-
-    def save_snapshot(self) -> None:
-        if self.persist_path is not None:
-            write_snapshot(self.persist_path, self.snapshot_entries())
 
     def load(self, catalog: PlanCatalog, audit: Any = None) -> int:
         """Restore non-expired plan metadata from `persist_path`; corrupt files log and start empty."""
@@ -543,6 +540,9 @@ def check(
             return Violation("health_check", f"{facts.name} is a connection check: use it only to explain a failed "
                                              "call, or when the user asked to check connections.")
     key = cache_key(facts.name, dict(arguments))
+    if key is not None and key in plan.in_flight:
+        return Violation("repeat", f"{facts.name} is already running with these arguments in this plan. "
+                                   "Wait for its result.")
     outcome = plan.seen.get(key) if key is not None else None
     if outcome == _SUCCEEDED and not _repeat_allowed(plan, key):
         return Violation("repeat", f"{facts.name} already ran with these arguments in this plan. Reuse that result.")
@@ -578,10 +578,23 @@ def _check_playbook(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) 
         return Violation("playbook_tool", f"{facts.name} is not a tool of playbook {playbook.id}: use "
                                           f"{', '.join(playbook.tools)}.")
     limit = arguments.get("limit")
-    if playbook.max_limit is not None and isinstance(limit, (int, float)) and limit > playbook.max_limit:
+    number = _limit_number(limit)
+    if playbook.max_limit is not None and number is not None and number > playbook.max_limit:
         return Violation("limit", f"limit {limit} is above {playbook.max_limit}, the most playbook {playbook.id} "
                                   "allows. Start narrow (50) and widen the time window instead.")
     return None
+
+
+def _limit_number(limit: Any) -> float | None:
+    """A `limit` argument as a number: a number, or a string that holds one; anything else is None."""
+    if isinstance(limit, bool):
+        return None
+    if isinstance(limit, (int, float)):
+        return limit
+    try:
+        return float(limit.strip()) if isinstance(limit, str) else None
+    except ValueError:
+        return None
 
 
 _TARGET_ARGS = (("organization", "organization"), ("stream", "stream"), ("field", "rcid_field"))
@@ -621,12 +634,28 @@ def check_batch(
     return None
 
 
+def reserve(plan: Plan | None, name: str, arguments: Mapping[str, Any]) -> None:
+    """Mark a checked call as running, so an identical call that arrives meanwhile is refused (no await between
+    `check` and `reserve`). `record` frees it."""
+    key = cache_key(name, dict(arguments)) if plan is not None else None
+    if key is not None:
+        plan.in_flight.add(key)
+
+
+def record_unfinished(plan: Plan | None, calls: Iterable[tuple[str, Mapping[str, Any]]]) -> None:
+    """A call reserved but never recorded (cancelled before it started, timed out) counts as a failed attempt."""
+    for name, arguments in calls:
+        if plan is not None and cache_key(name, dict(arguments)) in plan.in_flight:
+            record(plan, name, arguments, False)
+
+
 def record(plan: Plan | None, name: str, arguments: Mapping[str, Any], ok: bool) -> None:
     """Remember a call's outcome: a success blocks its repeat until the window passes; a failure allows checks."""
     if plan is None:
         return
     key = cache_key(name, dict(arguments))
     if key is not None:
+        plan.in_flight.discard(key)
         _record_outcome(plan, key, ok)
     if not ok:
         plan.had_failure = True

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import HUB_ROOT, server_switches
+from .process_tree import run_bounded
 from .update_state import add_event, write
 
 GIT_TIMEOUT_SECONDS = 120
@@ -21,7 +22,7 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 def _run(command: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
-    return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
+    return run_bounded(command, cwd=cwd, env=env, timeout=timeout)
 
 
 def _result(command: list[str], cwd: Path) -> tuple[int, str]:
@@ -232,6 +233,7 @@ def _apply_updates(value: dict[str, Any], items: list[dict[str, Any]], eligible:
 
 
 def _restart_hub(command: str) -> bool:
+    # This process runs from .venv, which hubctl clears of other processes before a sync: -KeepPid spares it.
     system_root = os.environ.get("SystemRoot")
     if not system_root:
         return False
@@ -239,7 +241,7 @@ def _restart_hub(command: str) -> bool:
     script = HUB_ROOT / "scripts" / "hubctl.ps1"
     try:
         result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
-                                "-File", str(script), command], cwd=HUB_ROOT, stdin=subprocess.DEVNULL,
+                                "-File", str(script), command, "-KeepPid", str(os.getpid())], cwd=HUB_ROOT, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
         return result.returncode == 0

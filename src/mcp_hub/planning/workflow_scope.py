@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
+from ..textnorm import parse_iso
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
 
@@ -15,10 +16,7 @@ class WorkflowError(ValueError):
 
 
 def absolute(value: Any) -> datetime:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None
-    except ValueError:
-        parsed = None
+    parsed = parse_iso(value)
     if parsed is None or parsed.tzinfo is None:
         raise WorkflowError("Use absolute timestamps with timezones; ask the user for the time window.")
     return parsed.astimezone(UTC)

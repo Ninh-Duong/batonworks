@@ -170,6 +170,73 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(preflight.check_server(server(self.cwd, None), install=True, runner=FakeRunner([])), [])
 
 
+class ProgressTest(unittest.TestCase):
+    """Setup streams this output: each step is announced before it starts, so a long wait is never silent."""
+
+    def test_progress_lines_are_flushed_at_once(self) -> None:
+        with patch("builtins.print") as printed:
+            preflight.progress("working")
+        printed.assert_called_once_with("working", flush=True)
+
+    def test_a_runtime_install_is_announced_with_the_permission_notice_before_winget_runs(self) -> None:
+        events: list[str] = []
+        runner = FakeRunner(["v24.1.0"])
+
+        def run(command, **kwargs):
+            events.append("run " + command[1])
+            return runner(command, **kwargs)
+
+        found = iter([None, "/bin/winget", "/bin/node"])
+        with (
+            patch.object(preflight, "refresh_windows_path"),
+            patch.object(preflight, "progress", side_effect=lambda text: events.append(text)),
+        ):
+            preflight.ensure_runtime("child", NODE_22, install=True, runner=run, which=lambda _name: next(found), platform="win32")
+        first = events[0]
+        self.assertIn("node 22.0.0", first)
+        self.assertIn("Windows may ask for permission", first)
+        self.assertEqual(events[1], "run install")
+        self.assertIn("installed", events[-1].lower())
+
+    def test_a_satisfied_runtime_prints_nothing(self) -> None:
+        with patch.object(preflight, "progress") as progress:
+            preflight.ensure_runtime("child", NODE_22, install=True, runner=FakeRunner(["v22.3.0"]), which=which_all,
+                                     platform="win32")
+        progress.assert_not_called()
+
+    def test_a_child_prepare_is_announced_before_and_reported_after(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = PrepareSpec(command=("npm", "ci"))
+            for code, outcome in ((0, "ready"), (2, "failed")):
+                with self.subTest(code=code), patch.object(preflight, "progress") as progress:
+                    preflight.run_prepare(server(Path(tmp), spec), spec, runner=FakeRunner([], prepare_code=code), which=which_all)
+                lines = [call.args[0] for call in progress.call_args_list]
+                self.assertEqual(len(lines), 2)
+                self.assertIn("mcp-server-logs", lines[0])
+                self.assertIn("npm ci", lines[0])
+                self.assertIn(outcome, lines[1])
+
+    def test_the_report_lists_the_children_that_are_not_ready_and_why(self) -> None:
+        results = [
+            preflight.CheckResult("jira", "prepare", True, "dependencies ready"),
+            preflight.CheckResult("sql", "dotnet", False, "missing; automatic install failed (winget Microsoft.DotNet.SDK.10)"),
+        ]
+        with redirect_stdout(io.StringIO()) as output:
+            preflight.report(results, MagicMock())
+        text = output.getvalue()
+        self.assertIn("Not ready (the Hub starts without them): sql (dotnet: missing; automatic install failed", text)
+        self.assertNotIn("jira (", text.split("Not ready", 1)[1])
+        with redirect_stdout(io.StringIO()) as output:
+            preflight.report(results[:1], MagicMock())
+        self.assertNotIn("Not ready", output.getvalue())
+
+    def test_the_hub_state_of_bitnet_is_not_counted_as_a_skipped_child(self) -> None:
+        results = [preflight.CheckResult("bitnet", "runtime", False, "not installed")]
+        with redirect_stdout(io.StringIO()) as output:
+            preflight.report(results, MagicMock())
+        self.assertNotIn("Not ready", output.getvalue())
+
+
 class FindExecutableTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

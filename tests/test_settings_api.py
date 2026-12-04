@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 from mcp_hub import config, hub_settings
 from mcp_hub.config import ServerSwitch
 from mcp_hub.dashboard.api import create_dashboard_routes
+from mcp_hub.child_requirements import MissingGroup
 from mcp_hub.dashboard.settings_api import SettingsHandlers, settings_payload
 from mcp_hub.http import create_http_app
 from tests.helpers.fakes import FakeRuntime
@@ -38,10 +39,6 @@ class SettingsApiFakeStore:
         if self.fail_write or not self.editable:
             raise config.ConfigError("MCP_HUB_CONFIG is set; change that file instead")
 
-    def set_activity_ui(self, enabled: bool) -> None:
-        self._check()
-        self.activity_ui = enabled
-
     def set_extension(self, name: str, enabled: bool) -> None:
         self._check()
         if name == "bitnet":
@@ -59,6 +56,32 @@ class SettingsApiFakeStore:
         if self.fail_write or not self.editable:
             raise config.ConfigError("MCP_HUB_CONFIG is set; change that file instead")
         return Path("/private/mcps") / f"{server_id}.json"
+
+    def prepare_private_file(self, name: str) -> Path:
+        if name not in ("projects", "agents"):
+            raise KeyError(name)
+        if self.fail_write:
+            raise OSError("read-only")
+        return Path("/private") / f"{name}.json"
+
+
+class UncheckedStateTest(unittest.TestCase):
+    """A child that never reports through `config_status` cannot be checked by the Hub (its values live in its own files)."""
+
+    GAP = MissingGroup("login", ("jira.api_token",))
+
+    def state(self, enabled: bool, missing: tuple[str, ...], reports: dict) -> str:
+        item = ServerSwitch("jira", enabled, missing=missing, requirements="declared",
+                            missing_groups=(self.GAP,) if missing else ())
+        return settings_payload(hub_settings.HubSettings(False, (item,), True), reports)["servers"][0]["state"]
+
+    def test_an_enabled_child_with_gaps_and_no_report_is_unchecked(self) -> None:
+        self.assertEqual(self.state(True, self.GAP.keys, {}), "unchecked")
+
+    def test_a_report_a_disabled_child_or_no_gap_is_checked(self) -> None:
+        self.assertEqual(self.state(True, self.GAP.keys, {"jira": {"login": "unset"}}), "checked")
+        self.assertEqual(self.state(False, self.GAP.keys, {}), "checked")
+        self.assertEqual(self.state(True, (), {}), "checked")
 
 
 class SettingsApiTest(unittest.TestCase):
@@ -97,10 +120,18 @@ class SettingsApiTest(unittest.TestCase):
         self.assertEqual(response.json(), {
             "editable": True, "activity_ui": False, "bitnet": False,
             "servers": [{"id": "sample-child", "enabled": True, "reason": "credentials required",
-                         "missing": [], "requirements": "none", "config_file_exists": False},
+                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked"},
                         {"id": "other-child", "enabled": False, "reason": None,
-                         "missing": [], "requirements": "none", "config_file_exists": False}],
+                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked"}],
         })
+
+    def test_the_private_file_route_returns_only_a_path(self) -> None:
+        response = self.call("POST", "/dashboard/api/settings/files/projects")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"path": str(Path("/private/projects.json"))})
+        self.assertEqual(self.call("POST", "/dashboard/api/settings/files/service").status_code, 404)
+        self.store.fail_write = True
+        self.assertEqual(self.call("POST", "/dashboard/api/settings/files/agents").status_code, 500)
 
     def test_the_config_file_route_returns_only_a_path(self) -> None:
         response = self.call("POST", "/dashboard/api/settings/servers/other-child/config-file")

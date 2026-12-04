@@ -1,5 +1,6 @@
 """Inspect or edit config/private/mcps/<id>.json without printing secret values.
 
+  uv run python scripts/private_config.py init [--server <id>]
   uv run python scripts/private_config.py keys <id>
   uv run python scripts/private_config.py set <id> <dotted.key> <json-value>
   uv run python scripts/private_config.py project-status
@@ -10,9 +11,11 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
-from mcp_hub.config import PRIVATE_ROOT, SECRET_PLACEHOLDER, is_sensitive_key
+from mcp_hub import private_templates
+from mcp_hub.config import HUB_ROOT, PRIVATE_ROOT, SECRET_PLACEHOLDER, is_sensitive_key
 
 SHOWN = {"transport", "command", "cwd", "inheritEnv", "timeoutSeconds"}
 
@@ -62,6 +65,56 @@ def _print_client_status() -> None:
         )
 
 
+def _provision(server: str | None) -> tuple[list[private_templates.TemplateTarget], bool]:
+    """Create each missing private file from its template, one line per file. Returns the entries and whether all worked."""
+    entries = private_templates.manifest(HUB_ROOT, private_root=PRIVATE_ROOT, server=server)
+    ok = True
+    for entry in entries:
+        try:
+            outcome = private_templates.copy_if_missing(entry)
+        except OSError as exc:
+            print(f"failed  {entry.label} ({type(exc).__name__})")
+            ok = False
+            continue
+        print(f"no template for {entry.target.stem}" if outcome == "no_template" else f"{outcome:<7} {entry.label}")
+    return entries, ok
+
+
+def _init(argv: list[str]) -> None:
+    if len(argv) not in (0, 2) or (argv and argv[0] != "--server"):
+        raise SystemExit(__doc__)
+    server = argv[1] if argv else None
+    try:
+        entries, ok = _provision(server)
+    except OSError as exc:
+        raise SystemExit(f"Could not read the template list ({type(exc).__name__})") from exc
+    if server is not None and not entries:
+        raise SystemExit(f"Unknown server '{server}'")
+    present = [entry for entry in entries if entry.target.is_file()]
+    if present:
+        print("Files to fill:")
+    for number, entry in enumerate(present, 1):
+        print(f"  {number}. {entry.label} ({entry.fill_hint})")
+    if not ok:
+        raise SystemExit(1)
+
+
+def _server_file(server: str) -> Path:
+    """The child's private file, created from its template when missing."""
+    path = (PRIVATE_ROOT / "mcps" / f"{server}.json").resolve()
+    if path.parent != (PRIVATE_ROOT / "mcps").resolve():
+        raise SystemExit(f"No private config for server '{server}'")
+    if not path.is_file():
+        try:
+            for entry in private_templates.manifest(HUB_ROOT, private_root=PRIVATE_ROOT, server=server):
+                private_templates.copy_if_missing(entry)
+        except OSError as exc:
+            raise SystemExit(f"Could not create the private config ({type(exc).__name__})") from exc
+    if not path.is_file():
+        raise SystemExit(f"No private config for server '{server}'")
+    return path
+
+
 def main(argv: list[str]) -> None:
     if argv == ["agent-status"]:
         _print_agent_status()
@@ -72,11 +125,12 @@ def main(argv: list[str]) -> None:
     if argv == ["client-status"]:
         _print_client_status()
         return
+    if argv[:1] == ["init"]:
+        _init(argv[1:])
+        return
     if len(argv) < 2 or argv[0] not in {"keys", "set"} or (argv[0] == "set" and len(argv) != 4):
         raise SystemExit(__doc__)
-    path = (PRIVATE_ROOT / "mcps" / f"{argv[1]}.json").resolve()
-    if path.parent != (PRIVATE_ROOT / "mcps").resolve() or not path.is_file():
-        raise SystemExit(f"No private config for server '{argv[1]}'")
+    path = _server_file(argv[1])
     data = json.loads(path.read_text(encoding="utf-8"))
 
     if argv[0] == "keys":

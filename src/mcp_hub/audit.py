@@ -171,7 +171,8 @@ class AuditLog:
         self._secrets.update(value for value in values if value)
 
     def redact_content(self, value: str, *, limit: int = 1000) -> str:
-        return redact(value, self._secrets, limit=limit)
+        # A snapshot: a worker thread may redact while the loop adds a reloaded child's secrets.
+        return redact(value, tuple(self._secrets), limit=limit)
 
     def redact_result_text(self, value: str) -> str:
         """Redact configured child secrets and high-confidence credential shapes without truncating."""

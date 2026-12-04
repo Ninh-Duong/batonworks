@@ -57,7 +57,7 @@ A plan with a playbook:
 - **Children:** takes its `servers` from the playbook. A plan that names `servers` may name only the playbook's.
 - **Log targets:** for a playbook that `needs: [logs]`, the plan must name a `project` and an `env` that has log targets in `config/private/projects.json` ([shared-agent-hub.md](operations/shared-agent-hub.md)). The env defaults to the project's `default_env`. Without targets the plan is refused, and the agent is told to ask the user to add them. It never discovers them.
 - **Answer:** returns the playbook's steps and the targets to pass: `organization`, `stream`, `field` (the request-ID field), and `project` for source tools.
-- **Enforcement:** the plan may call only the playbook's tools, with a `limit` no larger than its `max_limit`, and with exactly those targets.
+- **Enforcement:** the plan may call only the playbook's tools, with a `limit` (a number, or a string that holds one) no larger than its `max_limit`, and with exactly those targets.
 
 ## Enforced rules
 
@@ -73,7 +73,7 @@ The Hub checks a call against the rules below in this order, and the first rule 
 | `policy:target` | The call passes an `organization`, `stream`, `field`, or `project` other than the plan's targets. |
 | `policy:write` | The tool may write (its child does not mark it `readOnlyHint: true`), and the plan does not list it in `writes`. `writes` is meant for writes the user explicitly asked for. |
 | `policy:health_check` | The tool is a connection check (`settings.policy.healthCheckTools`), no call of the plan has failed yet, and the plan does not set `connection_checks: true`. That flag is meant for when the user asked to check connections. |
-| `policy:repeat` | The same tool already succeeded with the same arguments in this plan. Within one `hub__batch`, it is also refused when the same call appears twice. `settings.policy.repeatAfterSeconds` (default `0`, which refuses every repeat) lets an identical successful call run again once that many seconds have passed. A repeat that runs and fails counts as a failed attempt, so `policy:retry` applies to it. |
+| `policy:repeat` | The same tool already succeeded with the same arguments in this plan. Within one `hub__batch`, it is also refused when the same call appears twice. `settings.policy.repeatAfterSeconds` (default `0`, which refuses every repeat) lets an identical successful call run again once that many seconds have passed. A repeat that runs and fails counts as a failed attempt, so `policy:retry` applies to it. The call is reserved before it reaches the child: an identical call that arrives while it runs is refused too, and a call that is cancelled or cut at the batch limit counts as a failed attempt. A standalone `hub__get_full_result` follows the same rule as inside `hub__batch`. |
 | `policy:retry` | The same call already failed twice. |
 
 An invalid `hub__plan` is refused with `policy:plan`. That covers an unknown server ID, empty `steps`, or a `writes` entry that is read-only or belongs to another child.

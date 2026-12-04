@@ -88,6 +88,7 @@ class ConnectionFileTest(unittest.TestCase):
     def test_writes_url_and_the_admin_token_once_and_the_app_reads_the_same(self) -> None:
         from unittest.mock import MagicMock
 
+        from mcp_hub.config import HUB_ROOT
         from mcp_hub.desktop.connection import load_connection
         from mcp_hub.service_config import ServiceConfig, new_admin_token, write_connection_file
 
@@ -104,6 +105,8 @@ class ConnectionFileTest(unittest.TestCase):
             # The file carries the admin token, never the AI clients' token from service.json.
             self.assertEqual((connection.url, connection.token), ("http://127.0.0.1:8765", admin))
             self.assertNotIn(config.token, path.read_text(encoding="utf-8"))
+            # The checkout's root lets the app open the private files while the Hub is stopped.
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["root"], str(HUB_ROOT))
             self.assertNotIn(admin, repr(connection))
             path.write_text("{broken", encoding="utf-8")
             self.assertTrue(write_connection_file(config, admin, path, restrict=restrict))

@@ -98,6 +98,7 @@ class PinTest(unittest.IsolatedAsyncioTestCase):
     async def test_suspicious_description_is_audited_with_the_finding(self) -> None:
         runtime = self.runtime(SecuritySettings(max_description_chars=4096))
         runtime.child_connected("child", _client(), {"read": HIDDEN})
+        await self.settle()
         found = self.events("tool.description.suspicious")
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["reason"], "zero-width")
@@ -106,6 +107,7 @@ class PinTest(unittest.IsolatedAsyncioTestCase):
     async def test_long_description_is_audited_as_too_long(self) -> None:
         runtime = self.runtime(SecuritySettings(max_description_chars=10))
         runtime.child_connected("child", _client(), {"read": CLEAN})
+        await self.settle()
         self.assertEqual(self.events("tool.description.suspicious")[0]["reason"], "too-long")
 
     async def test_enforce_mode_blocks_changed_and_suspicious_tools_until_accepted(self) -> None:

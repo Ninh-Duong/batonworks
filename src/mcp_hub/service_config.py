@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .jsonio import read_json, write_json_atomic
-from .config import PRIVATE_DIR_ENV, PRIVATE_ROOT
+from .config import HUB_ROOT, PRIVATE_DIR_ENV, PRIVATE_ROOT
 from .settings import HttpSettings
 
 # Where the Hub tells local clients (the desktop status app) how to reach it: `MCP_HUB_CONNECTION_FILE`,
@@ -121,11 +121,12 @@ def write_connection_file(
 ) -> bool:
     """Write the Hub's URL and this run's admin token for local tools; False when the file was already current.
 
-    Only hubctl and the desktop app read it. The admin token is not the client token in service.json, so an
+    `root` is this checkout, so the desktop app can open the private files while the Hub is stopped. Only hubctl
+    and the desktop app read the file. The admin token is not the client token in service.json, so an
     AI client's bridge never holds it; the file is limited to this user (and SYSTEM).
     """
     path = path or connection_file()
-    value = {"version": 1, "url": f"http://{config.host}:{config.port}", "token": admin_token}
+    value = {"version": 1, "url": f"http://{config.host}:{config.port}", "token": admin_token, "root": str(HUB_ROOT)}
     try:
         if read_json(path) == value:
             return False

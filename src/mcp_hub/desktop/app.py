@@ -217,7 +217,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, LiveFeedsMixin, PollingMixin, 
             on_bitnet=self.set_bitnet, on_install_bitnet=self.install_bitnet,
         )
         self.mcps_page = ChildrenPage(on_toggle=self.set_child)
-        self.config_page = ConfigPage(on_open=self.open_child_config)
+        self.config_page = ConfigPage(on_open=self.open_child_config, on_open_file=self.open_private_file)
         pages = {"appearance": self.appearance_page, "hub": self.hub_page, "mcps": self.mcps_page,
                  "config": self.config_page}
         self.settings = SettingsPanel(theme.WINDOW_WIDTH, pages, on_tab=self.load_tab, on_restart=self.restart_hub)

@@ -24,12 +24,11 @@ from .investigation import InvestigationMixin, roles_for
 from .tools import JOB_TOOLS, create_provider, create_providers, object_schema
 from ..security.dpapi import WINDOWS_ONLY_MESSAGE
 from ..settings import BitnetSettings, JobSettings
-from .policy import SideEffectPolicy
 from ..projects import ProjectConfig, validate_project_env
 from .store import JobStore, TERMINAL_STATES
 
 
-# Job limits (active and queued jobs, the job time window, child calls per job, the approval-code lifetime, the
+# Job limits (active and queued jobs, the job time window, child calls per job, the pending-write approval lifetime, the
 # coordinator's time, the specialists' rounds and result size, the prompt cache) come from settings.jobs, passed
 # to JobRunner as `limits`.
 EVENT_PAGE_LIMIT = 100
@@ -52,7 +51,6 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
         projects: dict[str, ProjectConfig],
         agents: dict[str, AgentConfig],
         provider_factory: Callable[[AgentConfig], ModelProvider] | None = None,
-        policy: SideEffectPolicy | None = None,
         limits: JobSettings = _DEFAULT_LIMITS,
         plan_assistant: PlanAssistant | None = None,
         condenser: ResultCondenser | None = None,
@@ -81,15 +79,12 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
             add_secrets(config.api_key for config in agents.values() if config and config.api_key)
         factory = provider_factory or partial(create_provider, prompt_cache=limits.prompt_cache, timeout_seconds=limits.provider_timeout_seconds)
         self.providers = create_providers(agents, factory)
-        self.policy = policy or SideEffectPolicy()
         self._slots = asyncio.Semaphore(limits.max_active)
         self._submit_lock = asyncio.Lock()
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._timers: set[asyncio.Task[None]] = set()
-        self._job_slots: dict[str, JobSlot] = {}
         self._approval_locks: dict[str, asyncio.Lock] = {}
         self._approval_events: dict[str, asyncio.Event] = {}
-        self._approval_codes: dict[str, str] = {}
         self._tool_counts: dict[str, int] = {}
         self._tool_count_lock = asyncio.Lock()
         # Per job: canonical (tool, arguments) key -> (source_id, result) of the first identical call.
@@ -134,8 +129,6 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
             )
         if name == "hub__provide_job_input":
             return await self.provide_input(args["job_id"], args["env"])
-        if name == "hub__approve_job":
-            return await self.approve_job(args["job_id"], args["code"])
         if name == "hub__cancel_job":
             return await self.cancel_job(args["job_id"])
         return _UNKNOWN_TOOL
@@ -179,8 +172,7 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
         return {"job_id": job_id, "status": state}
 
     async def _ensure_queue_capacity(self) -> None:
-        queued = await store_call(self.store.list_job_ids_by_state, "queued")
-        if len(queued) >= self.limits.max_queued:
+        if await store_call(self.store.count_jobs_by_state, "queued") >= self.limits.max_queued:
             raise ValueError(
                 f"The investigation queue is full ({self.limits.max_queued} queued jobs); "
                 "try again after a queued job starts or is cancelled"
@@ -302,7 +294,6 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
         # Everything after scheduling sits inside try/finally, so a job cancelled while it
         # still waits for a slot is forgotten too.
         slot = JobSlot(self._slots)
-        self._job_slots[job_id] = slot
         try:
             await slot.acquire()
             if await store_call(self._start_if_queued, job_id):
@@ -325,7 +316,7 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
 
     def _fail_job(self, job_id: str, exc: Exception) -> None:
         self.store.append_event(job_id, "job.failed", agent=None, tool=type(exc).__name__)
-        if self.store.get_job(job_id)["state"] == "running":
+        if self.store.get_job(job_id)["state"] in {"running", "awaiting_approval"}:
             self.store.transition_job(job_id, "failed", event="job.failed")
 
     async def _plan_job(self, job_id: str, request: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
@@ -386,21 +377,20 @@ class JobRunner(ApprovalMixin, InvestigationMixin):
         await store_call(self._finish_job, job_id, redact(summary, limit=4000), final_state)
 
     def _finish_job(self, job_id: str, summary: str, final_state: str) -> None:
-        self.store.save_summary(job_id, summary)
         state = self.store.get_job(job_id)["state"]
+        if state not in {"running", "awaiting_approval"}:
+            return  # settled meanwhile (cancelled, rejected, expired): keep its summary
+        self.store.save_summary(job_id, summary)
         if state == "awaiting_approval":
             final_state = "partial"  # the job window ended while a write still waited
-        if state in {"running", "awaiting_approval"}:
-            self.store.transition_job(job_id, final_state, event=f"job.{final_state}")
+        self.store.transition_job(job_id, final_state, event=f"job.{final_state}")
 
     def _forget(self, job_id: str) -> None:
         self._tool_counts.pop(job_id, None)
         self._job_results.pop(job_id, None)
         self._tasks.pop(job_id, None)
-        self._job_slots.pop(job_id, None)
         self._approval_locks.pop(job_id, None)
         self._approval_events.pop(job_id, None)
-        self._approval_codes.pop(job_id, None)
 
 
     @staticmethod

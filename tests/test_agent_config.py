@@ -35,6 +35,28 @@ class AgentConfigTest(unittest.TestCase):
         self.assertTrue(all(item.configured for item in configs.values()))
         self.assertNotIn("test-only-key-value", repr(configs["coordinator"]))
 
+    def test_an_empty_api_key_stays_unconfigured(self) -> None:
+        from mcp_hub.agents.config import load_agent_configs
+
+        self.path.write_text(json.dumps({
+            "version": 1,
+            "agents": {"coordinator": {"provider": "openai", "model": "example-model", "api_key": "", "base_url": ""}},
+        }), encoding="utf-8")
+        self.assertFalse(load_agent_configs(path=self.path, private_root=self.root)["coordinator"].configured)
+
+    def test_the_template_names_every_role_key_and_provider_and_loads_unconfigured(self) -> None:
+        from mcp_hub.agents.config import PROVIDERS, load_agent_configs
+        from mcp_hub.config import HUB_ROOT
+
+        template = HUB_ROOT / "config" / "agents.example.json"
+        raw = json.loads(template.read_text(encoding="utf-8"))
+        for role in self.roles:
+            self.assertEqual(set(raw["agents"][role]), {"provider", "model", "api_key", "base_url"}, role)
+        self.assertTrue(all(name in raw["_comment"] for name in PROVIDERS))
+        self.path.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+        configs = load_agent_configs(path=self.path, private_root=self.root)
+        self.assertFalse(any(item.configured for item in configs.values()))
+
     def test_missing_key_or_model_leaves_only_that_role_unconfigured(self) -> None:
         from mcp_hub.agents.config import load_agent_configs
 

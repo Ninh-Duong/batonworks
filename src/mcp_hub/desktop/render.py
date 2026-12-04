@@ -244,7 +244,8 @@ class RenderMixin:
         bitnet_info = self.snapshot.bitnet if self.snapshot else None
         self.hub_page.sync(hub, settings, self.autostart, bitnet_state, bitnet_info)
         self.mcps_page.sync(settings, hub == "running")
-        self.config_page.sync(settings, hub == "running", busy=frozenset(self.config_busy),
+        # The last settings read stay on the Config tab while the Hub is stopped, so the rows still open their files.
+        self.config_page.sync(self.hub_settings, hub == "running", busy=frozenset(self.config_busy),
                               feedback=self.config_feedback, loaded_gaps=self._loaded_gaps())
         self.settings.show_pending(self.restart_needed and hub == "running")
 

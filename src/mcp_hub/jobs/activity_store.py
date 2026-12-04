@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from collections.abc import Iterable
-
-from .timeutil import utc_timestamp
-
 
 _TOOL_CALL_COLUMNS = (
     "server_id", "tool", "client", "agent_role", "started_at", "finished_at", "duration_ms", "state", "error_type",
@@ -100,7 +97,7 @@ def _activity_filters(
     start: datetime, end: datetime, *, server_id: str | None, client: str | None, tool: str | None,
 ) -> tuple[str, list[Any]]:
     clauses = ["started_at>=?", "started_at<?"]
-    values: list[Any] = [utc_timestamp(start), utc_timestamp(end)]
+    values: list[Any] = [start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()]
     for column, value in (("server_id", server_id), ("client", client), ("tool", tool)):
         if value:
             clauses.append(f"{column}=?")

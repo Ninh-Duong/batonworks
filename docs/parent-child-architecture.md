@@ -67,7 +67,7 @@ Each child MCP manages its own credentials locally:
 
 ### 2. `mcp-pr-companion`
 - **Location:** `../mcp-pr-companion/`
-- **Configuration:** Copy `.env.example` to `.env` in the child and fill in `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, and `BITBUCKET_REPOSITORY`. The child starts without them; until they are set, its tools answer `No Bitbucket credentials` and the smoke check shows `WARN`.
+- **Configuration:** Copy `.env.example` to `.env` in the child and fill in `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, and `BITBUCKET_REPOSITORY` (comma-separated repositories; `BITBUCKET_WORKSPACE` is the optional default workspace). The Hub file `config/private/mcps/mcp-pr-companion.json` uses the same names in lower case under `bitbucket` (`workspace`, `repository`). The child starts without them; until they are set, its tools answer `No Bitbucket credentials` and the smoke check shows `WARN`.
 - See [docs/mcps/mcp-pr-companion.md](mcps/mcp-pr-companion.md).
 
 ### 3. `mcp-server-logs`

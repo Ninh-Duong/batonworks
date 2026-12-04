@@ -22,10 +22,15 @@ param(
     [ValidateSet("approve", "reject")]
     [string]$Action,
     # pins: accept changed tool definitions for one server or all connected children.
-    [string]$ServerId
+    [string]$ServerId,
+    # start, restart, install: a process id that is not stopped before the environment sync. The updater runs from
+    # .venv, which the sync clears of other processes, so it passes its own id.
+    [int]$KeepPid = 0
 )
 
 $ErrorActionPreference = "Stop"
+# Streamed process output, the Setup log, failure reasons, and hashing, shared with setup.ps1 and start.ps1.
+. (Join-Path $PSScriptRoot "setup-common.ps1")
 $taskName = "mcp-hub"
 # Registered by older versions to open the desktop app at logon; install removes it (the app's installer owns that now).
 $statusAppTaskName = "mcp-hub-status"
@@ -36,6 +41,10 @@ $startScript = Join-Path $PSScriptRoot "start.ps1"
 $venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $launchPath = Join-Path $repoRoot "config\private\launch.json"
 $autostartTasks = [ordered]@{ hub = $taskName }
+# The Releases page used when this checkout has no GitHub origin (a ZIP download); desktop/constants.UPDATE_REPOSITORY.
+$defaultReleaseRepository = "Ninh-Duong/mcp-hub"
+# First install: no progress dialog questions, no restart prompt, and no "launch the app" page (it is skipped when silent).
+$silentFirstInstall = "/SILENT /SUPPRESSMSGBOXES /NORESTART"
 
 function Get-HubUrl {
     # The Hub writes its URL (127.0.0.1 and settings.http.port) to the connection file at every start;
@@ -76,37 +85,20 @@ function Get-AdminToken {
     return [string]$connection.token
 }
 
-function Invoke-Hidden {
-    param([string]$FilePath, [string]$Arguments)
-
-    # No console at all: Windows Terminal as default terminal ignores -WindowStyle Hidden.
-    $startInfo = [Diagnostics.ProcessStartInfo]::new($FilePath, $Arguments)
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.WorkingDirectory = $repoRoot
-    $process = [Diagnostics.Process]::Start($startInfo)
-    $output = $process.StandardOutput.ReadToEnd()
-    $process.WaitForExit()
-    return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $output }
-}
-
 function Sync-HubEnvironment {
     # Absolute path: never a powershell.exe found in the working directory or earlier on PATH.
     $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Prepare' -f $startScript
-    $result = Invoke-Hidden -FilePath $powershell -Arguments $arguments
+    $result = Invoke-Streamed -FilePath $powershell -Arguments $arguments -WorkingDirectory $repoRoot -Label "Install Python and the Hub libraries"
     if ($result.ExitCode -ne 0) { throw "Could not prepare the locked Hub environment (exit code $($result.ExitCode))." }
 }
 
 function Invoke-Preflight {
     param([switch]$Install)
 
-    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) { throw "The Hub environment is missing. Run: hubctl start" }
+    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) { throw ("The Hub environment is missing. Run: " + (Get-HubctlCommand "start")) }
     $arguments = "-m mcp_hub.preflight" + $(if ($Install) { " --install" } else { "" })
-    $result = Invoke-Hidden -FilePath $venvPython -Arguments $arguments
-    if ($result.Output) { Write-Host $result.Output.TrimEnd() }
-    return $result.ExitCode
+    return (Invoke-Streamed -FilePath $venvPython -Arguments $arguments -WorkingDirectory $repoRoot -Label "Prepare the child MCPs").ExitCode
 }
 
 function Start-Update {
@@ -139,34 +131,41 @@ function Restore-StatusApp {
 
 function Test-HubEnvironment {
     if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) { return $false }
-    return (Invoke-Hidden -FilePath $venvPython -Arguments '-c "import mcp_hub.service"').ExitCode -eq 0
+    return (Invoke-Streamed -FilePath $venvPython -Arguments '-c "import mcp_hub.service"' -WorkingDirectory $repoRoot).ExitCode -eq 0
+}
+
+function Get-VenvProcessIds {
+    # Ids of the processes that hold this checkout's .venv open, except the ones in $Keep and their parents (a venv
+    # python.exe is a launcher that runs the real interpreter as its child).
+    param([object[]]$Processes, [string]$Venv, [int[]]$Keep)
+
+    $spared = @($Keep) + @($Processes | Where-Object { $Keep -contains $_.ProcessId } | ForEach-Object { $_.ParentProcessId })
+    return @($Processes | Where-Object {
+        $_.CommandLine -and $_.CommandLine.Contains($Venv) -and ($spared -notcontains $_.ProcessId)
+    } | ForEach-Object { $_.ProcessId })
 }
 
 function Stop-VenvProcesses {
     # Stop processes that hold files in this checkout's .venv open so uv sync can update them.
-    $venv = Join-Path $repoRoot ".venv"
-    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.CommandLine -and $_.CommandLine.Contains($venv)
-    })
-    foreach ($proc in $all) {
-        if ($proc.ProcessId -ne $PID) {
-            Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
-        }
-    }
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $ids = Get-VenvProcessIds -Processes $all -Venv (Join-Path $repoRoot ".venv") -Keep @($PID, $KeepPid)
+    foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
 }
 
 function Initialize-HubEnvironment {
     $script:statusAppWasRunning = Stop-StatusApp
     Stop-VenvProcesses
-    try {
-        Sync-HubEnvironment
-    } catch {
+    $sync = Invoke-SubStep -Name "Install Python and the Hub libraries" -Usual "1-5 minutes" -Action { Sync-HubEnvironment }
+    if ($sync.Status -eq "FAILED") {
         # A running AI-client bridge keeps .venv\Scripts\mcp-hub-bridge.exe open, so uv cannot replace it. The project
         # is installed editable, so the current environment still runs this code: start it instead of leaving the Hub off.
-        if (-not (Test-HubEnvironment)) { throw }
-        Write-Warning "The Hub environment was not updated because its files are in use; starting with the current one. Close the AI clients, then run: hubctl restart"
+        if (-not (Test-HubEnvironment)) { throw "The Hub environment could not be prepared; the reason is shown above." }
+        Write-SetupLine -Level WARN -Text ("The Hub environment was not updated because its files are in use; starting with the current one. Close the AI clients, then run: " + (Get-HubctlCommand "restart"))
     }
-    if ((Invoke-Preflight -Install) -ne 0) { Write-Warning "Some child MCPs are not ready; the Hub starts without them. Run: hubctl preflight" }
+    $prepare = Invoke-SubStep -Name "Prepare the child MCPs" -Usual "1-10 minutes; Windows may ask for permission" -Action {
+        if ((Invoke-Preflight -Install) -ne 0) { "WARN" }
+    }
+    if ($prepare.Status -eq "WARN") { Write-SetupLine -Level WARN -Text ("Some child MCPs are not ready; the Hub starts without them. Run: " + (Get-HubctlCommand "preflight")) }
 }
 
 function Set-LaunchMode {
@@ -192,27 +191,44 @@ function Start-HubTask {
 
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     if (-not $task) {
-        throw "Hub task is not installed. Run: hubctl install"
+        throw ("Hub task is not installed. Run: " + (Get-HubctlCommand "install"))
     }
     if (-not $Ui) { Set-LaunchMode }
     if ($Ui -and (Test-HubHealth) -and -not (Test-HubActivityUi)) {
-        Write-Output "The Hub is running in fast mode without the activity UI; restarting it with -Ui."
+        Write-SetupLine -Text "The Hub is running in fast mode without the activity UI; restarting it with -Ui."
         Stop-HubTask
     }
     if (-not (Test-HubHealth)) {
         if (-not $SkipPrepare) { Initialize-HubEnvironment }
         Set-LaunchMode -Ui:$Ui
+        Write-SetupLine -Text "Starting the Hub (it can take up to 2 minutes) ..."
         Start-ScheduledTask -TaskName $taskName
-        $deadline = (Get-Date).AddSeconds(120)
-        while ((Get-Date) -lt $deadline -and -not (Test-HubHealth)) { Start-Sleep -Milliseconds 500 }
-        if (-not (Test-HubHealth)) { throw "The Hub did not become healthy; run hubctl status for task state." }
+        Wait-HubHealthy -TimeoutSeconds 120
+        if (-not (Test-HubHealth)) { throw ("The Hub did not become healthy; run " + (Get-HubctlCommand "status") + " for task state.") }
+        Write-SetupLine -Text "The Hub is running."
         Restore-StatusApp
+    }
+}
+
+function Wait-HubHealthy {
+    # Polls the Hub's health; a "still waiting" line every HeartbeatSeconds, so the wait is never silent.
+    param([int]$TimeoutSeconds = 120, [int]$HeartbeatSeconds = 20)
+
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $lastLine = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds -and -not (Test-HubHealth)) {
+        Start-Sleep -Milliseconds 500
+        if ($lastLine.Elapsed.TotalSeconds -ge $HeartbeatSeconds) {
+            Write-SetupLine -Text ("     ... still waiting for the Hub to answer ({0}). Do not close this window." -f (Format-Duration $clock.Elapsed))
+            $lastLine.Restart()
+        }
     }
 }
 
 function Stop-HubTask {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     if (Test-HubHealth) {
+        Write-SetupLine -Text "Stopping the Hub ..."
         $headers = @{ Authorization = "Bearer $(Get-AdminToken)" }
         $response = Invoke-RestMethod -Uri "$(Get-HubUrl)/dashboard/api/service/shutdown" -Method Post -Headers $headers -TimeoutSec 5
         if (-not $response.accepted) { throw "The Hub rejected the graceful shutdown request." }
@@ -239,12 +255,24 @@ function Get-PythonW {
     return $pythonw
 }
 
+function Test-AclSupported {
+    # Windows permissions exist on NTFS and ReFS; FAT, exFAT, and network shares have none icacls can set.
+    param([string]$Path)
+    try { return @("NTFS", "ReFS") -contains [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path)).DriveFormat } catch { return $false }
+}
+
+function Write-NoAclWarning {
+    if ($script:noAclWarned) { return }
+    $script:noAclWarned = $true
+    Write-SetupLine -Level WARN -Text "This drive does not support Windows permissions, so the Hub files were not restricted to your account. Setup continued; move mcp-hub to an NTFS drive for better protection."
+}
+
 function Protect-PrivateConfig {
     param([string]$UserId)
 
     # Private files hold tokens and API keys; restrict them to this user and SYSTEM.
     $privateRoot = Join-Path $repoRoot "config\private"
-    New-Item -ItemType Directory -Force -Path $privateRoot | Out-Null
+    if (-not (Test-AclSupported -Path $privateRoot)) { Write-NoAclWarning; return }
     icacls $privateRoot /inheritance:r /grant:r "${UserId}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to config\private." }
 }
@@ -264,10 +292,24 @@ function Test-OthersCanWrite {
     return $false
 }
 
+function Initialize-PrivateConfig {
+    # Creates every missing private config file from its template (never overwrites one) before the Hub starts, so the user
+    # finds all of them in one place. A failure only warns: the Hub runs without them, and the folder is still created,
+    # because Protect-PrivateConfig restricts it.
+    $init = Invoke-SubStep -Name "Create the private config files" -Usual "a few seconds" -Action {
+        if ((Invoke-PrivateConfigInit -Python $venvPython -RepoRoot $repoRoot).ExitCode -ne 0) { "WARN" }
+    }
+    if ($init.Status -eq "OK") { return }
+    New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "config\private") | Out-Null
+    Write-SetupLine -Level WARN -Text ("Some private config files were not created; the Hub still starts. Run: " +
+        (ConvertTo-ArgumentString @($venvPython, (Join-Path $repoRoot "scripts\private_config.py"), "init")))
+}
+
 function Protect-HubCheckout {
     param([string]$UserId)
 
     # The logon task runs code from this checkout as this user; another account able to edit it could run code as us.
+    if (-not (Test-AclSupported -Path $repoRoot)) { Write-NoAclWarning; return }
     if (Test-OthersCanWrite -Path $repoRoot) {
         icacls $repoRoot /inheritance:r /grant:r "${UserId}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
         if ($LASTEXITCODE -ne 0 -or (Test-OthersCanWrite -Path $repoRoot)) {
@@ -284,12 +326,12 @@ function Protect-HubCheckout {
             Set-Acl -LiteralPath $repoRoot -AclObject $acl
             if ((Test-OthersCanWrite -Path $repoRoot)) { throw "Could not restrict write access to the Hub checkout." }
         }
-        Write-Output "Restricted the Hub checkout to this user, SYSTEM, and Administrators."
+        Write-SetupLine -Text "Restricted the Hub checkout to this user, SYSTEM, and Administrators."
     }
     $parent = Split-Path -Parent $repoRoot
     if ($parent -and (Test-OthersCanWrite -Path $parent)) {
         $command = 'icacls <folder> /inheritance:r /grant:r "' + $UserId + ':(OI)(CI)F" *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F'
-        Write-Warning ("Other accounts can write to '" + $parent + "', which holds the child MCP repositories the Hub runs as you. " +
+        Write-SetupLine -Level WARN -Text ("Other accounts can write to '" + $parent + "', which holds the child MCP repositories the Hub runs as you. " +
             "Restrict it, or each child repository, the same way: " + $command)
     }
 }
@@ -307,7 +349,7 @@ function Set-Autostart {
 
     # Only the logon trigger is switched; the task stays enabled, so hubctl start and the app's Start button still run it.
     $task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
-    if (-not $task) { throw "The $Name task is not installed. Run: hubctl install" }
+    if (-not $task) { throw ("The $Name task is not installed. Run: " + (Get-HubctlCommand "install")) }
     foreach ($trigger in $task.Triggers) { $trigger.Enabled = $Enabled }
     Set-ScheduledTask -InputObject $task | Out-Null
 }
@@ -329,6 +371,7 @@ function New-LogonTrigger {
 }
 
 function Register-HubTask {
+    Write-SetupLine -Text "Registering the Hub's sign-in task ..."
     $serviceLauncher = Join-Path $PSScriptRoot "service_launcher.pyw"
     $action = New-ScheduledTaskAction -Execute (Get-PythonW) -Argument ('"{0}"' -f $serviceLauncher) -WorkingDirectory $repoRoot
     $userId = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -339,6 +382,7 @@ function Register-HubTask {
     # A crashed service is restarted up to 3 times, one minute apart.
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Write-SetupLine -Text "Registered the Hub's sign-in task."
 }
 
 function Remove-LegacyStatusAppTask {
@@ -356,11 +400,21 @@ function Get-InstalledStatusApp {
     return $null
 }
 
+function Get-UvPath {
+    $local = Join-Path $repoRoot ".tools\uv.exe"
+    if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
+    $found = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.Source }
+    throw "uv is not installed. Run Setup first."
+}
+
 function Start-SourceStatusApp {
-    # pythonw has no console; the app reaches the Hub only through its connection file and HTTP API.
-    $pythonw = Join-Path $repoRoot ".venv\Scripts\pythonw.exe"
-    if (-not (Test-Path -LiteralPath $pythonw -PathType Leaf)) { throw "The Hub environment has no pythonw.exe. Run: hubctl install" }
-    Start-Process -FilePath $pythonw -ArgumentList "-m mcp_hub.desktop" -WorkingDirectory $repoRoot
+    # The Qt libraries are in the desktop dependency group, not in the Hub environment: uv run adds them (--inexact keeps
+    # what is there) and starts pythonw, which has no console. The app reaches the Hub only through its connection file.
+    # uv.exe is a console program, and Windows Terminal ignores -WindowStyle Hidden for one: it starts with CreateNoWindow
+    # (nothing is waited for). The pythonw it starts is the venv launcher Stop-StatusApp looks for.
+    $arguments = "run --locked --inexact --no-default-groups --group desktop pythonw -m mcp_hub.desktop"
+    [void](Start-HiddenProcess -FilePath (Get-UvPath) -Arguments $arguments -WorkingDirectory $repoRoot -RedirectOutput $false)
 }
 
 function Get-StatusAppVersion {
@@ -401,11 +455,26 @@ function Stop-InstalledStatusApp {
         $app = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
         if (-not $app) { continue }
         if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(30000)) {
-            throw "Close the Status app and run Setup again."
+            # A hidden window or the mini-bar has no main window to close. The app keeps no state, so stop the process.
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+            if (-not $app.WaitForExit(10000)) { throw "Close the Status app and run Setup again." }
         }
         $closed = $true
     }
     return $closed
+}
+
+function Invoke-StatusAppInstaller {
+    # Waits for the installer, with its output and a heartbeat shown. Silent, so its "launch the app" page never opens:
+    # a wait on the running app stalled Setup.
+    param([string]$Installer, [string]$Switches)
+
+    $log = Join-Path $repoRoot "logs\status-app-installer.log"
+    New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
+    Write-SetupLine -Text "Running the Status app installer (silent, usually under a minute) ..."
+    $result = Invoke-Streamed -FilePath $Installer -Arguments ('{0} /LOG="{1}"' -f $Switches, $log) -Label "Status app installer"
+    if ($result.ExitCode -ne 0) { throw "The Status app installer failed (exit code $($result.ExitCode)). Its log: $log" }
+    Write-SetupLine -Text "The Status app installer finished."
 }
 
 function Update-InstalledStatusApp {
@@ -414,14 +483,13 @@ function Update-InstalledStatusApp {
     $autostart = Get-StatusAppAutostart
     $wasRunning = Stop-InstalledStatusApp -Executable $Executable
     try {
-        $process = Start-Process -FilePath $Installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS" -Wait -PassThru
-        if ($process.ExitCode -ne 0) { throw "The Status app installer failed (exit code $($process.ExitCode))." }
+        Invoke-StatusAppInstaller -Installer $Installer -Switches "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"
     } finally {
         try { Restore-StatusAppAutostart -State $autostart }
-        catch { Write-Warning "Could not restore the Status app sign-in setting; check it in app Settings." }
+        catch { Write-SetupLine -Level WARN -Text "Could not restore the Status app sign-in setting; check it in app Settings." }
         if ($wasRunning -and (Test-Path -LiteralPath $Executable -PathType Leaf)) {
             try { Start-Process -FilePath $Executable }
-            catch { Write-Warning "The Status app was updated but could not be reopened; start it from the Start Menu." }
+            catch { Write-SetupLine -Level WARN -Text "The Status app was updated but could not be reopened; start it from the Start Menu." }
         }
     }
 }
@@ -433,31 +501,34 @@ function Open-StatusApp {
 }
 
 function Get-ReleasesUrl {
-    # The Releases page of this checkout's GitHub repository, read from its git remote; $null without one.
+    # The Releases page of this checkout's GitHub repository (its git origin), else the project's own: a ZIP download
+    # has no .git, and an origin elsewhere is not where the app's releases are.
+    $default = "https://github.com/$defaultReleaseRepository/releases"
     $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $git) { return $null }
+    if (-not $git) { return $default }
     $remote = [string](& $git.Source -C $repoRoot remote get-url origin 2>$null)
-    if ($LASTEXITCODE -ne 0) { return $null }
+    if ($LASTEXITCODE -ne 0) { return $default }
     if ($remote -match 'github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$') {
         return "https://github.com/$($Matches[1])/$($Matches[2])/releases"
     }
-    return $null
+    return $default
 }
 
 function Write-StatusAppHint {
     if (Get-InstalledStatusApp) { return }
-    $releases = Get-ReleasesUrl
-    $where = if ($releases) { "$releases/latest" } else { "the Releases page of your mcp-hub repository" }
-    Write-Output "Desktop status app: not installed. Download mcp-hub-status-setup-<version>.exe from $where, or run: hubctl app -Install"
+    $command = Get-HubctlCommand "app -Install"
+    Write-SetupLine -Text "Desktop status app: not installed. Download mcp-hub-status-setup-<version>.exe from $(Get-ReleasesUrl)/latest, or run: $command"
 }
 
 function Get-LatestInstaller {
     param([string]$Releases)
 
     $api = $Releases -replace '^https://github\.com/', 'https://api.github.com/repos/'
+    Enable-Tls12
     try {
         $release = Invoke-RestMethod -Uri "$api/latest" -Headers @{ Accept = "application/vnd.github+json" } -TimeoutSec 30
     } catch {
+        if (Test-RateLimited $_) { throw "GitHub rate limit reached (403): it limits downloads from this network for an hour. Try again later or download from $Releases" }
         throw "Could not read the latest release (a private repository needs a manual download): $Releases"
     }
     if ($release.draft -or $release.prerelease) { throw "The latest release is not stable: $Releases" }
@@ -484,65 +555,51 @@ function Install-ReleasedStatusApp {
         $installed = Get-StatusAppVersion
         $available = [version]($setup.name -replace '^mcp-hub-status-setup-|\.exe$', '')
         if ($installed -ge $available) {
-            Write-Output "The installed Status app is current or newer than the latest stable release."
+            Write-SetupLine -Text "The installed Status app is current or newer than the latest stable release."
             return
         }
     }
     $folder = Join-Path $env:TEMP "mcp-hub-status-setup"
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     $path = Join-Path $folder $setup.name
-    Invoke-WebRequest -Uri $setup.browser_download_url -OutFile $path -UseBasicParsing
-    Invoke-WebRequest -Uri $sum.browser_download_url -OutFile "$path.sha256" -UseBasicParsing
+    Write-SetupLine -Text "Downloading $($setup.name) from the latest release (it can take a minute) ..."
+    Invoke-Download -Uri $setup.browser_download_url -OutFile $path
+    Invoke-Download -Uri $sum.browser_download_url -OutFile "$path.sha256"
+    Write-SetupLine -Text "Downloaded $($setup.name)."
     $expected = ((Get-Content -LiteralPath "$path.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
     $actual = Get-Sha256Hex -Path $path
     if ($actual -ne $expected) {
         Remove-Item -LiteralPath $path -Force
         throw "The downloaded installer does not match its SHA-256; it was deleted and not run."
     }
-    Write-Output "Running $($setup.name), checked against its SHA-256."
+    Write-SetupLine -Text "Running $($setup.name), checked against its SHA-256."
     if ($InstalledExe) {
         Update-InstalledStatusApp -Installer $path -Executable $InstalledExe
     } else {
-        Start-Process -FilePath $path -Wait
-    }
-}
-
-function Get-Sha256Hex {
-    # .NET hashing: the cmdlet-based hash is missing from some powershell.exe builds that hubctl starts (CI runner).
-    param([Parameter(Mandatory)][string]$Path)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path))) -replace '-', '').ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
+        Invoke-StatusAppInstaller -Installer $path -Switches $silentFirstInstall
     }
 }
 
 function Install-StatusApp {
     # Refresh an existing executable from the stable Release only; first install keeps its fallback policy.
     $installedExe = Get-InstalledStatusApp
-    $releases = Get-ReleasesUrl
-    if ($releases) {
-        try {
-            Install-ReleasedStatusApp -Releases $releases -InstalledExe $installedExe
-            return
-        } catch {
-            Write-Warning "Could not install desktop app from GitHub release: $($_.Exception.Message)."
-        }
-    } else {
-        Write-Warning "This checkout has no GitHub remote."
+    try {
+        Install-ReleasedStatusApp -Releases (Get-ReleasesUrl) -InstalledExe $installedExe
+        return
+    } catch {
+        Write-SetupLine -Level WARN -Text "Could not install desktop app from GitHub release: $($_.Exception.Message)."
     }
     if ($installedExe) {
-        Write-Warning "The installed Status app was kept. Setup can continue; try the release update again later."
+        Write-SetupLine -Level WARN -Text "The installed Status app was kept. Setup can continue; try the release update again later."
         return
     }
     $localInstaller = Find-LocalInstaller
     if ($localInstaller) {
-        Write-Warning "Running the build in dist/, which may be older than the release: $localInstaller"
-        Start-Process -FilePath $localInstaller -Wait
+        Write-SetupLine -Level WARN -Text "Running the build in dist/, which may be older than the release: $localInstaller"
+        Invoke-StatusAppInstaller -Installer $localInstaller -Switches $silentFirstInstall
         return
     }
-    Write-Warning "Falling back to running the app from source."
+    Write-SetupLine -Level WARN -Text "Falling back to running the app from source."
     Start-SourceStatusApp
 }
 
@@ -572,7 +629,7 @@ function Write-HubStatus {
 function Invoke-Approvals {
     $headers = @{ Authorization = "Bearer $(Get-AdminToken)" }
     if ($JobId) {
-        if (-not $Action) { throw "Choose an action: hubctl approvals -JobId $JobId -Action approve|reject" }
+        if (-not $Action) { throw ("Choose an action: " + (Get-HubctlCommand "approvals -JobId $JobId -Action approve|reject")) }
         $body = @{ action = $Action } | ConvertTo-Json -Compress
         $res = Invoke-RestMethod -Uri "$(Get-HubUrl)/dashboard/api/jobs/$([uri]::EscapeDataString($JobId))/decision" -Method Post -Headers $headers -ContentType "application/json" -Body $body -TimeoutSec 10
         Write-Output ($res | ConvertTo-Json -Compress)
@@ -589,16 +646,24 @@ function Invoke-AcceptPins {
     Write-Output ($res | ConvertTo-Json -Depth 4 -Compress)
 }
 
+# Dot-sourcing (. .\scripts\hubctl.ps1, as the tests do) loads the functions and runs no command.
+if ($MyInvocation.InvocationName -eq ".") { return }
+
+# A failure ends with one plain line, never a PowerShell stack trace. The switch below is not indented, so the
+# command bodies keep their place in the file.
+try {
 switch ($Command) {
     "install" {
+        if (-not $env:MCP_HUB_SETUP_LOG) { Write-Output ("Log: " + (Start-SetupLog)) }
         # Stop first: a running service locks .venv\Scripts\mcp-hub-service.exe, which uv sync may need to replace.
         if (Test-HubHealth) { Stop-HubTask }
         Initialize-HubEnvironment
+        Initialize-PrivateConfig
         Register-HubTask
         Remove-LegacyStatusAppTask
         Start-HubTask -SkipPrepare -Ui:$Ui
         Open-StatusApp
-        Write-Output "Installed and started the per-user mcp-hub task."
+        Write-SetupLine -Text "Installed and started the per-user mcp-hub task."
         Write-StatusAppHint
     }
     "status" {
@@ -613,23 +678,27 @@ switch ($Command) {
     }
     "stop" {
         Stop-HubTask
-        Write-Output "Stopped the mcp-hub scheduled task."
+        Write-SetupLine -Text "Stopped the mcp-hub scheduled task."
     }
     "restart" {
         Stop-HubTask
         Start-HubTask -Ui:$Ui
-        Write-Output "Restarted the mcp-hub scheduled task."
+        Write-SetupLine -Text "Restarted the mcp-hub scheduled task."
     }
     "app" {
         if ($Install) { Install-StatusApp } else { Open-StatusApp; Write-StatusAppHint }
     }
     "autostart" {
         if ($Target) {
-            if (-not $State) { throw "Choose the new state: hubctl autostart -Target $Target -State on|off" }
+            if (-not $State) { throw ("Choose the new state: " + (Get-HubctlCommand "autostart -Target $Target -State on|off")) }
             Set-Autostart -Name $autostartTasks[$Target] -Enabled ($State -eq "on")
         }
         Write-Autostart
     }
     "approvals" { Invoke-Approvals }
     "pins" { Invoke-AcceptPins }
+}
+} catch {
+    Write-TerminalFailure -Message $_.Exception.Message
+    exit 1
 }

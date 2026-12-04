@@ -3,22 +3,21 @@
 # It asks nothing and can be run again at any time: every step skips what is already done. It downloads the default
 # child MCPs listed in config\hub.example.json, installs the Hub, checks every child in turn (a failing child never
 # stops the rest), checks the Hub, and copies a message for the AI client. Account values are never typed, read,
-# printed, or stored here: the user fills them in each child MCP's own repository (docs/parent-child-architecture.md).
+# printed, or stored here: the user fills them in the private config files that `private_config.py init` creates
+# (docs/parent-child-architecture.md).
+# Everything it prints, and everything the programs it runs print, is also written to logs\setup-<time>.log
+# (setup-common.ps1). Exit code: 0, or 1 when a step FAILED.
 
 $ErrorActionPreference = "Stop"
+# Streamed process output, the Setup log, and plain failure reasons (shared with hubctl.ps1 and start.ps1).
+. (Join-Path $PSScriptRoot "setup-common.ps1")
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $parent = Split-Path $repoRoot -Parent
 $hubctl = Join-Path $PSScriptRoot "hubctl.ps1"
 $hubPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-# What each child needs from the user after setup. Descriptions only: nothing here reads or writes a value.
-$accountSteps = [ordered]@{
-    "mcp-jira-sync"    = "run: uv run python cli.py (Jira address, email, API token)"
-    "mcp-pr-companion" = "copy .env.example to .env and fill BITBUCKET_EMAIL, BITBUCKET_API_TOKEN, BITBUCKET_REPOSITORY"
-    "mcp-server-logs"  = "edit config/openobserve.<dev|stg|prod>.env, or run: node start.mjs --cli (Seq)"
-    "mcp-read-source"  = "add your project folders to config/private/projects.json"
-    "mcp-sqlserver"    = "copy dbconfig.example.json to dbconfig.json and fill server, username, password (a read-only login is recommended: docs/readonly-login.sql)"
-}
+$setupLogDirectory = Join-Path $repoRoot "logs"
+$stepCount = 6
 # AI clients that docs/clients/ covers: a command on PATH or a folder in the user profile shows it is installed.
 $aiClients = [ordered]@{
     "Claude Code"       = @{ Commands = @("claude"); Folders = @(".claude") }
@@ -28,18 +27,10 @@ $aiClients = [ordered]@{
     "VS Code (Copilot)" = @{ Commands = @("code"); Folders = @("AppData\Roaming\Code\User") }
     "Gemini CLI"        = @{ Commands = @("gemini"); Folders = @(".gemini\settings.json") }
 }
-
-function Write-Step {
-    param([int]$Number, [string]$Title)
-    Write-Host ""
-    Write-Host ("[{0}/6] {1}" -f $Number, $Title) -ForegroundColor Cyan
-}
-
-function Invoke-Hubctl {
-    param([string[]]$Arguments)
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $hubctl @Arguments | Out-Host
-    return $LASTEXITCODE -eq 0
-}
+$script:SetupRows = @()
+$script:FailedChildren = @()
+$script:FilesToFill = @()
+$script:HubctlWarnings = 0
 
 function Update-SessionPath {
     # Node.js or Git installed a moment ago by winget is on the machine PATH, not yet in this window's.
@@ -51,6 +42,32 @@ function Test-Command {
     return [bool](Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
 
+function Write-Step {
+    param([int]$Number, [string]$Title)
+    Set-SetupContext -Step $Number
+    Write-Host ""
+    Write-SetupLine -Text ("[{0}/{1}] {2}" -f $Number, $stepCount, $Title)
+}
+
+function Invoke-Hubctl {
+    # hubctl runs as its own process and writes the Setup log itself (MCP_HUB_SETUP_LOG), so its output is only shown here,
+    # through the same streaming and heartbeat as every other long step. $script:HubctlWarnings: how many warnings it printed.
+    param([string[]]$Arguments)
+    $command = ConvertTo-ArgumentString (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $hubctl) + $Arguments)
+    $result = Invoke-Streamed -FilePath $powershell -Arguments $command -WorkingDirectory $repoRoot -Label ("hubctl " + ($Arguments -join " ")) -Indent "" -NoLog
+    $script:HubctlWarnings = $result.Warnings
+    return $result.ExitCode -eq 0
+}
+
+function Invoke-Tool {
+    # git or winget through Invoke-Streamed: its output is shown and logged, and a quiet one gets a heartbeat. Returns its exit code.
+    param([Parameter(Mandatory)][string]$Name, [string[]]$Arguments = @(), [string]$Label = "")
+    $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $command) { throw "$Name could not be started." }
+    if (-not $Label) { $Label = $Name }
+    return (Invoke-Streamed -FilePath $command.Source -Arguments (ConvertTo-ArgumentString $Arguments) -WorkingDirectory $repoRoot -Label $Label).ExitCode
+}
+
 function Get-DefaultChildren {
     # id -> repository address, the one list of default children (config\hub.example.json).
     $servers = (Get-Content -LiteralPath (Join-Path $repoRoot "config\hub.example.json") -Raw | ConvertFrom-Json).servers
@@ -59,10 +76,17 @@ function Get-DefaultChildren {
     return $children
 }
 
+function Assert-Winget {
+    # Missing on some Windows 10, LTSC, Server, and Sandbox images.
+    if (Test-Command winget) { return }
+    throw "Windows Package Manager (winget) is not installed. It is needed to install Git."
+}
+
 function Assert-Git {
     if (Test-Command git) { return }
-    Write-Host "Installing Git (needed to download the child MCPs) ..."
-    & winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements | Out-Host
+    Assert-Winget
+    Write-SetupLine -Text "Installing Git (needed to download the child MCPs) ..."
+    [void](Invoke-Tool winget @("install", "--id", "Git.Git", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements") -Label "Install Git with winget")
     Update-SessionPath
     if (-not (Test-Command git)) { throw "Git could not be installed. Install it from https://git-scm.com and run Setup again." }
 }
@@ -71,28 +95,38 @@ function Get-ChildRepositories {
     # Clones each default child that is not already next to this repository. Returns the ones that could not be cloned.
     $children = Get-DefaultChildren
     $missing = @($children.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $parent $_) -PathType Container) })
-    if (-not $missing.Count) { Write-Host "All default child MCPs are already next to mcp-hub."; return @() }
+    if (-not $missing.Count) { Write-SetupLine -Text "All default child MCPs are already next to mcp-hub."; return @() }
     Assert-Git
     $failed = @()
+    $failedTail = @()
     foreach ($name in $missing) {
-        Write-Host "Downloading $name ..."
-        & git -C $parent clone --quiet $children[$name] | Out-Host
-        if ($LASTEXITCODE -ne 0) { $failed += $name; Write-Warning "Could not download $name; run Setup again later." }
+        Write-SetupLine -Text "Downloading $name ..."
+        if ((Invoke-Tool git @("-C", $parent, "clone", "--quiet", $children[$name]) -Label "Download $name") -ne 0) {
+            if (-not $failed.Count) { $failedTail = @($script:SetupLastTail) }
+            $failed += $name
+            Write-SetupLine -Level WARN -Text "Could not download $name; run Setup again later."
+        }
     }
+    # The reason shown for a failed step is the first failed download's, not the output of a later, good one.
+    if ($failed.Count) { $script:SetupLastTail = $failedTail }
     return $failed
 }
 
 function Install-StatusApp {
+    $script:HubctlWarnings = 0
     if (-not (Invoke-Hubctl @("app", "-Install"))) {
-        Write-Warning "The Status app could not be installed or refreshed. Setup will continue; try the repository's Releases page later."
+        Write-SetupLine -Level WARN -Text "The Status app could not be installed or refreshed. Setup will continue; try the repository's Releases page later."
+        return "WARN"
     }
+    if ($script:HubctlWarnings -gt 0) { return "WARN" }
 }
 
 function Show-Check {
     # Children one after another, then the Hub (scripts/smoke.py). Returns its exit code: 1 only when something FAILED.
-    Push-Location $repoRoot
-    try { & $hubPython scripts\smoke.py | Out-Host } finally { Pop-Location }
-    return $LASTEXITCODE
+    $arguments = ConvertTo-ArgumentString @((Join-Path $repoRoot "scripts\smoke.py"))
+    # Unbuffered, or Python holds its lines back until it exits and the step looks frozen.
+    $check = Invoke-Streamed -FilePath $hubPython -Arguments $arguments -WorkingDirectory $repoRoot -Label "Check every child MCP and the Hub" -Environment @{ PYTHONUNBUFFERED = "1" }
+    return $check.ExitCode
 }
 
 function Find-AiClients {
@@ -107,12 +141,16 @@ function Find-AiClients {
 }
 
 function Show-AccountNextSteps {
-    param([string[]]$Cloned)
-    Write-Host "Accounts are filled in each child's own repository, by you only (never through Setup or an AI chat):"
-    foreach ($name in $accountSteps.Keys) {
-        if ($Cloned -contains $name) { Write-Host ("  ../{0}: {1}" -f $name, $accountSteps[$name]) }
+    # The files `private_config.py init` listed: the one place each child's accounts are filled in, by the user only.
+    param([string[]]$Files = @())
+    if ($Files.Count) {
+        Write-SetupLine -Text "Fill in these files yourself (never through Setup or an AI chat); each holds the settings of one child:"
+        for ($i = 0; $i -lt $Files.Count; $i++) { Write-SetupLine -Text ("  {0}. {1}" -f ($i + 1), $Files[$i]) }
+    } else {
+        Write-SetupLine -Text "No config file to fill in could be listed. Run Setup again once the Hub is installed."
     }
-    Write-Host "Then run: scripts\hubctl.ps1 restart, and uv run python scripts/smoke.py to check (docs/parent-child-architecture.md)."
+    $smoke = '& "{0}" "{1}"' -f $hubPython, (Join-Path $repoRoot "scripts\smoke.py")
+    Write-SetupLine -Text ("Then run: {0}, and {1} to check (docs/parent-child-architecture.md)." -f (Get-HubctlCommand "restart"), $smoke)
 }
 
 function Copy-ClientPrompt {
@@ -127,32 +165,149 @@ or use its stdio bridge; replace any old entries for its child MCPs, install the
 Ask me before writing global config or removing entries, and report what you changed at the end.
 "@
     try { Set-Clipboard -Value $prompt; $copied = $true } catch { $copied = $false }
-    if ($Clients.Count) { Write-Host ("AI clients found on this PC: {0}." -f ($Clients -join ", ")) }
-    else { Write-Host "No AI client was found on this PC. Install one (Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI), then paste the message below." }
-    Write-Host "Open each AI client you want to use and paste this message into it:"
-    if ($copied) { Write-Host "(It is already copied: just paste it with Ctrl+V.)" -ForegroundColor Green } else { Write-Host $prompt }
-    Write-Host "The AI client sets itself up and tells you when to restart it. Then try: /mcp-hub mcp-jira-sync check connection"
+    if ($Clients.Count) { Write-SetupLine -Text ("AI clients found on this PC: {0}." -f ($Clients -join ", ")) }
+    else { Write-SetupLine -Text "No AI client was found on this PC. Install one (Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI), then paste the message below." }
+    Write-SetupLine -Text "Open each AI client you want to use and paste this message into it:"
+    if ($copied) { Write-SetupLine -Text "(It is already copied: just paste it with Ctrl+V.)" -Color Green } else { Write-SetupLine -Text $prompt }
+    Write-SetupLine -Text "The AI client sets itself up and tells you when to restart it. Then try: /mcp-hub mcp-jira-sync check connection"
+}
+
+function Get-WorstStatus {
+    param([object[]]$Results)
+    $statuses = @($Results | ForEach-Object { $_.Status })
+    if ($statuses -contains "FAILED") { return "FAILED" }
+    if ($statuses -contains "WARN") { return "WARN" }
+    return "OK"
+}
+
+function Add-SetupRow {
+    param([int]$Number, [string]$Title, [string]$Status, [string]$Duration)
+    $script:SetupRows += [pscustomobject]@{ Number = $Number; Title = $Title; Status = $Status; Duration = $Duration }
+}
+
+function Invoke-SetupStep {
+    # Prints the step header, runs its action, and records the worst status of the sub-steps it returned.
+    param([int]$Number, [string]$Title, [string]$Short, [scriptblock]$Action)
+    Write-Step $Number $Title
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $results = @(& $Action | Where-Object { $_ -and $_.PSObject.Properties["Status"] })
+    } catch {
+        # A step that threw (a script error, not a failed program) still gets its row, its Why and Next, and the summary.
+        $failure = Resolve-SetupFailure -Message $_.Exception.Message -Tail $script:SetupLastTail
+        Write-SetupLine -Text ("  -> {0} ..... FAILED ({1})" -f $Short, (Format-Duration $clock.Elapsed)) -Level FAIL
+        Write-SetupFailure -Failure $failure
+        $results = @([pscustomobject]@{ Status = "FAILED" })
+    }
+    Add-SetupRow -Number $Number -Title $Short -Status (Get-WorstStatus $results) -Duration (Format-Duration $clock.Elapsed)
+}
+
+function Skip-SetupStep {
+    param([int]$Number, [string]$Title, [string]$Short, [string]$Why)
+    Write-Step $Number $Title
+    Write-SetupLine -Text ("  -> Skipped: " + $Why) -Level WARN
+    Add-SetupRow -Number $Number -Title $Short -Status "SKIPPED" -Duration "-"
+}
+
+function Format-SummaryRow {
+    param([string]$Name, [string]$Status, [string]$Time)
+    return "{0,-44}{1,-9}{2}" -f $Name, $Status, $Time
+}
+
+function Get-SetupTodo {
+    # The numbered "What to do now" list: what failed first, then what only the user can do.
+    param([object[]]$Rows, [string[]]$FailedChildren, [string[]]$Files = @())
+    $todo = @()
+    foreach ($row in @($Rows | Where-Object { $_.Status -eq "FAILED" })) {
+        if ($row.Number -eq 1 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
+        else { $todo += ("Fix the problem shown for step {0} ({1}), then run Setup again." -f $row.Number, $row.Title) }
+    }
+    foreach ($file in $Files) { $todo += ("Fill {0} (yourself, never through Setup or an AI chat)." -f $file) }
+    if (-not $Files.Count) { $todo += "Run Setup again once the Hub is installed: it creates and lists the config files you fill in." }
+    $todo += ("Restart the Hub: {0}" -f (Get-HubctlCommand "restart"))
+    $todo += "Open each AI client you want to use and paste the message copied in step 5 (Ctrl+V)."
+    return $todo
+}
+
+function Write-SetupSummary {
+    param([object[]]$Rows, [string[]]$Todo, [string]$Log)
+    Write-Host ""
+    Write-SetupLine -Text (Format-SummaryRow "Summary" "Status" "Time")
+    foreach ($row in $Rows) {
+        Write-SetupLine -Text (Format-SummaryRow ("[{0}/{1}] {2}" -f $row.Number, $stepCount, $row.Title) $row.Status $row.Duration)
+    }
+    Write-Host ""
+    Write-SetupLine -Text "What to do now:"
+    for ($i = 0; $i -lt $Todo.Count; $i++) { Write-SetupLine -Text ("  {0}. {1}" -f ($i + 1), $Todo[$i]) }
+    Write-SetupLine -Text ("Full log: " + $Log)
+}
+
+function Initialize-PrivateConfigFiles {
+    # `hubctl install` already created the files before it started the Hub; this lists them (it never overwrites one).
+    $init = Invoke-PrivateConfigInit -Python $hubPython -RepoRoot $repoRoot
+    $script:FilesToFill = @($init.Files)
+    if ($init.ExitCode -eq 2) {
+        Write-SetupLine -Level WARN -Text "There is no Hub environment yet, so the config files were not created. Run Setup again once the Hub is installed."
+        return "WARN"
+    }
+    if ($init.ExitCode -ne 0) { return "FAILED" }
+}
+
+function Invoke-SetupSteps {
+    Invoke-SetupStep 1 "Download the default child MCPs that are missing" "Download child MCPs" {
+        Invoke-SubStep -Name "Download the missing child MCPs" -Usual "1-3 minutes" -Action {
+            $script:FailedChildren = @(Get-ChildRepositories)
+            if ($script:FailedChildren.Count) { "FAILED" }
+        }
+    }
+    Invoke-SetupStep 2 "Install or refresh the status app" "Install the status app" {
+        Invoke-SubStep -Name "Install or refresh the status app" -Usual "under a minute" -Action { Install-StatusApp }
+    }
+    Invoke-SetupStep 3 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)" "Install and start the Hub" {
+        # hubctl prints its own sub-steps (and its own Why and Next); its warnings make this one WARN.
+        Invoke-SubStep -Name "Install and start the Hub" -Usual "3-10 minutes" -Action {
+            $script:HubctlWarnings = 0
+            if (-not (Invoke-Hubctl @("install"))) { "FAILED" } elseif ($script:HubctlWarnings -gt 0) { "WARN" }
+        }
+    }
+    $hub = $script:SetupRows | Where-Object { $_.Number -eq 3 }
+    if ($hub.Status -eq "FAILED") {
+        Skip-SetupStep 4 "Check every child MCP, then the Hub" "Check the children and the Hub" "the Hub was not installed (step 3)."
+        Skip-SetupStep 5 "Connect your AI clients" "Connect your AI clients" "the Hub was not installed (step 3)."
+    } else {
+        Invoke-SetupStep 4 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
+            Invoke-SubStep -Name "Check every child MCP and the Hub" -Usual "1-3 minutes" -Action {
+                if ((Show-Check) -ne 0) { "FAILED" }
+            }
+        }
+        Invoke-SetupStep 5 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
+    }
+    Invoke-SetupStep 6 "Your accounts" "Your accounts" {
+        Invoke-SubStep -Name "Create the private config files and list what to fill" -Usual "a few seconds" -Action { Initialize-PrivateConfigFiles }
+        Show-AccountNextSteps -Files $script:FilesToFill
+    }
+}
+
+function Write-ZipWarning {
+    # A ZIP download has no .git: the Hub works, but its update path (git pull, the Releases check) needs a clone.
+    if (Test-Path -LiteralPath (Join-Path $repoRoot ".git")) { return }
+    Write-SetupLine -Level WARN -Text "This copy of mcp-hub has no .git folder (a ZIP download). It works, but Hub updates need a Git clone of the repository; clone it with Git to get updates."
 }
 
 function Invoke-Setup {
-    Write-Host "mcp-hub setup. It asks nothing; run it again any time." -ForegroundColor Green
-    Write-Step 1 "Download the default child MCPs that are missing"
-    $failed = @(Get-ChildRepositories)
-    Write-Step 2 "Install or refresh the status app"
-    Install-StatusApp
-    Write-Step 3 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)"
-    if (-not (Invoke-Hubctl @("install"))) { throw "The Hub could not be installed. Run Setup again, or see docs/operations/shared-agent-hub.md." }
-    Write-Step 4 "Check every child MCP, then the Hub (a missing account is only a warning)"
-    $checkExit = Show-Check
-    Write-Step 5 "Connect your AI clients"
-    Copy-ClientPrompt -Clients @(Find-AiClients)
-    Write-Step 6 "Your accounts"
-    $present = @((Get-DefaultChildren).Keys | Where-Object { Test-Path -LiteralPath (Join-Path $parent $_) -PathType Container })
-    Show-AccountNextSteps -Cloned $present
-    Write-Host ""
-    if ($failed.Count) { Write-Warning ("Not downloaded: {0}." -f ($failed -join ", ")) }
-    if ($checkExit -ne 0 -or $failed.Count) { Write-Host "Done, with problems: see FAIL above." -ForegroundColor Yellow; return 1 }
-    Write-Host "Done. The Hub starts by itself at every sign-in." -ForegroundColor Green
+    $log = Start-SetupLog -LogDirectory $setupLogDirectory
+    Write-SetupLine -Text ("mcp-hub setup. It asks nothing; run it again any time. Log: {0}" -f $log) -Color Green
+    $script:SetupRows = @()
+    $script:FailedChildren = @()
+    $script:FilesToFill = @()
+    Write-ZipWarning
+    Invoke-SetupSteps
+    Write-SetupSummary -Rows $script:SetupRows -Todo (Get-SetupTodo -Rows $script:SetupRows -FailedChildren $script:FailedChildren -Files $script:FilesToFill) -Log $log
+    if (@($script:SetupRows | Where-Object { $_.Status -eq "FAILED" }).Count) {
+        Write-SetupLine -Text "Done, with problems: see FAILED above." -Color Yellow
+        return 1
+    }
+    Write-SetupLine -Text "Done. The Hub starts by itself at every sign-in." -Color Green
     return 0
 }
 

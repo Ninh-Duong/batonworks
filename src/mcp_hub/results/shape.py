@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, EmbeddedResource, TextContent
 
 from ..audit import redact
 
@@ -90,16 +90,35 @@ def result_error_summary(result: CallToolResult) -> str | None:
     return redact(text[:SUMMARY_LIMIT + SUMMARY_REDACTION_MARGIN], limit=SUMMARY_LIMIT)
 
 
+def _redact_value(value: Any, redact_text: Callable[[str], str]) -> Any:
+    """`value` with every string redacted at any depth; the same object when nothing changed."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, dict):
+        cleaned = {key: _redact_value(item, redact_text) for key, item in value.items()}
+        return value if all(cleaned[key] is value[key] for key in value) else cleaned
+    if isinstance(value, list):
+        cleaned_items = [_redact_value(item, redact_text) for item in value]
+        return value if all(new is old for new, old in zip(cleaned_items, value, strict=True)) else cleaned_items
+    return value
+
+
+def _redact_block(block: Any, redact_text: Callable[[str], str]) -> Any:
+    """A text block, or an embedded resource's text, redacted; any other block as is."""
+    if isinstance(block, TextContent):
+        cleaned = redact_text(block.text)
+        return block if cleaned == block.text else block.model_copy(update={"text": cleaned})
+    inner = getattr(block, "resource", None) if isinstance(block, EmbeddedResource) else None
+    text = getattr(inner, "text", None)
+    if isinstance(text, str) and (cleaned := redact_text(text)) != text:
+        return block.model_copy(update={"resource": inner.model_copy(update={"text": cleaned})})
+    return block
+
+
 def redact_tool_result(result: CallToolResult, redact_text: Callable[[str], str]) -> CallToolResult:
-    """Redact TextContent blocks in a tool result without copying when nothing changed."""
-    changed = False
-    blocks: list[Any] = []
-    for block in result.content or ():
-        if isinstance(block, TextContent):
-            cleaned = redact_text(block.text)
-            if cleaned != block.text:
-                changed = True
-                blocks.append(block.model_copy(update={"text": cleaned}))
-                continue
-        blocks.append(block)
-    return result.model_copy(update={"content": blocks}) if changed else result
+    """Redact text blocks, embedded resource text and structured content without copying when nothing changed."""
+    blocks = [_redact_block(block, redact_text) for block in result.content or ()]
+    structured = _redact_value(result.structured_content, redact_text)
+    if structured is result.structured_content and all(new is old for new, old in zip(blocks, result.content or (), strict=True)):
+        return result
+    return result.model_copy(update={"content": blocks, "structured_content": structured})

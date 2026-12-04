@@ -7,6 +7,7 @@ import re
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -91,7 +92,8 @@ class BootstrapScriptsTest(unittest.TestCase):
         self.assertIn('$taskName = "mcp-hub"', script)
         self.assertNotIn("mcp-hub-shared-service", script)
         self.assertIn("function Initialize-HubEnvironment", script)
-        self.assertIn("$startInfo.CreateNoWindow = $true", script)
+        common = (HUB_ROOT / "scripts" / "setup-common.ps1").read_text(encoding="utf-8")
+        self.assertIn("$startInfo.CreateNoWindow = $true", common)  # every hubctl child runs through Invoke-Streamed
         self.assertIn('"-m mcp_hub.preflight"', script)
         self.assertIn('" --install"', script)
         self.assertIn('"preflight" { exit (Invoke-Preflight) }', script)
@@ -215,9 +217,9 @@ class BootstrapScriptsTest(unittest.TestCase):
         script = (HUB_ROOT / "scripts" / "start.ps1").read_text(encoding="utf-8")
         prepare = script[script.index("if ($Prepare) {"):script.index("$previousClientName")]
         self.assertLess(prepare.index("sync --locked"), prepare.index("if ($LASTEXITCODE -eq 0)"))
-        self.assertLess(prepare.index("if ($LASTEXITCODE -eq 0)"), prepare.index("ComputeHash"))
+        self.assertLess(prepare.index("if ($LASTEXITCODE -eq 0)"), prepare.index("Get-Sha256Hex"))
         self.assertNotIn("Get-FileHash", prepare)  # not available in every powershell.exe that hubctl starts
-        self.assertIn("[Security.Cryptography.SHA256]::Create()", prepare)
+        self.assertIn("Get-Sha256Hex -Path $lockFile", prepare)  # .NET hashing, shared with hubctl
         self.assertIn(f'".venv\\{launcher.LOCK_STAMP_NAME}"', prepare)  # the same name the launcher reads
         self.assertIn("exit $LASTEXITCODE", prepare)  # the sync's own exit code is what the caller sees
         self.assertEqual(script.count(launcher.LOCK_STAMP_NAME), 1)  # one writer
@@ -253,8 +255,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         self.assertIn("-Name InstallPath", installed)
         self.assertIn('Join-Path $installPath "mcp-hub-status.exe"', installed)
         source = script[script.index("function Start-SourceStatusApp"):script.index("function Open-StatusApp")]
-        self.assertIn('".venv\\Scripts\\pythonw.exe"', source)
-        self.assertIn('-ArgumentList "-m mcp_hub.desktop"', source)
+        self.assertIn("pythonw -m mcp_hub.desktop", source)  # through uv run --group desktop: Qt is not in the Hub environment
         opener = script[script.index("function Open-StatusApp"):script.index("function Write-ConnectedClients")]
         self.assertLess(opener.index("Get-InstalledStatusApp"), opener.index("Start-SourceStatusApp"))
 
@@ -263,7 +264,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         initialize = script[script.index("function Initialize-HubEnvironment"):script.index("function Set-LaunchMode")]
         self.assertLess(initialize.index("Stop-StatusApp"), initialize.index("Sync-HubEnvironment"))
         # A sync blocked by a bridge holding its exe still starts the Hub, but only on an environment that imports.
-        self.assertIn("if (-not (Test-HubEnvironment)) { throw }", initialize)
+        self.assertIn("if (-not (Test-HubEnvironment)) { throw", initialize)
         self.assertLess(initialize.index("Sync-HubEnvironment"), initialize.index("Test-HubEnvironment"))
         check = script[script.index("function Test-HubEnvironment"):script.index("function Initialize-HubEnvironment")]
         self.assertIn('-Arguments \'-c "import mcp_hub.service"\'', check)
@@ -287,7 +288,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         self.assertIn("-not (Test-HubActivityUi)", script)
         for command in (
             '"start" {\n        Start-HubTask -Ui:$Ui',
-            'Start-HubTask -Ui:$Ui\n        Write-Output "Restarted',
+            'Start-HubTask -Ui:$Ui\n        Write-SetupLine -Text "Restarted',
             "Start-HubTask -SkipPrepare -Ui:$Ui",
         ):
             self.assertIn(command, script)
@@ -322,6 +323,12 @@ def load_build_script():
     return module
 
 
+# The signature of a fake Invoke-Streamed: the status app installer is run through it, not through Start-Process.
+FAKE_STREAMED = (
+    "param($FilePath, $Arguments, $Label, $Context, $WorkingDirectory, $HeartbeatSeconds, $Environment, $Indent, [switch]$NoLog)"
+)
+
+
 @unittest.skipUnless(os.name == "nt", "Windows PowerShell only")
 class StatusAppRefreshTest(unittest.TestCase):
     """Run the real installer functions with offline release/process boundaries."""
@@ -334,9 +341,7 @@ class StatusAppRefreshTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             script = (
                 "$ErrorActionPreference = 'Stop'; Import-Module Microsoft.PowerShell.Utility; "
-                f"$tree = [Management.Automation.Language.Parser]::ParseFile('{hubctl}', [ref]$null, [ref]$null); "
-                "$tree.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst]}, $false) "
-                "| ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }; "
+                f". '{hubctl}'; $repoRoot = '{temp}'; $script:DownloadRetryDelaySeconds = 0; "  # loads the functions (no command runs); no log lands in the checkout
                 f"$env:TEMP = '{temp}'; $script:installed = Join-Path $env:TEMP 'mcp-hub-status.exe'; "
                 "[IO.File]::WriteAllText($script:installed, 'current app'); "
                 f"$script:uninstall = '{uninstall}'; $script:displayVersion = '1.0.0'; $statusAppKey = 'unused'; "
@@ -357,9 +362,10 @@ class StatusAppRefreshTest(unittest.TestCase):
                 "if ($Uri -eq 'installer') { [IO.File]::WriteAllText($OutFile, 'release') } "
                 "else { Get-Sha256Hex -Path ($OutFile -replace '\\.sha256$', '') "
                 "| Set-Content -LiteralPath $OutFile } }; "
-                "function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru) "
-                "Write-Host ('RUN=' + (Split-Path $FilePath -Leaf) + ';ARGS=' + $ArgumentList); "
-                "[pscustomobject]@{ ExitCode = 0 } }; "
+                f"function Invoke-Streamed {{ {FAKE_STREAMED} "
+                "Write-Host ('RUN=' + (Split-Path $FilePath -Leaf) + ';ARGS=' + $Arguments); "
+                "[pscustomobject]@{ ExitCode = 0; Tail = @(); Lines = @(); Warnings = 0 } }; "
+                "function Start-Process { param($FilePath, $ArgumentList) Write-Host ('STARTED=' + $FilePath) }; "
                 "function Find-LocalInstaller { throw 'LOCAL FALLBACK USED' }; "
                 "function Start-SourceStatusApp { throw 'SOURCE FALLBACK USED' }; "
                 + body
@@ -374,12 +380,16 @@ class StatusAppRefreshTest(unittest.TestCase):
     def test_refresh_hashes_with_dotnet_not_get_filehash(self) -> None:
         # Get-FileHash is missing from some powershell.exe builds hubctl starts; the refresh path must not need it.
         hubctl = (HUB_ROOT / "scripts" / "hubctl.ps1").read_text(encoding="utf-8")
-        self.assertNotIn("Get-FileHash", hubctl)
-        self.assertIn("[Security.Cryptography.SHA256]::Create()", hubctl)
+        common = (HUB_ROOT / "scripts" / "setup-common.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("Get-FileHash", hubctl + common)
+        self.assertIn("[Security.Cryptography.SHA256]::Create()", common)
 
     def test_older_installed_app_runs_verified_release_silently(self) -> None:
         output = self.run_install("Install-StatusApp")
         self.assertIn("RUN=mcp-hub-status-setup-2.0.0.exe;ARGS=/VERYSILENT", output)
+        # the release download has a line before and after it: SC-001, never silent for more than 20 seconds
+        self.assertLess(output.index("Downloading mcp-hub-status-setup-2.0.0.exe"), output.index("Downloaded mcp-hub-status-setup-2.0.0.exe."))
+        self.assertLess(output.index("Downloaded mcp-hub-status-setup-2.0.0.exe."), output.index("RUN="))
 
     def test_running_app_closes_before_refresh_and_keeps_its_sign_in_choice(self) -> None:
         body = r"""
@@ -405,14 +415,18 @@ function Get-Process {
     $process | Add-Member ScriptMethod WaitForExit { param($Timeout); return $script:closed }
     return $process
 }
-function Start-Process {
-    param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru)
+function Invoke-Streamed {
+    param($FilePath, $Arguments, $Label)
     if ($FilePath -like '*mcp-hub-status-setup-2.0.0.exe') {
         if (-not $script:closed) { throw 'installer started before the app closed' }
         $script:startup = 'installer-default'
         Write-Host 'INSTALLER'
-        return [pscustomobject]@{ ExitCode = 0 }
+        return [pscustomobject]@{ ExitCode = 0; Tail = @() }
     }
+    throw 'unexpected process'
+}
+function Start-Process {
+    param($FilePath, $ArgumentList)
     if ($FilePath -eq $script:installed) { Write-Host 'RELAUNCHED'; return }
     throw 'unexpected process'
 }
@@ -427,22 +441,49 @@ if ($null -eq $script:startup) { 'SIGNIN=off' } else { 'SIGNIN=' + $script:start
                 expected = "SIGNIN=off" if sign_in == "off" else "SIGNIN=custom-startup-command"
                 self.assertIn(expected, output)
 
-    def test_app_that_cannot_close_is_kept_and_installer_does_not_run(self) -> None:
-        body = r"""
+    CLOSE_FAKES = r"""
+$script:stopped = $false
 function Get-CimInstance { @([pscustomobject]@{ ProcessId = 4321; ExecutablePath = $script:installed }) }
+function Stop-Process { [CmdletBinding()] param($Id, [switch]$Force) $script:stopped = $%s; Write-Host "FORCED=$Id" }
 function Get-Process {
     $process = [pscustomobject]@{}
     $process | Add-Member ScriptMethod CloseMainWindow { return $false }
+    $process | Add-Member ScriptMethod WaitForExit { param($Timeout); return $script:stopped }
     return $process
 }
-function Start-Process { throw 'installer must not run' }
+"""
+
+    def test_app_that_cannot_be_stopped_is_kept_and_installer_does_not_run(self) -> None:
+        body = self.CLOSE_FAKES % "false" + r"""
+function Invoke-Streamed { throw 'installer must not run' }
 Install-StatusApp
 Get-Content -LiteralPath $script:installed
 """
         output = self.run_install(body)
+        self.assertIn("FORCED=4321", output)  # the window would not close, so the process was stopped
         self.assertIn("Close the Status app and run Setup again.", output)
         self.assertIn("current app", output)
         self.assertNotIn("installer must not run", output)
+
+    def test_hidden_or_mini_bar_app_is_stopped_when_it_has_no_window_to_close(self) -> None:
+        body = self.CLOSE_FAKES % "true" + r"""
+function Invoke-Streamed { param($FilePath, $Arguments, $Label)
+    if ($FilePath -like '*setup-2.0.0.exe') { Write-Host 'INSTALLER'; return [pscustomobject]@{ ExitCode = 0; Tail = @() } }
+}
+Install-StatusApp
+"""
+        output = self.run_install(body)
+        self.assertIn("FORCED=4321", output)
+        self.assertIn("INSTALLER", output)
+        self.assertNotIn("Close the Status app", output)
+
+    def test_a_rate_limited_release_lookup_says_so(self) -> None:
+        output = self.run_install(
+            "function Invoke-RestMethod { " + RATE_LIMITED + " }; Install-StatusApp; Get-Content -LiteralPath $script:installed"
+        )
+        self.assertIn("WARNING:", output)
+        self.assertIn("rate limit", output)
+        self.assertIn("current app", output)
 
     def test_same_and_newer_app_skip_download_and_installer(self) -> None:
         for version in ("2.0.0", "3.0.0"):
@@ -461,17 +502,45 @@ Get-Content -LiteralPath $script:installed
                     "Remove-Item -LiteralPath $script:installed; "
                     f"function Get-ItemProperty {{ {registry} }}; Install-StatusApp"
                 )
-                self.assertIn("RUN=mcp-hub-status-setup-2.0.0.exe;ARGS=", output)
+                self.assertIn("RUN=mcp-hub-status-setup-2.0.0.exe;ARGS=/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=", output)
                 self.assertNotIn("/VERYSILENT", output)
+
+    def test_first_install_waits_for_the_silent_installer_and_checks_its_exit_code(self) -> None:
+        recorder = (
+            "function Invoke-Streamed { param($FilePath, $Arguments, $Label) "
+            "Write-Host ('STREAMED=' + $Label); [pscustomobject]@{ ExitCode = %d; Tail = @() } }; "
+        )
+        remove = "Remove-Item -LiteralPath $script:installed; "
+        ok = self.run_install(remove + recorder % 0 + "Install-StatusApp")
+        self.assertIn("STREAMED=Status app installer", ok)  # waited for, with its output and a heartbeat shown
+        self.assertIn("Running the Status app installer", ok)  # a line before the silent installer ...
+        self.assertIn("The Status app installer finished.", ok)  # ... and one after it
+        failed = self.run_install(
+            remove + recorder % 5 + "function Find-LocalInstaller { $null }; function Start-SourceStatusApp { }; "
+            "Install-StatusApp; 'CONTINUED'"
+        )
+        self.assertIn("WARNING:", failed)
+        self.assertIn("exit code 5", failed)
+        self.assertIn("CONTINUED", failed)
+
+    def test_the_local_installer_runs_silently_and_a_failing_one_is_reported(self) -> None:
+        offline = ("Remove-Item -LiteralPath $script:installed; function Invoke-RestMethod { throw 'offline' }; "
+                   "function Find-LocalInstaller { 'local-setup.exe' }; ")
+        ok = self.run_install(offline + "Install-StatusApp")
+        self.assertIn("RUN=local-setup.exe;ARGS=/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=", ok)
+        failed = self.run_install(
+            offline + "function Invoke-Streamed { [pscustomobject]@{ ExitCode = 5; Tail = @() } }; "
+            "try { Install-StatusApp } catch { 'THROWN: ' + $_.Exception.Message }"
+        )
+        self.assertIn("THROWN: The Status app installer failed (exit code 5)", failed)
 
     def test_existing_app_failures_preserve_app_and_never_fall_back(self) -> None:
         failures = {
             "lookup": "function Invoke-RestMethod { throw 'offline' }",
             "download": "function Invoke-WebRequest { throw 'offline' }",
             "checksum": "function Get-Sha256Hex { [guid]::NewGuid().ToString('N') }",
-            "installer": "function Start-Process { [pscustomobject]@{ ExitCode = 1 } }",
-            "launch": "function Start-Process { throw 'launch failed' }",
-            "remote": "function Get-ReleasesUrl { $null }",
+            "installer": "function Invoke-Streamed { [pscustomobject]@{ ExitCode = 1; Tail = @() } }",
+            "launch": "function Invoke-Streamed { throw 'launch failed' }",
             "prerelease": "function Invoke-RestMethod { [pscustomobject]@{ prerelease = $true } }",
         }
         for failure, override in failures.items():
@@ -511,6 +580,575 @@ Get-Content -LiteralPath $script:installed
                 self.assertIn("CONTINUED", output)
                 self.assertIn("current app", output)
                 self.assertNotIn("RUN=", output)
+
+
+HUBCTL = HUB_ROOT / "scripts" / "hubctl.ps1"
+POWERSHELL = shutil.which("powershell.exe") if os.name == "nt" else None
+
+
+def run_hubctl(body: str, timeout: float = 90) -> str:
+    """Dot-source hubctl.ps1 (which loads setup-common.ps1 and runs no command), run `body`, and return stdout."""
+    script = f"$ErrorActionPreference = 'Stop'; . '{HUBCTL}'; " + body
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr + result.stdout)
+    return result.stdout
+
+
+def value_of(output: str, key: str) -> str:
+    return next(line[len(key) + 1:] for line in output.splitlines() if line.startswith(key + "="))
+
+
+FAKE_PROCESS = """
+import sys, time
+
+def emit(stream, text):
+    stream.write(text + "\\n")
+    stream.flush()
+
+emit(sys.stdout, "out1"); time.sleep(0.2)
+emit(sys.stderr, "err1"); time.sleep(0.2)
+emit(sys.stdout, "out2"); time.sleep(1.6)
+emit(sys.stdout, "out3")
+sys.exit(3)
+"""
+
+
+@unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
+class StreamedOutputTest(unittest.TestCase):
+    """Invoke-Streamed, the Setup log, and the failure classes (scripts/setup-common.ps1, loaded by hubctl.ps1)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.logs = self.root / "logs"
+
+    def test_a_streamed_process_yields_every_line_in_order_one_heartbeat_the_exit_code_and_a_tail(self) -> None:
+        fake = self.root / "fake.py"
+        fake.write_text(FAKE_PROCESS, encoding="utf-8")
+        output = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; "
+            f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-u \"{fake}\"' "
+            "-Label 'Fake step' -HeartbeatSeconds 1; "
+            "'EXIT=' + $r.ExitCode; 'TAIL=' + ($r.Tail -join '|'); 'LOG=' + $log"
+        )
+        self.assertEqual(value_of(output, "EXIT"), "3")
+        self.assertEqual(value_of(output, "TAIL"), "out1|err1|out2|out3")
+        lines = Path(value_of(output, "LOG")).read_text(encoding="utf-8").splitlines()
+        positions = [next(i for i, line in enumerate(lines) if f" {level} " in line and line.endswith(text))
+                     for level, text in (("OUT", "out1"), ("ERR", "err1"), ("OUT", "out2"), ("OUT", "out3"))]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(sum("still working: Fake step" in line for line in lines), 1)
+        for text in ("out1", "err1", "out2", "out3"):
+            self.assertIn(text, output)  # the console shows the same lines
+
+    def test_a_process_that_prints_nothing_still_returns_its_exit_code(self) -> None:
+        output = run_hubctl(
+            f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-c \"raise SystemExit(7)\"'; "
+            "'EXIT=' + $r.ExitCode; 'TAILCOUNT=' + @($r.Tail).Count"
+        )
+        self.assertEqual(value_of(output, "EXIT"), "7")
+        self.assertEqual(value_of(output, "TAILCOUNT"), "0")
+
+    def test_the_setup_log_keeps_the_five_newest_files_and_names_itself_in_an_environment_variable(self) -> None:
+        self.logs.mkdir()
+        for day in range(1, 8):
+            (self.logs / f"setup-2026010{day}-000000.log").write_text("old", encoding="utf-8")
+        (self.logs / "mcp-hub.jsonl").write_text("other", encoding="utf-8")
+        output = run_hubctl(f"$log = Start-SetupLog -LogDirectory '{self.logs}'; 'LOG=' + $log; 'ENV=' + $env:MCP_HUB_SETUP_LOG")
+        path = Path(value_of(output, "LOG"))
+        self.assertEqual(value_of(output, "ENV"), str(path))
+        self.assertRegex(path.name, r"^setup-\d{8}-\d{6}\.log$")
+        names = sorted(item.name for item in self.logs.glob("setup-*.log"))
+        self.assertEqual(len(names), 5)
+        self.assertNotIn("setup-20260101-000000.log", names)
+        self.assertNotIn("setup-20260103-000000.log", names)
+        self.assertTrue((self.logs / "mcp-hub.jsonl").is_file())  # only setup logs are pruned
+
+    def test_a_setup_line_is_timestamped_leveled_and_shown_on_the_console_and_in_the_log(self) -> None:
+        output = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; "
+            "Write-SetupLine -Text 'hello there' -Level WARN -Context '3/Install'; 'LOG=' + $log"
+        )
+        self.assertIn("hello there", output)
+        self.assertRegex(Path(value_of(output, "LOG")).read_text(encoding="utf-8").strip(),
+                         r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2} WARN \[3/Install\] hello there$")
+
+    def test_a_setup_line_without_an_active_log_only_prints(self) -> None:
+        output = run_hubctl("Remove-Item Env:MCP_HUB_SETUP_LOG -ErrorAction SilentlyContinue; Write-SetupLine -Text 'only console'")
+        self.assertIn("only console", output)
+
+    def test_failures_map_to_a_reason_and_a_next_step(self) -> None:
+        cases = {
+            "network": ["error sending request", "No such host is known"],
+            "rate_limit": ["GitHub rate limit exceeded (403)"],
+            "no_winget": ["winget is not installed"],
+            "not_admin": ["mcp-sqlserver  dotnet  FAIL  missing; automatic install failed (winget Microsoft.DotNet.SDK.10)"],
+            "files_locked": ["error: failed to remove file mcp-hub-bridge.exe: os error 32"],
+            "acl_failed": ["Could not restrict access to config\\private."],  # a supported drive where the install stops
+            "no_acl": ["icacls is not supported on this volume"],
+        }
+        for expected, tail in cases.items():
+            with self.subTest(expected=expected):
+                output = run_hubctl(
+                    "$f = Resolve-SetupFailure -Tail @(" + ",".join(f"'{line}'" for line in tail) + "); "
+                    "'CLASS=' + $f.Class; 'WHY=' + $f.Why; 'NEXT=' + $f.Next"
+                )
+                self.assertEqual(value_of(output, "CLASS"), expected)
+                self.assertTrue(value_of(output, "WHY").strip())
+                self.assertTrue(value_of(output, "NEXT").strip())
+        self.assertIn("Microsoft.DotNet.SDK.10", run_hubctl(
+            "(Resolve-SetupFailure -Tail @('x FAIL automatic install failed (winget Microsoft.DotNet.SDK.10)')).Why"))
+
+    def test_an_unknown_failure_shows_the_last_ten_lines_and_the_log_path(self) -> None:
+        lines = ",".join(f"'line {number}'" for number in range(1, 16))
+        output = run_hubctl(
+            "$env:MCP_HUB_SETUP_LOG = '/somewhere/setup-1.log'; "
+            f"$f = Resolve-SetupFailure -Tail @({lines}); 'CLASS=' + $f.Class; "
+            "'WHY=' + ($f.Why -replace '\\s+', ' '); 'NEXT=' + $f.Next"
+        )
+        self.assertEqual(value_of(output, "CLASS"), "unknown")
+        why = value_of(output, "WHY")
+        self.assertIn("line 6 line 7", why)
+        self.assertIn("line 15", why)
+        self.assertNotIn("line 5 ", why)
+        self.assertIn("setup-1.log", value_of(output, "NEXT"))
+
+    def test_the_shared_script_is_ascii_and_used_by_hubctl_setup_and_start(self) -> None:
+        common = (HUB_ROOT / "scripts" / "setup-common.ps1").read_text(encoding="utf-8")
+        self.assertTrue(common.isascii())  # Windows PowerShell 5.1 reads a BOM-less script as ANSI
+        for name in ("hubctl.ps1", "setup.ps1"):
+            self.assertIn("setup-common.ps1", (HUB_ROOT / "scripts" / name).read_text(encoding="utf-8"), name)
+        self.assertNotIn("function Invoke-Hidden", HUBCTL.read_text(encoding="utf-8"))
+
+
+RATE_LIMITED = (
+    "$e = New-Object System.Exception 'The remote server returned an error: (403) Forbidden.'; "
+    "Add-Member -InputObject $e -NotePropertyName Response -NotePropertyValue "
+    "([pscustomobject]@{ StatusCode = 403; Headers = @{ 'X-RateLimit-Remaining' = '0' } }); throw $e"
+)
+
+
+@unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
+class DownloadAndBootstrapTest(unittest.TestCase):
+    """Invoke-Download, the uv version check, and the other install-robustness helpers (offline, faked boundaries)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def download(self, behavior: str) -> str:
+        return run_hubctl(
+            "$script:calls = 0; function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) "
+            f"$script:calls++; Write-Host ('PROGRESS=' + $ProgressPreference); {behavior} }}; "
+            "try { Invoke-Download -Uri 'https://example.com/x' -OutFile 'x' -RetryDelaySeconds 0; 'RESULT=ok' } "
+            "catch { 'RESULT=' + $_.Exception.Message }; 'CALLS=' + $script:calls; "
+            "'TLS12=' + (([Net.ServicePointManager]::SecurityProtocol -band [Net.SecurityProtocolType]::Tls12) -ne 0)"
+        )
+
+    def test_a_download_forces_tls12_hides_progress_and_succeeds_on_the_third_try(self) -> None:
+        output = self.download("if ($script:calls -lt 3) { throw 'offline' }")
+        self.assertEqual(value_of(output, "RESULT"), "ok")
+        self.assertEqual(value_of(output, "CALLS"), "3")
+        self.assertEqual(value_of(output, "TLS12"), "True")
+        self.assertEqual(value_of(output, "PROGRESS"), "SilentlyContinue")
+
+    def test_a_download_gives_up_after_three_attempts_with_the_reason(self) -> None:
+        output = self.download("throw 'offline'")
+        self.assertEqual(value_of(output, "CALLS"), "3")
+        self.assertIn("Could not download https://example.com/x after 3 attempts", value_of(output, "RESULT"))
+        self.assertIn("offline", value_of(output, "RESULT"))
+
+    def test_a_github_rate_limit_stops_at_once_and_is_named(self) -> None:
+        output = self.download(RATE_LIMITED)
+        self.assertEqual(value_of(output, "CALLS"), "1")
+        self.assertIn("rate limit", value_of(output, "RESULT"))
+        failure = run_hubctl(f"(Resolve-SetupFailure -Message '{value_of(output, 'RESULT')}').Class")
+        self.assertEqual(failure.strip(), "rate_limit")
+
+    def test_the_release_lookup_names_a_rate_limit_instead_of_a_private_repository(self) -> None:
+        output = run_hubctl(
+            "function Invoke-RestMethod { " + RATE_LIMITED + " }; "
+            "try { Get-LatestInstaller -Releases 'https://github.com/example/example/releases' } "
+            "catch { 'RESULT=' + $_.Exception.Message }"
+        )
+        self.assertIn("rate limit", value_of(output, "RESULT"))
+        self.assertNotIn("private repository", value_of(output, "RESULT"))
+
+    def uv(self, version_line: str) -> Path:
+        fake = self.root / "fake-uv.cmd"
+        fake.write_text(f"@echo {version_line}\r\n", encoding="ascii")
+        return fake
+
+    def test_only_a_uv_at_least_as_new_as_the_pinned_one_is_used_from_the_path(self) -> None:
+        for line, expected in (("uv 0.4.0 (abc 2024-01-01)", "False"), ("uv 0.12.3 (abc 2026-01-01)", "True"),
+                               ("uv 0.13.1 (abc 2026-06-01)", "True"), ("garbage", "False")):
+            with self.subTest(line=line):
+                output = run_hubctl(f"Test-UvAtLeast -UvPath '{self.uv(line)}' -Minimum ([version]'0.12.3')")
+                self.assertEqual(output.strip(), expected)
+        self.assertEqual(run_hubctl(f"Test-UvAtLeast -UvPath '{self.root / 'missing.exe'}' -Minimum ([version]'0.12.3')").strip(), "False")
+
+    def test_start_script_uses_the_checked_helpers_the_pinned_uv_and_the_slim_environment(self) -> None:
+        start = (HUB_ROOT / "scripts" / "start.ps1").read_text(encoding="utf-8")
+        self.assertIn('. (Join-Path $PSScriptRoot "setup-common.ps1")', start)
+        self.assertNotIn("Get-FileHash", start)
+        self.assertIn("Get-Sha256Hex -Path $installerPath", start)
+        self.assertIn("Invoke-Download -Uri", start)
+        self.assertNotIn("Invoke-WebRequest", start)
+        self.assertLess(start.index("Test-UvAtLeast"), start.index("$uvPath = $uvCommand.Source"))
+        # End users never get the QC tools or Qt; the stdio launcher must not add them back through `uv run`.
+        self.assertIn("sync --locked --no-default-groups --inexact", start)  # a developer's ruff, coverage, and Qt stay
+        self.assertIn("run --locked --no-default-groups", start)
+
+    def test_the_hub_service_never_imports_the_desktop_libraries(self) -> None:
+        code = ("import sys, mcp_hub.service, mcp_hub.bridge, mcp_hub.update_runner, mcp_hub.preflight; "
+                "bad = [name for name in ('PySide6', 'qfluentwidgets') if name in sys.modules]; "
+                "raise SystemExit(','.join(bad) or None)")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=HUB_ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_qt_lives_in_the_desktop_group_that_dev_and_build_include(self) -> None:
+        import tomllib
+
+        project = tomllib.loads((HUB_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        runtime = " ".join(project["project"]["dependencies"]).lower()
+        self.assertNotIn("pyside6", runtime)
+        groups = project["dependency-groups"]
+        self.assertTrue({"pyside6-essentials>=6.8", "pyside6-fluent-widgets>=1.11.3"} <= {item.lower() for item in groups["desktop"]})
+        for name in ("dev", "build"):
+            self.assertIn({"include-group": "desktop"}, groups[name])
+        self.assertEqual(project["tool"]["uv"]["default-groups"], ["dev"])
+        lock = (HUB_ROOT / "uv.lock").read_text(encoding="utf-8")
+        self.assertIn('desktop = [', lock)  # the lock records the group, so --locked still passes
+
+    def test_the_app_from_source_runs_with_the_desktop_group(self) -> None:
+        script = HUBCTL.read_text(encoding="utf-8")
+        source = script[script.index("function Start-SourceStatusApp"):script.index("function Get-StatusAppVersion")]
+        self.assertIn("--group desktop", source)
+        self.assertIn("pythonw -m mcp_hub.desktop", source)
+
+    def test_the_default_release_repository_is_used_without_a_usable_origin(self) -> None:
+        from mcp_hub.desktop import constants as names
+
+        script = HUBCTL.read_text(encoding="utf-8")
+        self.assertIn(f'$defaultReleaseRepository = "{names.UPDATE_REPOSITORY}"', script)
+        expected = f"https://github.com/{names.UPDATE_REPOSITORY}/releases"
+        self.assertEqual(run_hubctl("function Get-Command { $null }; Get-ReleasesUrl").strip(), expected)  # ZIP, no git
+        def origin(url: str) -> str:
+            fake = self.root / "fake-git.cmd"
+            fake.write_text(f"@echo {url}\r\n", encoding="ascii")
+            return run_hubctl(f"function Get-Command {{ [pscustomobject]@{{ Source = '{fake}' }} }}; Get-ReleasesUrl").strip()
+
+        self.assertEqual(origin("https://example.com/team/repo.git"), expected)  # an origin that is not on GitHub
+        self.assertEqual(origin("https://github.com/me/mcp-hub.git"), "https://github.com/me/mcp-hub/releases")
+
+    def test_the_status_app_hint_and_the_installer_print_runnable_commands(self) -> None:
+        hint = run_hubctl("function Get-InstalledStatusApp { $null }; Write-StatusAppHint")
+        self.assertIn("powershell -ExecutionPolicy Bypass -File", hint)
+        self.assertIn("hubctl.ps1", hint)
+        iss = (HUB_ROOT / "packaging" / "desktop" / "installer.iss").read_text(encoding="utf-8")
+        self.assertIn("powershell -ExecutionPolicy Bypass -File scripts\\hubctl.ps1 install", iss)
+
+    def test_the_updater_is_not_among_the_processes_stopped_before_a_sync(self) -> None:
+        output = run_hubctl(
+            "$venv = '/work/.venv'; $updater = '\"/work/.venv/Scripts/python.exe\" -m mcp_hub.update_runner'; "
+            "$procs = @([pscustomobject]@{ ProcessId = 10; ParentProcessId = 1; CommandLine = $updater }, "
+            "[pscustomobject]@{ ProcessId = 11; ParentProcessId = 10; CommandLine = $updater }, "
+            "[pscustomobject]@{ ProcessId = 12; ParentProcessId = 11; CommandLine = 'powershell hubctl.ps1 restart' }, "
+            "[pscustomobject]@{ ProcessId = 20; ParentProcessId = 1; CommandLine = '\"/work/.venv/Scripts/mcp-hub-bridge.exe\"' }); "
+            "'BEFORE=' + ((Get-VenvProcessIds -Processes $procs -Venv $venv -Keep @(12)) -join ','); "
+            "'AFTER=' + ((Get-VenvProcessIds -Processes $procs -Venv $venv -Keep @(12, 11)) -join ',')"
+        )
+        self.assertEqual(value_of(output, "BEFORE"), "10,20")  # without the updater's id its launcher (10) is stopped
+        self.assertEqual(value_of(output, "AFTER"), "20")  # the updater and its launcher survive
+        script = HUBCTL.read_text(encoding="utf-8")
+        self.assertIn("[int]$KeepPid", script)
+        self.assertIn("-Keep @($PID, $KeepPid)", script)
+
+    def test_acl_hardening_warns_and_continues_on_a_drive_without_permissions(self) -> None:
+        output = run_hubctl(
+            f"$repoRoot = '{self.root}'; function Test-AclSupported {{ param($Path) $false }}; $script:icacls = 0; "
+            "function icacls { $script:icacls++ }; function Test-OthersCanWrite { throw 'must not be checked' }; "
+            "Protect-HubCheckout -UserId 'me'; Protect-PrivateConfig -UserId 'me'; 'ICACLS=' + $script:icacls; 'CONTINUED'"
+        )
+        self.assertIn("WARNING:", output)
+        self.assertIn("does not support Windows permissions", output)
+        self.assertEqual(output.count("does not support Windows permissions"), 1)
+        self.assertEqual(value_of(output, "ICACLS"), "0")
+        self.assertIn("CONTINUED", output)
+
+    def test_acl_failures_on_a_supported_drive_still_stop_the_install(self) -> None:
+        output = run_hubctl(
+            f"$repoRoot = '{self.root}'; function Test-AclSupported {{ param($Path) $true }}; "
+            "function icacls { $global:LASTEXITCODE = 5 }; "
+            "try { Protect-PrivateConfig -UserId 'me' } catch { 'THROWN=' + $_.Exception.Message }"
+        )
+        self.assertEqual(value_of(output, "THROWN"), "Could not restrict access to config\\private.")
+
+    def test_only_ntfs_style_drives_support_acls(self) -> None:
+        output = run_hubctl(
+            "'SYSTEM=' + (Test-AclSupported -Path $env:SystemRoot); 'UNC=' + (Test-AclSupported -Path '\\\\server\\share\\mcp-hub')"
+        )
+        self.assertEqual(value_of(output, "SYSTEM"), "True")
+        self.assertEqual(value_of(output, "UNC"), "False")
+
+
+def ps_quote(path: Path | str) -> str:
+    return str(path).replace("'", "''")
+
+
+FAKE_FAIL = """
+import sys
+print("boom happened")
+sys.exit(3)
+"""
+
+FAKE_EXPLAINED = """
+import sys
+print("     Why: the nested step explained itself")
+print("     Next: do the nested thing")
+sys.exit(1)
+"""
+
+FAKE_NOISY = """
+import os
+print("ENV=" + os.environ.get("FAKE_SETTING", ""))
+print("WARNING: first warning")
+print("  |  ")
+print("-----")
+print("WARNING: second warning")
+print("a real line")
+"""
+
+
+@unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
+class SetupReliabilityHelpersTest(unittest.TestCase):
+    """The shared Setup helpers (scripts/setup-common.ps1) and the hubctl steps that print progress (offline, faked boundaries)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.logs = self.root / "logs"
+
+    def script(self, name: str, text: str) -> str:
+        path = self.root / name
+        path.write_text(text, encoding="utf-8")
+        return str(path).replace("'", "''")
+
+    def python(self) -> str:
+        return sys.executable.replace("'", "''")
+
+    # -- the log context is [<step>/<sub-step>]
+
+    def test_the_log_context_is_the_step_and_the_sub_step(self) -> None:
+        output = run_hubctl(
+            "Remove-Item Env:MCP_HUB_SETUP_STEP -ErrorAction SilentlyContinue; "
+            "Set-SetupContext -SubStep 'Prepare'; 'NONE=' + $script:SetupContext; "
+            "Set-SetupContext -Step 3; 'STEP=' + $script:SetupContext; "
+            "Set-SetupContext -SubStep 'Prepare'; 'BOTH=' + $script:SetupContext; 'ENV=' + $env:MCP_HUB_SETUP_STEP"
+        )
+        self.assertEqual(value_of(output, "NONE"), "-/Prepare")
+        self.assertEqual(value_of(output, "STEP"), "3/-")
+        self.assertEqual(value_of(output, "BOTH"), "3/Prepare")
+        self.assertEqual(value_of(output, "ENV"), "3")  # a hubctl that Setup starts writes the same step
+
+    def test_a_sub_step_logs_under_its_own_context_and_restores_the_outer_one(self) -> None:
+        output = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; Set-SetupContext -Step 2; "
+            "$r = Invoke-SubStep -Name 'Fake step' -Action { Write-SetupLine -Text 'inside' }; "
+            "Write-SetupLine -Text 'after'; 'LOG=' + $log"
+        )
+        text = Path(value_of(output, "LOG")).read_text(encoding="utf-8")
+        self.assertRegex(text, r"INFO \[2/Fake step\] inside")
+        self.assertRegex(text, r"INFO \[2/-\] after")
+
+    # -- Invoke-SubStep explains a failure that only returned FAILED
+
+    def test_a_sub_step_that_only_returns_failed_still_gets_why_and_next_from_its_last_program(self) -> None:
+        fake = self.script("fail.py", FAKE_FAIL)
+        output = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; "
+            f"$r = Invoke-SubStep -Name 'Fake step' -Action {{ $x = Invoke-Streamed -FilePath '{self.python()}' -Arguments '\"{fake}\"'; "
+            "if ($x.ExitCode) { 'FAILED' } }; 'STATUS=' + $r.Status; 'HASFAILURE=' + [bool]$r.Failure; 'LOG=' + $log"
+        )
+        self.assertEqual(value_of(output, "STATUS"), "FAILED")
+        self.assertEqual(value_of(output, "HASFAILURE"), "True")
+        self.assertIn("Why: The step stopped with an error. Last lines:", output)
+        self.assertIn("boom happened", output)
+        self.assertIn("Next: See the full log:", output)
+        self.assertNotIn("At line:", output)
+
+    def test_a_failure_a_nested_script_already_explained_is_not_explained_twice(self) -> None:
+        fake = self.script("explained.py", FAKE_EXPLAINED)
+        output = run_hubctl(
+            f"$r = Invoke-SubStep -Name 'Fake step' -Action {{ $x = Invoke-Streamed -FilePath '{self.python()}' -Arguments '\"{fake}\"'; "
+            "if ($x.ExitCode) { 'FAILED' } }; 'STATUS=' + $r.Status"
+        )
+        self.assertEqual(value_of(output, "STATUS"), "FAILED")
+        self.assertEqual(output.count("Next:"), 1)  # the nested one only
+        self.assertNotIn("The step stopped with an error", output)
+
+    def test_an_exception_in_a_sub_step_gets_why_and_next_from_the_message(self) -> None:
+        output = run_hubctl(
+            "$r = Invoke-SubStep -Name 'Fake step' -Action { throw 'Windows Package Manager (winget) is not installed.' }; 'STATUS=' + $r.Status"
+        )
+        self.assertEqual(value_of(output, "STATUS"), "FAILED")
+        self.assertIn("Why: Windows Package Manager (winget) is not installed.", output)
+        self.assertIn("Next: Install 'App Installer'", output)
+
+    def test_a_script_that_stops_ends_with_its_reason_and_a_next_step(self) -> None:
+        known = run_hubctl("Write-TerminalFailure -Message 'Unable to connect: error sending request'")
+        self.assertIn("error sending request", known)
+        self.assertIn("Why: No internet connection", known)
+        self.assertIn("Next: Check the connection", known)
+        unknown = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; Write-TerminalFailure -Message 'something odd'; 'LOG=' + $log"
+        )
+        self.assertIn("something odd", unknown)
+        self.assertNotIn("Why:", unknown)  # nothing to add to a message that is its own reason
+        self.assertIn("Next: See the full log:", unknown)
+        self.assertIn("Write-TerminalFailure -Message $_.Exception.Message", HUBCTL.read_text(encoding="utf-8"))
+
+    # -- Invoke-Streamed extras
+
+    def test_a_streamed_process_gets_its_environment_drops_spinner_lines_and_counts_warnings(self) -> None:
+        fake = self.script("noisy.py", FAKE_NOISY)
+        output = run_hubctl(
+            f"$log = Start-SetupLog -LogDirectory '{self.logs}'; "
+            f"$r = Invoke-Streamed -FilePath '{self.python()}' -Arguments '\"{fake}\"' -Environment @{{ FAKE_SETTING = 'on' }} -NoLog; "
+            "'LINES=' + ($r.Lines -join '|'); 'WARNINGS=' + $r.Warnings; 'LOG=' + $log"
+        )
+        self.assertEqual(value_of(output, "LINES"), "ENV=on|WARNING: first warning|WARNING: second warning|a real line")
+        self.assertEqual(value_of(output, "WARNINGS"), "2")
+        self.assertIn("a real line", output)  # shown ...
+        self.assertNotIn("a real line", Path(value_of(output, "LOG")).read_text(encoding="utf-8"))  # ... but not logged again
+
+    def test_a_process_can_be_started_with_no_console_and_nothing_to_read(self) -> None:
+        output = run_hubctl(
+            "$p = Start-HiddenProcess -FilePath $env:ComSpec -Arguments '/c exit 4' -RedirectOutput $false; $p.WaitForExit(); 'EXIT=' + $p.ExitCode"
+        )
+        self.assertEqual(value_of(output, "EXIT"), "4")
+        common = (HUB_ROOT / "scripts" / "setup-common.ps1").read_text(encoding="utf-8")
+        self.assertEqual(common.count("$startInfo.CreateNoWindow = $true"), 1)  # one helper starts every hidden process
+
+    def test_arguments_with_spaces_or_quotes_are_quoted_for_a_process(self) -> None:
+        output = run_hubctl("ConvertTo-ArgumentString @('-C', '\\Program Files\\x', 'a\"b', '')")
+        self.assertEqual(output.strip(), '-C "\\Program Files\\x" "a\\"b" ""')
+
+    # -- FR-018: commands printed for the user run from a fresh window
+
+    def test_a_printed_hubctl_command_is_absolute_and_bypasses_the_execution_policy(self) -> None:
+        command = run_hubctl("Get-HubctlCommand 'restart'").strip()
+        self.assertEqual(command, f'powershell -ExecutionPolicy Bypass -File "{HUBCTL}" restart')
+        script = HUBCTL.read_text(encoding="utf-8")
+        for verb in ("start", "install", "restart", "preflight"):
+            self.assertNotRegex(script, rf"(?i)run:? hubctl {verb}\b")
+        self.assertIn('(Get-HubctlCommand "preflight")', script)
+        self.assertIn('(Get-HubctlCommand "restart")', script)
+        hint = run_hubctl("function Get-InstalledStatusApp { $null }; Write-StatusAppHint")
+        self.assertIn(f'-File "{HUBCTL}" app -Install', hint)
+
+    # -- the private config files are created by `private_config.py init` before the Hub starts
+
+    def test_install_creates_the_private_config_files_before_it_registers_and_starts_the_hub(self) -> None:
+        script = HUBCTL.read_text(encoding="utf-8")
+        install = script[script.index('"install" {'):script.index('"status" {')]
+        self.assertLess(install.index("Initialize-HubEnvironment"), install.index("Initialize-PrivateConfig"))  # needs the venv Python
+        self.assertLess(install.index("Initialize-PrivateConfig"), install.index("Register-HubTask"))
+        protect = script[script.index("function Protect-PrivateConfig"):script.index("function Test-OthersCanWrite")]
+        self.assertNotIn("New-Item", protect)  # the folder comes from init (or its fallback), not an empty-folder step here
+
+    def test_the_private_config_step_creates_nothing_itself_and_only_warns_when_init_fails(self) -> None:
+        body = (
+            f"$repoRoot = '{ps_quote(self.root)}'; $venvPython = 'python.exe'; $script:code = %d; "
+            "function Invoke-PrivateConfigInit { param($Python, $RepoRoot) [pscustomobject]@{ ExitCode = $script:code; Files = @() } }; "
+            "Initialize-PrivateConfig; 'DIR=' + (Test-Path -LiteralPath (Join-Path $repoRoot 'config\\private'))"
+        )
+        ok = run_hubctl(body % 0)
+        self.assertEqual(value_of(ok, "DIR"), "False")
+        self.assertNotIn("WARNING:", ok)
+        failed = run_hubctl(body % 1)
+        self.assertIn("WARNING:", failed)
+        self.assertIn("Some private config files were not created; the Hub still starts", failed)
+        self.assertIn("private_config.py", failed)
+        self.assertEqual(value_of(failed, "DIR"), "True")  # Protect-PrivateConfig still has its folder
+
+    # -- SC-001: never silent for more than 20 seconds
+
+    def test_waiting_for_the_hub_prints_a_line_while_it_waits(self) -> None:
+        output = run_hubctl(
+            "function Test-HubHealth { $false }; Wait-HubHealthy -TimeoutSeconds 3 -HeartbeatSeconds 1"
+        )
+        self.assertIn("still waiting for the Hub to answer", output)
+        quick = run_hubctl("function Test-HubHealth { $true }; Wait-HubHealthy -TimeoutSeconds 30; 'DONE'")
+        self.assertNotIn("still waiting", quick)
+
+    def test_each_long_hubctl_step_says_what_it_is_doing_before_and_after(self) -> None:
+        script = HUBCTL.read_text(encoding="utf-8")
+        register = script[script.index("function Register-HubTask"):script.index("function Remove-LegacyStatusAppTask")]
+        self.assertLess(register.index("Registering the Hub's sign-in task"), register.index("Register-ScheduledTask"))
+        self.assertLess(register.index("Register-ScheduledTask"), register.index("Registered the Hub's sign-in task"))
+        start = script[script.index("function Start-HubTask"):script.index("function Wait-HubHealthy")]
+        self.assertLess(start.index("Starting the Hub (it can take up to 2 minutes)"), start.index("Start-ScheduledTask"))
+        self.assertLess(start.index("Wait-HubHealthy"), start.index("The Hub is running."))
+        installer = script[script.index("function Invoke-StatusAppInstaller"):script.index("function Update-InstalledStatusApp")]
+        self.assertLess(installer.index("Running the Status app installer"), installer.index("Invoke-Streamed"))
+        self.assertLess(installer.index("Invoke-Streamed"), installer.index("The Status app installer finished."))
+
+    # -- the status app run from source
+
+    def test_the_source_status_app_starts_without_a_console_window_and_without_waiting(self) -> None:
+        output = run_hubctl(
+            "$repoRoot = '\\fake\\hub'; function Get-UvPath { '\\fake\\uv.exe' }; "
+            "function Start-Process { throw 'Start-Process must not start a console program' }; "
+            "function Start-HiddenProcess { param($FilePath, $Arguments, $WorkingDirectory, $Environment, $RedirectOutput) "
+            "Write-Host \"FILE=$FilePath\"; Write-Host \"ARGS=$Arguments\"; Write-Host \"REDIRECT=$RedirectOutput\"; "
+            "Write-Host \"CWD=$WorkingDirectory\"; [pscustomobject]@{} }; Start-SourceStatusApp"
+        )
+        self.assertEqual(value_of(output, "FILE"), "\\fake\\uv.exe")
+        self.assertEqual(value_of(output, "ARGS"), "run --locked --inexact --no-default-groups --group desktop pythonw -m mcp_hub.desktop")
+        self.assertEqual(value_of(output, "REDIRECT"), "False")  # nothing to read, nothing to wait for
+        self.assertEqual(value_of(output, "CWD"), "\\fake\\hub")
+        script = HUBCTL.read_text(encoding="utf-8")
+        self.assertNotIn("Start-Process", script[script.index("function Start-SourceStatusApp"):script.index("function Get-StatusAppVersion")])
+
+    def test_a_source_run_status_app_is_still_found_and_stopped_before_a_sync(self) -> None:
+        """uv run starts the venv's pythonw launcher, which starts the real interpreter: both are stopped, only for this checkout."""
+        output = run_hubctl(
+            "$repoRoot = '\\fake\\hub'; $script:stopped = @(); "
+            "function Get-CimInstance { @("
+            "[pscustomobject]@{ ProcessId = 100; ParentProcessId = 1; CommandLine = '\"\\fake\\hub\\.venv\\Scripts\\pythonw.exe\" -m mcp_hub.desktop' }, "
+            "[pscustomobject]@{ ProcessId = 101; ParentProcessId = 100; CommandLine = '\"\\base\\pythonw.exe\" -m mcp_hub.desktop' }, "
+            "[pscustomobject]@{ ProcessId = 200; ParentProcessId = 1; CommandLine = '\"\\other\\.venv\\Scripts\\pythonw.exe\" -m mcp_hub.desktop' }) }; "
+            "function Stop-Process { [CmdletBinding()] param($Id) $script:stopped += $Id }; "
+            "'FOUND=' + (Stop-StatusApp); 'STOPPED=' + ($script:stopped -join ',')"
+        )
+        self.assertEqual(value_of(output, "FOUND"), "True")
+        self.assertEqual(value_of(output, "STOPPED"), "100,101")
+        none = run_hubctl("function Get-CimInstance { @() }; 'FOUND=' + (Stop-StatusApp)")
+        self.assertEqual(value_of(none, "FOUND"), "False")
+
+    # -- the development environment keeps its tools
+
+    def test_the_prepare_sync_keeps_the_tools_a_developer_already_installed(self) -> None:
+        start = (HUB_ROOT / "scripts" / "start.ps1").read_text(encoding="utf-8")
+        sync = next(line for line in start.splitlines() if "$uvPath sync" in line)
+        for option in ("--locked", "--no-default-groups", "--inexact"):
+            self.assertIn(option, sync)  # an exact sync removes ruff, coverage and Qt on every hubctl install, start and restart
+        launcher = (HUB_ROOT / "scripts" / "service_launcher.pyw").read_text(encoding="utf-8")
+        # the sign-in launcher has no sync options of its own: it runs this same script, so the options cannot differ
+        self.assertIn('"-Prepare"', launcher)
+        self.assertNotIn("--no-default-groups", launcher)
+        for name in ("docs/manual-setup.md", "docs/packaging-and-qc.md", "docs/desktop-app.md", "AGENTS.md"):
+            text = (HUB_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn("--no-default-groups --inexact", text, name)  # every description names the final sync options
+            self.assertNotIn("uv sync --locked --no-default-groups`", text, name)
 
 
 class DesktopPackagingTest(unittest.TestCase):
@@ -570,7 +1208,7 @@ class DesktopPackagingTest(unittest.TestCase):
         script = (HUB_ROOT / "scripts" / "hubctl.ps1").read_text(encoding="utf-8")
         install = script[script.index("function Install-ReleasedStatusApp"):script.index("function Write-ConnectedClients")]
         # The SHA-256 is compared before either the first-install or refresh installer runs.
-        self.assertLess(install.index("if ($actual -ne $expected)"), install.index("Start-Process -FilePath $path"))
+        self.assertLess(install.index("if ($actual -ne $expected)"), install.index("Invoke-StatusAppInstaller -Installer $path"))
         self.assertIn("Remove-Item -LiteralPath $path -Force", install)
         # The published Release is tried before a build left in dist/, which may be older.
         status = script[script.index("function Install-StatusApp"):script.index("function Write-ConnectedClients")]

@@ -16,7 +16,7 @@ from starlette.routing import Route
 from .. import control, hub_settings
 from ..child_requirements import remaining_keys
 from ..config import ConfigError, ServerSwitch
-from ..extensions import BITNET
+from ..extensions import ACTIVITY_UI, BITNET
 
 
 SourceReports = Mapping[str, Mapping[str, str]]
@@ -36,6 +36,8 @@ def _server_payload(item: ServerSwitch, report: Mapping[str, str] | None = None)
     """Names and states only: the missing key paths, never the values behind them.
 
     A group the child reports as set through `config_status` (for example from its own local files) is not missing.
+    `state` is "unchecked" for an enabled child that has gaps in the Hub's file but no report: it keeps its values
+    in its own files, which the Hub cannot read, so the gaps may not be real.
     """
     missing = remaining_keys(item.missing_groups, report) if item.missing_groups else item.missing
     return {
@@ -45,6 +47,7 @@ def _server_payload(item: ServerSwitch, report: Mapping[str, str] | None = None)
         "missing": list(missing),
         "requirements": item.requirements,
         "config_file_exists": item.config_file_exists,
+        "state": "unchecked" if item.enabled and missing and report is None else "checked",
     }
 
 
@@ -93,6 +96,7 @@ class SettingsHandlers:
             Route("/dashboard/api/settings/bitnet", self.bitnet, methods=["POST"]),
             Route("/dashboard/api/settings/servers/{server_id:str}", self.server, methods=["POST"]),
             Route("/dashboard/api/settings/servers/{server_id:str}/config-file", self.config_file, methods=["POST"]),
+            Route("/dashboard/api/settings/files/{name:str}", self.private_file, methods=["POST"]),
             Route("/dashboard/api/settings/autostart", self.autostart, methods=["GET", "POST"]),
         ]
 
@@ -111,7 +115,7 @@ class SettingsHandlers:
         enabled = await _enabled(request)
         if enabled is None:
             return _error('Expected {"enabled": true|false}.', 400)
-        return await self._write(self.store.set_activity_ui, enabled)
+        return await self._write(self.store.set_extension, ACTIVITY_UI, enabled)
 
     async def bitnet(self, request: Request) -> Response:
         enabled = await _enabled(request)
@@ -154,6 +158,16 @@ class SettingsHandlers:
             return _error(str(exc), 409)
         except OSError:
             return _error("The child's config file could not be created.", 500)
+        return JSONResponse({"path": str(path)})
+
+    async def private_file(self, request: Request) -> Response:
+        """Create `projects.json` or `agents.json` from its template if needed; return its path for the app to open."""
+        try:
+            path = await asyncio.to_thread(self.store.prepare_private_file, request.path_params["name"])
+        except KeyError:
+            return _error("Unknown private file.", 404)
+        except (ConfigError, OSError):
+            return _error("The private file could not be created.", 500)
         return JSONResponse({"path": str(path)})
 
     async def _write(self, write: Callable[..., None], *args: Any) -> Response:

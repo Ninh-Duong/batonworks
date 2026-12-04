@@ -2,6 +2,16 @@
 
 `Setup.cmd` does all of this for you on Windows (see the [README](../README.md#get-started) and [Parent-child architecture](parent-child-architecture.md)). When rerun, it also installs or refreshes the desktop Status app from the latest stable Release after checking its SHA-256. Use **Update** in the app to update the Hub and enabled child MCPs. This page is for running the Hub by hand, on macOS or Linux, or understanding what each part does.
 
+## What Setup prints
+
+`Setup.cmd` prints its log path first, then six steps. Each step lists its sub-steps with their usual duration (`-> Install Python and the Hub libraries (usually 1-5 minutes)`), shows the output of the tools it runs (uv, winget, git, the child preparation, the smoke check) as it arrives, and prints `... still working: <what> (2m 40s). Do not close this window.` when a tool is quiet for 20 seconds. That covers every long program: `git clone`, `winget`, `hubctl` (whose own sub-steps print their lines as they happen), the status app installer and the smoke check (run unbuffered). Each log line is `<time> <LEVEL> [<step>/<sub-step>] <text>`; `hubctl` started by Setup writes the same file. A finished sub-step ends with `OK`, `WARN`, or `FAILED` and its time. A failure prints `Why:` and `Next:` in plain words (no stack trace); a failure that Setup does not know prints the last ten output lines and the log path.
+
+The run ends with a summary table (status and time per step), a numbered "What to do now" list, and the log path, then waits for a key. A step that failed because the Hub could not be installed makes the steps that need the Hub `SKIPPED`. A sub-step that reports `FAILED` always explains itself with `Why:` and `Next:` (from the output of the program that failed, or its last lines and the log path), and so does a step that stops with an error: it still reaches the summary and the list. In step 6, "What to do now" lists the private config files to fill, one per line, taken from the output of `private_config.py init` (see [Private files](#private-files)); there is no fixed table of accounts. Every command Setup prints, including the smoke check, uses absolute paths and `powershell -ExecutionPolicy Bypass -File "<hubctl.ps1>" <command>`, so it runs from a fresh PowerShell window in any folder. A copy of the repository without a `.git` folder (a ZIP download) works, but Setup warns that Hub updates need a Git clone.
+
+- **Log:** `logs/setup-<yyyyMMdd-HHmmss>.log`, the five newest are kept; the status app installer writes `logs/status-app-installer.log`. The format and the privacy rules are in [Security and logging](security-and-logging.md#diagnostic-files). You read these files; agents never open them.
+- **Exit code:** `0` when every step is `OK` or `WARN`, `1` when any step is `FAILED`. `Setup.cmd` returns it after the key press, so a script that starts it can tell.
+- **Status app installer:** Setup runs it silently (`/SILENT /SUPPRESSMSGBOXES /NORESTART`) and waits for its exit code, so it never waits for the app to be closed. The Hub install opens the status app.
+
 ## Run
 
 Python 3.12 is the project runtime (`.python-version`, `requires-python >=3.12`). The launcher prepares the local prerequisites before starting.
@@ -23,6 +33,8 @@ bash scripts/start.sh
 ### Shared Windows service
 
 After preparing this repository and the desired child MCPs, follow [the shared Agent Hub runbook](operations/shared-agent-hub.md). The service starts at sign-in through Task Scheduler, listens only on loopback, and shares child connections and investigation jobs across local AI clients.
+
+Windows blocks unsigned scripts by default on a client edition. If PowerShell refuses `.\scripts\hubctl.ps1`, run it as `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hubctl.ps1 <command>` (Setup prints its commands this way). `uv` is installed into the repository's `.tools\` folder when it is not on your PATH, so a plain `uv run` may not be found: use `.\.tools\uv.exe run ...` there.
 
 ```powershell
 .\scripts\hubctl.ps1 install    # first time: register the task, then start
@@ -52,7 +64,7 @@ Clients with a safe dynamic-header helper can connect over HTTP using `scripts/h
 
 The Hub starts in fast mode by default: tool calls are not tracked beyond the audit log. Turn on **Track AI clients** in the desktop app to keep activity tracking on for every start, or add `-Ui` to `start`, `restart`, or `install` to run it until the next start (see [Fast mode and activity tracking](operations/shared-agent-hub.md#fast-mode-and-activity-tracking)). The desktop app and `hubctl status` show connected AI clients when tracking is on. HTTP clients are labeled from MCP `clientInfo`; bridge entries can pass `-ClientName <AI_CLIENT>`.
 
-If `uv` is missing, the launcher installs a pinned uv release under the ignored `.tools/` directory without changing the global `PATH`, after checking the installer's SHA-256 ([details](packaging-and-qc.md#pinned-uv-installer)). It then installs Python from `.python-version` when needed and runs `uv run --locked`, which creates or synchronizes the project environment from `uv.lock`. The first run needs internet access and write access to the repository and uv-managed data/cache directories. If download or installation fails, the launcher exits with a diagnostic on stderr before starting the Hub. Stdout stays reserved for MCP protocol traffic.
+If `uv` is missing, the launcher installs a pinned uv release under the ignored `.tools/` directory without changing the global `PATH`, after checking the installer's SHA-256 ([details](packaging-and-qc.md#pinned-uv-installer)). It then installs Python from `.python-version` when needed and runs `uv run --locked --no-default-groups`, which creates or synchronizes the project environment from `uv.lock` without the `dev`, `build` and `desktop` groups; the environment preparation (`start.ps1 -Prepare`, run by `hubctl` and by the sign-in launcher) is `uv sync --locked --no-default-groups --inexact`, so a developer's `ruff`, `coverage` and Qt stay installed. The first run needs internet access and write access to the repository and uv-managed data/cache directories. If download or installation fails, the launcher exits with a diagnostic on stderr before starting the Hub. Stdout stays reserved for MCP protocol traffic.
 
 To connect an AI client, paste this into the agent (replace `<MCP_HUB_PATH>` with this repo's absolute path). Other prompts (instructions only, rule refresh, daily use) are in [docs/connecting-a-client.md §0](connecting-a-client.md#0-for-the-human-the-prompts).
 
@@ -96,7 +108,7 @@ Connect your client to `mcp-hub` using [the client guide](connecting-a-client.md
 | `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [docs/mcps/mcp-read-source.md](mcps/mcp-read-source.md) |
 | `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [docs/mcps/mcp-sqlserver.md](mcps/mcp-sqlserver.md) |
 
-For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the child's own files, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand; it applies only where the child's own files leave a value unset). Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials.
+For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the child's own files, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand; it applies only where the child's own files leave a value unset). Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials. A value left in the child's own files wins over the same value in the Hub file.
 
 Prepare each child once:
 
@@ -106,7 +118,20 @@ Prepare each child once:
 - `mcp-read-source`: no upstream account or build step; register local roots by alias in its private config as described in its contract.
 - `mcp-sqlserver`: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare.ps1` in the child repo (.NET 10 SDK; publishes `publish/McpSqlServer.exe` when it is missing or older than `src/`).
 
-Then fill each child's credentials and run `uv run python scripts/smoke.py`. Without a private child config, Jira starts from its template and falls back to the child's own local files; copy the template only to override them, without printing secrets. In automatic mode, the Hub selects this repo's `.venv` Python for Jira on each platform. To disable a detected child, create a minimal `config/private/hub.json` such as `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}},"features":{}}`. Private fields override defaults; `enabled: false` wins over discovery. `servers` and `features` may be left out, and a missing or `null` key then means none, so the same file can be `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}}}`; `version` is still required. Private configuration is never generated automatically.
+Then fill each child's credentials and run `uv run python scripts/smoke.py`. `hubctl install` creates every private file from its template with `private_config.py init` (after it prepared the environment, before it starts the Hub), and Setup step 6 runs `init` again to list the files to fill (see [Private files](#private-files)); an `init` failure only warns; a child's own files still win over the Hub file, so a child that already has its account in its own files needs nothing here, and Jira falls back to those files while its Hub file is empty. In automatic mode, the Hub selects this repo's `.venv` Python for Jira on each platform. To disable a detected child, create a minimal `config/private/hub.json` such as `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}},"features":{}}`. Private fields override defaults; `enabled: false` wins over discovery. `servers` and `features` may be left out, and a missing or `null` key then means none, so the same file can be `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}}}`; `version` is still required. The only private files created automatically are the template copies that `init` makes (empty values, never overwritten); `hub.json` is created only by the desktop app or by hand.
+
+## Private files
+
+`uv run python scripts/private_config.py init [--server <id>]` creates each missing private file from its tracked template and never opens, reads, merges into or overwrites a file that exists. It prints `created <file>`, `exists  <file>` or `no template for <id>` per file, then the ordered list of files to fill with one hint each. Run it again any time: it is safe. `keys` and `set` run `init --server <id>` first when the child's file is missing.
+
+| Template | Private file | Fill it with |
+|---|---|---|
+| `config/mcps/<id>.example.json` for each default child | `config/private/mcps/<id>.json` | the child's account values (only where its own files do not hold them) |
+| `config/projects.example.json` | `config/private/projects.json` | project aliases and log targets |
+| `config/agents.example.json` | `config/private/agents.json` | provider, model and API key per investigation role |
+| `../mcp-read-source/config/projects.example.json` (when the child folder exists) | `../mcp-read-source/config/private/projects.json` | your local project folders |
+
+`init` never creates a child's own `.env` or `dbconfig.json`; the user fills those in the child repository.
 
 ## Check connections
 
@@ -143,6 +168,6 @@ A child without a `CHECKS` entry gets `PASS  N tools, connected (no read-only ch
 - `docs/batch.md`: `hub__batch`, independent read-only calls in parallel in one request, with test prompts to see the speed difference.
 - `docs/reference.md`: every environment variable and HTTP route, with who may call each route.
 - `docs/settings.md`: the optional `settings` block in `hub.json` (port, log rotation, cache, job and batch limits), with every default.
-- `scripts/`: launchers (`start.ps1`, `start.sh`), service control (`hubctl.ps1`, `service_launcher.pyw`, `http_headers.ps1`), `smoke.py`, `package_qc.py`, `check_leaks.py`, `check_code_standards.py`, `check_docs.py`, `private_config.py` (inspect private configs without printing secrets), `build_desktop.py` (the desktop app's installer), `bench_call_path.py` (tool-call latency with the activity UI off and on), and `call_report.py` (where a client's task time goes, from the audit log: tool time, thinking gaps, `hub__batch` use, repeated tool sequences).
+- `scripts/`: launchers (`start.ps1`, `start.sh`), service control (`hubctl.ps1`, `service_launcher.pyw`, `http_headers.ps1`), `smoke.py`, `package_qc.py`, `check_leaks.py`, `check_code_standards.py`, `check_docs.py`, `private_config.py` (create private files from templates, and inspect them without printing secrets), `build_desktop.py` (the desktop app's installer), `bench_call_path.py` (tool-call latency with the activity UI off and on), and `call_report.py` (where a client's task time goes, from the audit log: tool time, thinking gaps, `hub__batch` use, repeated tool sequences).
 - `tests/`: offline unit tests, run by `package_qc.py` (or `uv run python -m unittest discover tests`).
 - `logs/`: the redacted audit log `mcp-hub.jsonl`, child stderr under `children/`, and service stderr; all ignored.

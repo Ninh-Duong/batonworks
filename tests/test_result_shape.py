@@ -3,9 +3,11 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import CallToolResult, EmbeddedResource, ImageContent, TextContent, TextResourceContents
 
-from mcp_hub.results.shape import is_condensable, parse_page_args, with_condensed_meta
+from mcp_hub.results.shape import (
+    is_condensable, parse_page_args, redact_tool_result, with_condensed_meta,
+)
 
 _SCHEMA: dict[str, Any] = {"type": "object", "properties": {"n": {"type": "integer"}}}
 
@@ -103,6 +105,35 @@ class ParsePageArgsTest(unittest.TestCase):
     def test_booleans_are_rejected(self) -> None:
         self.assertIn("offset", self._parse({"offset": True}))
         self.assertIn("limit", self._parse({"limit": True}))
+
+
+def _mask(text: str) -> str:
+    return text.replace("hunter2", "[REDACTED]")
+
+
+class RedactToolResultTest(unittest.TestCase):
+    """B6: structured content and embedded resource text are redacted like text blocks."""
+
+    def test_text_blocks_are_redacted(self) -> None:
+        out = redact_tool_result(_text_result("pw hunter2"), _mask)
+        self.assertEqual(out.content[0].text, "pw [REDACTED]")
+
+    def test_structured_content_strings_are_redacted_at_any_depth(self) -> None:
+        result = _text_result("ok", structured_content={"a": "hunter2", "b": [{"c": "x hunter2"}, 3], "n": 1})
+        out = redact_tool_result(result, _mask)
+        self.assertEqual(out.structured_content, {"a": "[REDACTED]", "b": [{"c": "x [REDACTED]"}, 3], "n": 1})
+        self.assertEqual(result.structured_content["a"], "hunter2")
+
+    def test_embedded_resource_text_is_redacted(self) -> None:
+        resource = EmbeddedResource(
+            type="resource", resource=TextResourceContents(uri="file:///a.txt", text="token hunter2"),
+        )
+        out = redact_tool_result(CallToolResult(content=[resource]), _mask)
+        self.assertEqual(out.content[0].resource.text, "token [REDACTED]")
+
+    def test_a_clean_result_is_returned_unchanged(self) -> None:
+        result = _text_result("fine", structured_content={"a": "fine"})
+        self.assertIs(redact_tool_result(result, _mask), result)
 
 
 if __name__ == "__main__":

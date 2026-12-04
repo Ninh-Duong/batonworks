@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ..extensions import PlanHints
+from ..textnorm import parse_iso
 
 
 def parse_window(since: Any, until: Any, max_hours: int) -> tuple[datetime, datetime] | None:
@@ -36,10 +37,9 @@ def _to_utc_datetime(value: Any, name: str) -> datetime:
     if isinstance(value, datetime):
         dt = value
     elif isinstance(value, str):
-        try:
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except (ValueError, TypeError) as exc:
-            raise ValueError(f"Invalid date-time format for '{name}': {value}") from exc
+        dt = parse_iso(value)
+        if dt is None:
+            raise ValueError(f"Invalid date-time format for '{name}': {value}")
     else:
         raise ValueError(f"Invalid date-time for '{name}': expected string or datetime.")
 
