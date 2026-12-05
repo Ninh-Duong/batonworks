@@ -27,6 +27,8 @@ HUB_ROOT = Path(__file__).resolve().parents[3]
 SKILLS_ROOT = HUB_ROOT / "skills"
 PLAYBOOKS_ROOT = HUB_ROOT / "playbooks"
 CONTRACTS_ROOT = HUB_ROOT / "contracts"
+PIPELINES_ROOT = HUB_ROOT / "pipelines"
+KB_ROOT = HUB_ROOT / "kb"
 # `BATONWORKS_PRIVATE_DIR` relocates all private files (tests and tools that must not touch the real ones).
 PRIVATE_DIR_ENV = "BATONWORKS_PRIVATE_DIR"
 PRIVATE_ROOT = Path(os.environ.get(PRIVATE_DIR_ENV) or HUB_ROOT / "config" / "private").resolve()

@@ -16,6 +16,7 @@ from ..hub.http import create_http_app
 from ..llm.config import load_agent_configs
 from ..hub.admin.api import create_dashboard_routes
 from ..flow.runner import JobRunner
+from .flow_wiring import FlowWiring, build_flow
 from ..flow.store import JobStore
 from ..ops.preflight import refresh_windows_path
 from .bootstrap import load_settings_logged, load_start_inputs
@@ -57,7 +58,8 @@ async def run_http() -> None:
                     requested, runtime, job_store, audit, job_runner=job_runner, root=hub_root,
                 )
                 tokens = (service_config.token, admin_token)
-                await _serve(runtime, job_runner, extensions, service_config.host, service_config.port, tokens, job_store)
+                flow = build_flow(runtime, job_store, agent_configs, projects, settings)
+                await _serve(runtime, job_runner, extensions, service_config.host, service_config.port, tokens, job_store, flow)
         finally:
             job_store.close()
     finally:
@@ -66,17 +68,19 @@ async def run_http() -> None:
 
 async def _serve(
     runtime: HubRuntime, job_runner: JobRunner, extensions: dict[str, Any] | Any, host: str, port: int,
-    tokens: tuple[str, str], job_store: JobStore,
+    tokens: tuple[str, str], job_store: JobStore, flow: FlowWiring | None = None,
 ) -> None:
     """`tokens` is (client token, admin token)."""
     ext_map = extensions if isinstance(extensions, dict) else ({ACTIVITY_UI: extensions} if extensions is not None else {})
     shutdown_event = asyncio.Event()
-    app = _build_http_app(runtime, job_runner, tokens, host, port, shutdown_event, ext_map)
+    app = _build_http_app(runtime, job_runner, tokens, host, port, shutdown_event, ext_map, flow)
+    if flow is not None:
+        await flow.engine.recover()
     installed_names = list(ext_map.keys())
     runtime.audit.write(
         "hub.started",
         servers=list(runtime.config.servers),
-        tool_count=len(runtime.public_tools) + len(job_runner.tool_definitions()),
+        tool_count=len(runtime.public_tools) + len(job_runner.tool_definitions()) + (len(flow.tools.tool_definitions()) if flow else 0),
         transport="streamable-http",
         host=host,
         port=port,
@@ -94,6 +98,8 @@ async def _serve(
             drain_seconds=runtime.settings.http.shutdown_drain_seconds,
         )
     finally:
+        if flow is not None:
+            await flow.engine.close()
         await job_runner.close()
         for ext in ext_map.values():
             if hasattr(ext, "close"):
@@ -156,10 +162,12 @@ def _open_job_store(retention_days: int) -> JobStore:
 
 def _build_http_app(
     runtime: HubRuntime, job_runner: JobRunner, tokens: tuple[str, str], host: str, port: int,
-    shutdown_event: asyncio.Event, extensions: dict[str, Any] | Any = None,
+    shutdown_event: asyncio.Event, extensions: dict[str, Any] | Any = None, flow: FlowWiring | None = None,
 ):
     ext_map = extensions if isinstance(extensions, dict) else ({ACTIVITY_UI: extensions} if extensions is not None else {})
-    server = create_mcp_server(runtime, [job_runner])
+    server = create_mcp_server(runtime, [job_runner] if flow is None else [job_runner, flow.tools])
+    if flow is not None:
+        flow.sessions.attach(server)
     ui = ext_map.get(ACTIVITY_UI)
     if ui is not None:
         ui.attach_server(server)

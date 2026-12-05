@@ -37,7 +37,7 @@ An agent that lacks `provider` and `model` (or `runner`, for the Writer) is **un
 | Column | Type | Notes |
 |---|---|---|
 | `run_id` | text PK | `run_<uuid>` |
-| `pipeline` | text | Pipeline `id` |
+| `pipeline` | text | Pipeline `id`; empty until the Planner has chosen it (a run starts before that) |
 | `job_id` | text null | Set when the run was started through `hub__submit_issue` (compatibility) |
 | `state` | text | See the state machine below |
 | `request` | blob | The user's request text *(blob)* |
@@ -47,7 +47,9 @@ An agent that lacks `provider` and `model` (or `runner`, for the Writer) is **un
 | `choices` | text | JSON list of final choice IDs |
 | `worktree` | text null | Repository-relative worktree path (write runs only) |
 | `pr_link` | text null | Prefilled pull request URL after the push |
-| `created_at`, `updated_at`, `expires_at` | int | Retention uses the existing `jobs.retention_days` setting |
+| `question` | blob null | The question the run asks now: `{text, choices}` or `{text, fields}` *(blob)* |
+| `partial`, `failed` | int | Set when the run ended at a budget, or after an agent failed twice |
+| `created_at`, `updated_at`, `expires_at` | text (ISO) | Like the existing job tables; retention uses the existing `jobs.retention_days` setting |
 
 ### State machine
 
@@ -71,9 +73,9 @@ running ──(child or model failure, retried once)──▶ awaiting_choice (f
 
 | Column | Type | Notes |
 |---|---|---|
-| `run_id`, `step_id` | text PK | |
+| `run_id`, `step_id`, `round` | text, text, int; PK | One row for each round of a step |
 | `agent` | text | Agent name or runner name |
-| `round` | int | Starts at 1 and increases with each follow-up question or review round |
+| `round` | int | Part of the key. Starts at 1 and increases with each follow-up question or review round |
 | `state` | text | `queued`, `running`, `ok`, `failed`, `refused`, `skipped` |
 | `input_digest` | text | SHA-256 of the exact input given to the agent. It lets a test prove Test-agent isolation (AC-4) without storing the input twice. |
 | `input` | blob | The recorded input *(blob)*, kept only for the run's retention |
@@ -84,7 +86,7 @@ running ──(child or model failure, retried once)──▶ awaiting_choice (f
 
 | Column | Type | Notes |
 |---|---|---|
-| `run_id`, `source_id` | text PK | `source_id` = `<agent>-<n>`, cited in the report |
+| `run_id`, `source_id` | text PK | `source_id` = `<agent>-<8 hex digits>`, cited in the report. A `seq` column keeps the order of collection |
 | `agent` | text | The reader that produced it |
 | `tool` | text | Child tool name |
 | `summary` | blob | Condensed result *(blob)* |
@@ -95,6 +97,8 @@ running ──(child or model failure, retried once)──▶ awaiting_choice (f
 | Column | Type | Notes |
 |---|---|---|
 | `run_id`, `gate` | text PK | `plan` or `diff` |
+| `subject` | blob | The plan text or the diff that was shown *(blob)* |
+| `created_at` | text | When the gate opened; a gate older than `settings.flow.gateWaitMinutes` expires |
 | `state` | text | `pending`, `approved`, `rejected`, `expired` |
 | `subject_digest` | text | SHA-256 of the plan or diff that was shown. Approval is valid only for that exact digest. |
 | `decided_at` | int null | |

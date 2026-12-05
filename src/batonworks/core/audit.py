@@ -14,6 +14,7 @@ from typing import Any
 from collections.abc import Iterable
 
 from .config import HUB_ROOT
+from .hub_client import current_internal
 from .settings import LogSettings
 
 
@@ -189,6 +190,7 @@ class AuditLog:
         record = {
             "timestamp": datetime.now(UTC).isoformat(),
             "event": event,
+            **_internal_fields(),
             **fields,
         }
         for key in ("error", "error_summary"):
@@ -200,3 +202,9 @@ class AuditLog:
         })
         handler = slot.queue_handler if (self._async_writes and slot.queue_handler is not None) else slot.file_handler
         handler.handle(log_record)
+
+
+def _internal_fields() -> dict[str, str]:
+    """`run_id` and `agent` of the in-process session the running call belongs to (spec 011 FR-050); never arguments."""
+    session = current_internal.get()
+    return {} if session is None else {"run_id": session.run_id, "agent": session.agent}

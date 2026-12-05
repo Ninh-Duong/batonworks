@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batonworks"
-version = "0.12.0"
+version = "0.13.0"
 description = "Local config-driven MCP gateway for AI agents"
 requires-python = ">=3.12"
 # One locked environment serves the Hub and the Python children that borrow its venv (config.py). The launchers sync
@@ -55,12 +55,13 @@ default-groups = ["dev"]
 batonworks = "batonworks.app.stdio:main"
 batonworks-service = "batonworks.app.service:main"
 batonworks-bridge = "batonworks.hub.bridge:main"
+baton = "batonworks.app.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-batonworks = ["desktop/locales/*.json"]
+batonworks = ["desktop/locales/*.json", "flow/defaults/*.md"]
 
 [tool.ruff]
 target-version = "py312"

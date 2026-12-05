@@ -118,8 +118,8 @@ class CheckDocsTest(unittest.TestCase):
         self.assertIn("MCP tool hub__plan is exposed but not in docs/reference.md", tools)
         self.assertIn("MCP tool hub__ghost is in docs/reference.md but not exposed", tools)
         self.assertEqual(playbooks, ["playbook demo is not listed in README.md"])
-        self.assertIn("agent role sql is missing from config/agents.example.json", agents)
-        self.assertIn("config/agents.example.json lists unknown role typo", agents)
+        self.assertIn("agent data is missing from config/agents.example.json", agents)
+        self.assertIn("config/agents.example.json lists unknown agent typo", agents)
         self.assertEqual(children, ["tool a__t in config/hub.example.json is not documented in contracts/mcp-a.md"])
 
 

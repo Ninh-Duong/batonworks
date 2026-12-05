@@ -66,8 +66,28 @@ class PrivateConfigTest(unittest.TestCase):
         with patch.object(private_config, "PRIVATE_ROOT", self.tmp), contextlib.redirect_stdout(output):
             private_config.main(["agent-status"])
 
-        self.assertIn("coordinator: provider=openai, model=example-model, state=configured", output.getvalue())
+        self.assertIn("analyst: provider=openai, model=example-model, state=configured", output.getvalue())
+        self.assertIn("old name in use: coordinator (now analyst)", output.getvalue())
         self.assertNotIn("test-only-secret-value", output.getvalue())
+
+    def test_agent_status_lists_the_ten_agents_and_reports_a_model_conflict_without_failing(self) -> None:
+        (self.tmp / "agents.json").write_text(json.dumps({
+            "version": 1,
+            "agents": {
+                "writer": {"runner": "codex", "model": "shared-model-name"},
+                "code-reviewer": {"provider": "openai", "model": "shared-model-name", "api_key": "test-only-secret-value"},
+            },
+        }), encoding="utf-8")
+        from unittest.mock import patch
+        output = io.StringIO()
+        with patch.object(private_config, "PRIVATE_ROOT", self.tmp), contextlib.redirect_stdout(output):
+            private_config.main(["agent-status"])
+        text = output.getvalue()
+        self.assertEqual(sum(line.split(":")[0] in ("planner", "ticket", "source", "data", "runtime", "pr", "analyst", "test",
+                                                     "writer", "code-reviewer") for line in text.splitlines()), 10)
+        self.assertIn("writer: runner=codex, model=shared-model-name, state=configured", text)
+        self.assertIn("conflict: agents.writer.model and agents.code-reviewer.model must differ", text)
+        self.assertNotIn("test-only-secret-value", text)
 
     def test_project_status_reports_aliases_and_envs_without_local_roots(self) -> None:
         projects = self.tmp / "projects.json"

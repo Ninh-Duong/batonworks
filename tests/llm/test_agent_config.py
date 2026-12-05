@@ -1,3 +1,4 @@
+"""The private agent configuration for the ten agents (spec 011 T054, contracts/files.md)."""
 from __future__ import annotations
 
 import json
@@ -5,116 +6,147 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from batonworks.llm.config import (
+    AGENT_NAMES, AGENT_ROLES, DEFAULT_OPENCODE_BASE_URL, LEGACY_NAMES, PROVIDERS, AgentConfigError, load_agent_configs,
+    read_agent_report,
+)
+
+READER_NAMES = tuple(name for name in AGENT_NAMES if name != "writer")
+
+
+def entry(provider: str = "openai", model: str = "example-model", api_key: str = "test-only-key-value", **extra: str) -> dict:
+    return {"provider": provider, "model": model, "api_key": api_key, **extra}
+
 
 class AgentConfigTest(unittest.TestCase):
     def setUp(self) -> None:
-        from batonworks.llm.config import AGENT_ROLES
-
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.path = self.root / "agents.json"
-        self.roles = AGENT_ROLES
 
-    def tearDown(self) -> None:
-        self.temp.cleanup()
+    def write(self, agents: dict) -> None:
+        self.path.write_text(json.dumps({"version": 1, "agents": agents}), encoding="utf-8")
 
-    def test_loads_each_supported_provider_without_repr_leaking_key(self) -> None:
-        from batonworks.llm.config import load_agent_configs
+    def load(self) -> dict:
+        return load_agent_configs(path=self.path, private_root=self.root)
 
-        provider_map = dict(zip(self.roles, ("openai", "gemini", "anthropic", "openai", "gemini", "anthropic"), strict=True))
-        self.path.write_text(json.dumps({
-            "version": 1,
-            "agents": {
-                role: {"provider": provider, "model": "example-model", "api_key": "test-only-key-value"}
-                for role, provider in provider_map.items()
-            },
-        }), encoding="utf-8")
-        configs = load_agent_configs(path=self.path, private_root=self.root)
+    def test_the_ten_agents_are_the_ten_names_of_the_spec(self) -> None:
+        self.assertEqual(AGENT_NAMES, ("planner", "ticket", "source", "data", "runtime", "pr", "analyst", "test", "writer",
+                                       "code-reviewer"))
 
-        self.assertEqual({item.provider for item in configs.values()}, {"openai", "gemini", "anthropic"})
-        self.assertTrue(all(item.configured for item in configs.values()))
-        self.assertNotIn("test-only-key-value", repr(configs["coordinator"]))
-
-    def test_an_empty_api_key_stays_unconfigured(self) -> None:
-        from batonworks.llm.config import load_agent_configs
-
-        self.path.write_text(json.dumps({
-            "version": 1,
-            "agents": {"coordinator": {"provider": "openai", "model": "example-model", "api_key": "", "base_url": ""}},
-        }), encoding="utf-8")
-        self.assertFalse(load_agent_configs(path=self.path, private_root=self.root)["coordinator"].configured)
-
-    def test_the_template_names_every_role_key_and_provider_and_loads_unconfigured(self) -> None:
-        from batonworks.llm.config import PROVIDERS, load_agent_configs
-        from batonworks.core.config import HUB_ROOT
-
-        template = HUB_ROOT / "config" / "agents.example.json"
-        raw = json.loads(template.read_text(encoding="utf-8"))
-        for role in self.roles:
-            self.assertEqual(set(raw["agents"][role]), {"provider", "model", "api_key", "base_url"}, role)
-        self.assertTrue(all(name in raw["_comment"] for name in PROVIDERS))
-        self.path.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
-        configs = load_agent_configs(path=self.path, private_root=self.root)
+    def test_without_a_file_every_agent_is_unconfigured(self) -> None:
+        configs = self.load()
+        self.assertTrue(set(AGENT_NAMES) <= set(configs))
         self.assertFalse(any(item.configured for item in configs.values()))
 
-    def test_missing_key_or_model_leaves_only_that_role_unconfigured(self) -> None:
-        from batonworks.llm.config import load_agent_configs
+    def test_loads_each_supported_provider_without_repr_leaking_key(self) -> None:
+        providers = ("openai", "gemini", "anthropic")
+        self.write({name: entry(providers[index % 3]) for index, name in enumerate(READER_NAMES)})
+        configs = self.load()
+        self.assertEqual({configs[name].provider for name in READER_NAMES}, set(providers))
+        self.assertTrue(all(configs[name].configured for name in READER_NAMES))
+        self.assertNotIn("test-only-key-value", repr(configs["analyst"]))
+        self.assertFalse(configs["writer"].configured)
 
-        self.path.write_text(json.dumps({
-            "version": 1,
-            "agents": {
-                "coordinator": {"provider": "openai", "model": "example-model", "api_key": "<SET_BY_USER>"},
-                "logs": {"provider": "anthropic", "model": "", "api_key": "configured-key"},
-            },
-        }), encoding="utf-8")
-        configs = load_agent_configs(path=self.path, private_root=self.root)
+    def test_an_empty_key_model_or_placeholder_leaves_only_that_agent_unconfigured(self) -> None:
+        self.write({
+            "planner": entry(api_key=""), "ticket": entry(model=""), "source": entry(api_key="<SET_BY_USER>"),
+            "data": entry(),
+        })
+        configs = self.load()
+        self.assertEqual([name for name in ("planner", "ticket", "source", "data") if configs[name].configured], ["data"])
 
-        self.assertFalse(configs["coordinator"].configured)
-        self.assertFalse(configs["logs"].configured)
-        self.assertFalse(configs["source"].configured)
+    def test_the_old_role_names_are_still_accepted_and_reach_the_new_agent(self) -> None:
+        self.write({"coordinator": entry(model="old-analyst"), "logs": entry(model="old-runtime"), "sql": entry(model="old-data"),
+                    "jira": entry(model="old-ticket"), "source": entry(model="same")})
+        configs = self.load()
+        for old, new in LEGACY_NAMES.items():
+            self.assertEqual(configs[new].model, f"old-{new}", new)
+            self.assertIs(configs[old], configs[new])  # the job runner still asks for the old name
+        self.assertEqual(LEGACY_NAMES, {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"})
+        self.assertEqual(set(AGENT_ROLES), set(LEGACY_NAMES) | {"source", "pr"})
+
+    def test_the_report_lists_the_old_names_in_use(self) -> None:
+        self.write({"coordinator": entry(), "planner": entry()})
+        report = read_agent_report(path=self.path, private_root=self.root)
+        self.assertEqual(report.legacy_names, ("coordinator",))
+        self.assertIsNone(report.conflict)
+
+    def test_an_old_name_next_to_its_new_name_is_refused_naming_both(self) -> None:
+        self.write({"coordinator": entry(), "analyst": entry()})
+        with self.assertRaisesRegex(AgentConfigError, "'coordinator' is the old name of 'analyst'"):
+            self.load()
+
+    def test_the_writer_takes_a_runner_and_a_model_only(self) -> None:
+        self.write({"writer": {"runner": "claude-code", "model": "writer-model"}})
+        writer = self.load()["writer"]
+        self.assertEqual((writer.runner, writer.model, writer.configured), ("claude-code", "writer-model", True))
+        self.write({"writer": {"runner": "codex", "model": ""}})
+        self.assertTrue(self.load()["writer"].configured)  # the CLI picks its own model
+        self.write({"writer": {"runner": "<SET_BY_USER>", "model": "<SET_BY_USER>"}})
+        self.assertFalse(self.load()["writer"].configured)
+        for bad in ({"runner": "vim"}, {"runner": "codex", "provider": "openai"}, {"runner": "codex", "api_key": "k"}):
+            with self.subTest(bad=bad):
+                self.write({"writer": bad})
+                with self.assertRaises(AgentConfigError):
+                    self.load()
+
+    def test_only_the_writer_takes_a_runner(self) -> None:
+        self.write({"planner": {**entry(), "runner": "codex"}})
+        with self.assertRaisesRegex(AgentConfigError, "runner"):
+            self.load()
+
+    def test_the_writer_and_the_code_reviewer_may_not_share_a_model(self) -> None:
+        self.write({"writer": {"runner": "codex", "model": "same-model"}, "code-reviewer": entry(model="same-model")})
+        with self.assertRaises(AgentConfigError) as raised:
+            self.load()
+        message = str(raised.exception)
+        self.assertIn("agents.writer.model", message)
+        self.assertIn("agents.code-reviewer.model", message)
+        self.assertNotIn("same-model", message)  # names the settings, never the values
+        self.assertEqual(read_agent_report(path=self.path, private_root=self.root).conflict, message)
+
+    def test_different_or_unset_models_are_no_conflict(self) -> None:
+        self.write({"writer": {"runner": "codex", "model": "a"}, "code-reviewer": entry(model="b")})
+        self.assertEqual(len(self.load()), len(AGENT_NAMES) + len(LEGACY_NAMES))
+        self.write({"writer": {"runner": "codex", "model": ""}, "code-reviewer": entry(model="")})
+        self.assertIsNone(read_agent_report(path=self.path, private_root=self.root).conflict)
 
     def test_rejects_unknown_role_provider_and_path_outside_private_root(self) -> None:
-        from batonworks.llm.config import AgentConfigError, load_agent_configs
-
-        self.path.write_text(json.dumps({"version": 1, "agents": {"writer": {}}}), encoding="utf-8")
+        self.write({"surprise": {}})
         with self.assertRaises(AgentConfigError):
-            load_agent_configs(path=self.path, private_root=self.root)
-
-        self.path.write_text(json.dumps({
-            "version": 1,
-            "agents": {"coordinator": {"provider": "other", "model": "model", "api_key": "key"}},
-        }), encoding="utf-8")
+            self.load()
+        self.write({"analyst": {"provider": "other", "model": "model", "api_key": "key"}})
         with self.assertRaises(AgentConfigError):
-            load_agent_configs(path=self.path, private_root=self.root)
-
+            self.load()
         with self.assertRaises(AgentConfigError):
             load_agent_configs(path=self.root.parent / "outside.json", private_root=self.root)
 
     def test_opencode_provider_defaults_and_validates_base_url(self) -> None:
-        from batonworks.llm.config import DEFAULT_OPENCODE_BASE_URL, AgentConfigError, load_agent_configs
-
-        self.path.write_text(json.dumps({
-            "version": 1,
-            "agents": {
-                "coordinator": {"provider": "opencode", "model": "example-model", "api_key": "test-key"},
-                "logs": {
-                    "provider": "opencode", "model": "example-model", "api_key": "test-key",
-                    "base_url": "http://localhost:8080/v1/",
-                },
-            },
-        }), encoding="utf-8")
-        configs = load_agent_configs(path=self.path, private_root=self.root)
-        self.assertEqual(configs["coordinator"].base_url, DEFAULT_OPENCODE_BASE_URL)
-        self.assertEqual(configs["logs"].base_url, "http://localhost:8080/v1")
-
-        for bad_agent in (
-            {"provider": "openai", "model": "m", "api_key": "k", "base_url": "https://example.com/v1"},
-            {"provider": "opencode", "model": "m", "api_key": "k", "base_url": "http://example.com/v1"},
-            {"provider": "opencode", "model": "m", "api_key": "k", "base_url": "https://user:pass@example.com/v1"},
-        ):
-            self.path.write_text(json.dumps({"version": 1, "agents": {"coordinator": bad_agent}}), encoding="utf-8")
+        self.write({"analyst": entry("opencode"), "runtime": entry("opencode", base_url="http://localhost:8080/v1/")})
+        configs = self.load()
+        self.assertEqual(configs["analyst"].base_url, DEFAULT_OPENCODE_BASE_URL)
+        self.assertEqual(configs["runtime"].base_url, "http://localhost:8080/v1")
+        for bad in (entry("openai", base_url="https://example.com/v1"), entry("opencode", base_url="http://example.com/v1"),
+                    entry("opencode", base_url="https://user:pass@example.com/v1")):
+            self.write({"analyst": bad})
             with self.assertRaises(AgentConfigError):
-                load_agent_configs(path=self.path, private_root=self.root)
+                self.load()
+
+    def test_the_template_lists_the_ten_agents_and_loads_unconfigured(self) -> None:
+        from batonworks.core.config import HUB_ROOT
+
+        template = HUB_ROOT / "config" / "agents.example.json"
+        raw = json.loads(template.read_text(encoding="utf-8"))
+        self.assertEqual(tuple(raw["agents"]), AGENT_NAMES)
+        for name in READER_NAMES:
+            self.assertEqual(set(raw["agents"][name]), {"provider", "model", "api_key", "base_url"}, name)
+        self.assertEqual(set(raw["agents"]["writer"]), {"runner", "model"})
+        self.assertTrue(all(name in raw["_comment"] for name in PROVIDERS))
+        self.assertIn("claude-code", raw["_comment"])
+        self.path.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertFalse(any(item.configured for item in self.load().values()))
 
 
 if __name__ == "__main__":

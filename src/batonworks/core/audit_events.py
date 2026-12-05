@@ -15,3 +15,8 @@ TOOL_DESCRIPTION_SUSPICIOUS = "tool.description.suspicious"
 TOOL_ARGUMENTS_INVALID = "tool.arguments.invalid"
 # An operator explicitly accepted updated tool definitions for a child server.
 TOOL_PINS_ACCEPTED = "tool.pins.accepted"
+# An agent of a run opened or closed its in-process session on the hub; both carry `run_id` and `agent`.
+INTERNAL_SESSION_OPENED = "internal.session.opened"
+INTERNAL_SESSION_CLOSED = "internal.session.closed"
+# A pipeline run changed state (flow/engine.py): `run_id`, `from_state`, `to_state`, and `partial` or `failed` when it set them.
+FLOW_RUN_STATE = "flow.run.state"

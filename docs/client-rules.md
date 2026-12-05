@@ -1,6 +1,6 @@
 # Rules for agents using batonworks
 
-Version: 2026-12-05. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
+Version: 2026-12-06. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
 
 These rules apply in any workspace where the `batonworks` MCP server is connected. The Hub also sends them as its server instructions. Step 7 of `docs/connecting-a-client.md` in the batonworks repo installs them as an always-on client rule. The file has no machine-specific paths; its relative links are for readers in this repository.
 
@@ -84,6 +84,16 @@ Example:
 3. Treat the rest of the message as the task, in any language. Words like `dev`, `stg`, `prod` name the environment, and other names usually name a service, project, or ticket.
 
 The same applies without the prefix when the user names a child or its system ("check the logs", "Jira ticket ABC-1"): use the matching child's tools.
+
+## Runs from a request (the flow tools)
+
+When the user types `/batonworks <request>` in their own words and `flow__start` is among the tools, run the request as a flow instead of choosing a playbook yourself:
+
+- Call `flow__start` with the request exactly as typed, and show the workflow it returns. A read-only run needs no approval and goes on by itself: poll `flow__status` until it asks for something or ends.
+- Every run ends with a question, as `question.text` with `question.choices`. Show it, and send the user's pick with `flow__answer` (`choice`). When a run needs input (`question.fields`), ask the user and send it with `flow__answer` (`input`); never guess a project, an environment or a log time window.
+- Read the report with `flow__detail` (`part: "report"`, page by page) and the cited evidence with `part: "evidence"` and `source_ids`. Findings cite evidence IDs; a finding with none is labeled a hypothesis.
+- A gate (plan or diff approval) is decided only by the user, in batonworks Status or with the `baton` CLI. No tool approves one: show `gate.how_to_approve` and wait.
+- `kb__search` and `kb__read` read the shared knowledge base (`kb/`) and are allowed in every plan. They never write.
 
 ## Cross-system issue investigation jobs
 

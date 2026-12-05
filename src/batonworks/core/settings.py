@@ -119,6 +119,24 @@ class JobSettings:
 
 
 @dataclass(frozen=True)
+class KbSettings:
+    """The knowledge base tools `kb__search` and `kb__read` (hub/kb.py)."""
+    max_file_bytes: int = 256 * 1024
+    search_limit: int = 10
+    read_lines: int = 200
+
+
+@dataclass(frozen=True)
+class FlowSettings:
+    """Ceilings of one pipeline run (flow/budget.py); a pipeline file may set lower values, never higher."""
+    max_seconds: float = JobSettings.max_job_seconds
+    max_calls: int = JobSettings.max_child_calls
+    max_rounds_per_agent: int = JobSettings.specialist_max_rounds
+    review_rounds: int = 2
+    gate_wait_minutes: float = 30.0
+
+
+@dataclass(frozen=True)
 class ActivitySettings:
     # The activity UI's recorder: events written per batch, the longest wait for a batch, and the queue bound.
     batch_size: int = 50
@@ -209,6 +227,8 @@ class Settings:
     cache: CacheSettings = field(default_factory=CacheSettings)
     results: ResultsSettings = field(default_factory=ResultsSettings)
     jobs: JobSettings = field(default_factory=JobSettings)
+    kb: KbSettings = field(default_factory=KbSettings)
+    flow: FlowSettings = field(default_factory=FlowSettings)
     batch: BatchSettings = field(default_factory=BatchSettings)
     policy: PolicySettings = field(default_factory=PolicySettings)
     bitnet: BitnetSettings = field(default_factory=BitnetSettings)
@@ -223,11 +243,19 @@ _MINIMUMS = {
     ("batch", "max_calls"): 2,
     ("bitnet", "port"): 1024,
     ("bitnet", "threads"): 0,
+    ("flow", "review_rounds"): 0,
+    ("kb", "search_limit"): 1,
+    ("kb", "read_lines"): 1,
     ("protocol", "list_changed_debounce_seconds"): 0,
     ("protocol", "tools_list_ttl_ms"): 0,
     ("policy", "repeat_after_seconds"): 0,
 }
-_MAXIMUMS = {("http", "port"): 65535, ("bitnet", "port"): 65535, ("children", "config_status_timeout_seconds"): 60}
+_MAXIMUMS = {
+    ("http", "port"): 65535, ("bitnet", "port"): 65535, ("children", "config_status_timeout_seconds"): 60,
+    ("kb", "search_limit"): 20, ("kb", "read_lines"): 400,
+}
+# The old `jobs` keys that the `flow` keys replace. A `jobs` key is used when its `flow` key is not set, for one release.
+_FLOW_ALIASES = {"maxSeconds": "maxJobSeconds", "maxCalls": "maxChildCalls", "maxRoundsPerAgent": "specialistMaxRounds"}
 # Text settings and the values each accepts.
 _CHOICES = {
     ("policy", "mode"): ("enforce", "warn", "off"),
@@ -252,11 +280,18 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         raise ConfigError(f"Unknown settings group: {unknown[0]}")
     values = {}
     for key, item in groups.items():
-        value = raw.get(key, {})
+        value = _flow_block(raw) if key == "flow" else raw.get(key, {})
         if not isinstance(value, dict):
             raise ConfigError(f"settings.{key} must be an object")
         values[item.name] = _parse_group(item.name, item.default_factory, value)
     return Settings(**values)
+
+
+def _flow_block(raw: dict[str, Any]) -> Any:
+    flow, jobs = raw.get("flow", {}), raw.get("jobs", {})
+    if not isinstance(flow, dict) or not isinstance(jobs, dict):
+        return flow  # the caller reports it
+    return {**{key: jobs[old] for key, old in _FLOW_ALIASES.items() if old in jobs}, **flow}
 
 
 def _parse_group(group: str, cls: type, raw: dict[str, Any]) -> Any:

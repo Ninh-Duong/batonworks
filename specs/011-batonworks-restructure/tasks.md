@@ -242,41 +242,47 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: `/batonworks read ticket AB-123 and analyze it for me` works end to end with read-only agents, the shared `kb/`, and the "what next" question.
 
+**Status (2026-12-05)**: T048 to T076 are built and checked together; T077 (Gate C) waits for the final QC run, `smoke.py` and the version question.
+
+- The kb tools, the ten skill files, the roster and `check_agents.py`, the agent configuration, in-process hub sessions, pipelines, the run tables, the engine and budget, the shared model loop (`llm/loop.py`), the readers, the Planner, the Analyst, the `flow__*` tools, the `baton` CLI, the client skill and the docs are done. The end-to-end test (`tests/flow/test_analyze_ticket_e2e.py`) runs AC-1 on the real hub policy, sessions, skill files and engine, with fake children and models.
+- Differences from the plan: sessions mark an agent with a context variable that the hub honors only for a session its own registry issued (research R2 asked for a registry of session objects; the effect is the same and an outside client cannot claim it); a registered session may also plan with `servers: []` (the Planner and the Analyst use only `kb__*`); pipelines gained the optional keys `description`, `requires` and an optional agent's `requires`, so the engine asks for missing input instead of guessing; `flow__detail` pages with `offset` and `limit`; `FlowTools` lives in `flow/flow_tools.py` (the old `flow/tools.py` still holds the job tools); the run store is `flow/run_store.py`, a mixin of `JobStore`; `jira` is also an old role name (`ticket`). `baton status` needs a run ID until the admin API lists runs (Phase E).
+- Baselines regenerated on purpose: `settings.json` (the `kb` and `flow` sections), `tools.json` (`kb__*`, and the `flow__*` provider tools, which the capture now includes), `audit_events.json` (three events), `entry_points.json` (`baton`).
+
 ### Foundation: settings, knowledge, skills, agent config
 
-- [ ] T048 [US2] Test and implement the settings sections:
+- [x] T048 [US2] Test and implement the settings sections:
   - `settings.kb`: `max_file_bytes`, `search_limit`, `read_lines`;
   - `settings.flow`: `max_seconds`, `max_calls`, `max_rounds_per_agent`, `review_rounds` = 2, `gate_wait_minutes`;
   - the old `jobs.*` keys are accepted as aliases for one release.
 
   — `src/batonworks/core/settings.py`, `docs/settings.md`, `tests/core/test_settings*.py`
-- [ ] T049 [US2] Test: knowledge tools:
+- [x] T049 [US2] Test: knowledge tools:
   - search folds diacritics and supports the area filter, the limit and truncation;
   - files over the size bound are skipped;
   - `..` paths and non-Markdown files are refused;
   - `kb__read` pages.
 
   — `tests/hub/test_kb.py` — fails before T050
-- [ ] T050 [US2] Implement `hub/kb.py` (`kb__search`, `kb__read`, `readOnlyHint`, `asyncio.to_thread`). Register them as hub tools, and let policy allow `kb__*` in every plan (`hub/planning/policy.py`). Regenerate `tools.json` on purpose. — verify: T049 passes
-- [ ] T051 [P] [US2] Create the starter knowledge base:
+- [x] T050 [US2] Implement `hub/kb.py` (`kb__search`, `kb__read`, `readOnlyHint`, `asyncio.to_thread`). Register them as hub tools, and let policy allow `kb__*` in every plan (`hub/planning/policy.py`). Regenerate `tools.json` on purpose. — verify: T049 passes
+- [x] T051 [P] [US2] Create the starter knowledge base:
   - `kb/standards/ticket-analysis.md` (a `language:` line plus ordered `##` sections), `kb/standards/coding.md`, `kb/standards/testing.md`;
   - `kb/decisions/README.md`;
   - `.gitignore` entries for `kb/private/` and `.batonworks/`.
 
   — verify: `check_leaks.py` and `check_docs.py` pass
-- [ ] T052 [US2] Test: skill files:
+- [x] T052 [US2] Test: skill files:
   - the front-matter parser;
   - the QC rules from contracts/files.md (ten files, unique responsibilities, unique reader families, the writes table, the Test-agent input exclusions, the tool-output sentence), checked against good and bad fixtures.
 
   — `tests/agents/test_skill_file.py`, `tests/repo/test_check_agents.py` — fails before T053
-- [ ] T053 [US2] Implement `agents/skill_file.py`, `agents/roster.py` (`AgentSpec`) and `scripts/check_agents.py`, and call the check from `scripts/package_qc.py` — verify: T052 passes
-- [ ] T054 [US2] Test and implement the agent configuration:
+- [x] T053 [US2] Implement `agents/skill_file.py`, `agents/roster.py` (`AgentSpec`) and `scripts/check_agents.py`, and call the check from `scripts/package_qc.py` — verify: T052 passes
+- [x] T054 [US2] Test and implement the agent configuration:
   - `config/agents.example.json` lists the ten agents;
   - `llm/config.py` keeps the aliases (`coordinator` → `analyst`, `logs` → `runtime`, `sql` → `data`), adds `writer.runner`, and refuses a Writer model equal to the Code reviewer model;
   - `scripts/private_config.py agent-status` reports the ten agents and the conflict without printing values.
 
   — `tests/llm/test_agent_config.py`
-- [ ] T055 [US2] Write the ten skill files with front matter:
+- [x] T055 [US2] Write the ten skill files with front matter:
   - rename `logs.md` → `runtime.md`, `sql.md` → `data.md`, `coordinator.md` → `analyst.md`;
   - add `planner.md`, `test.md`, `writer.md` and `code-reviewer.md`.
 
@@ -284,20 +290,20 @@ Nothing is committed or pushed until the user asks.
 
 ### Core logic: hub sessions, engine, agents
 
-- [ ] T056 [US1] Test: in-process hub sessions:
+- [x] T056 [US1] Test: in-process hub sessions:
   - `plan` and `call` reach a fake child through policy;
   - audit events carry `run_id` and `agent`;
   - a tool outside the plan is refused;
   - an HTTP session that sends the same plan does **not** get the internal confirmation (R2).
 
   — `tests/app/test_hub_session.py`, `tests/hub/test_internal_sessions.py` — fails before T057 and T058
-- [ ] T057 [US1] Implement `core/hub_client.py` (the protocol) and `app/hub_session.py` (mcp memory streams, open and close, registration) — verify: the session-level cases of T056 pass
-- [ ] T058 [US1] Implement `HubRuntime.internal_sessions`, the internal confirmation in `hub/planning/hub_plan.py`, and the audit fields. Document the events in `docs/security-and-logging.md`. — verify: all of T056 passes, `audit_events.json` is regenerated on purpose
-- [ ] T059 [US1] Test: pipeline file validation, using the contracts/files.md example and invalid variants — `tests/flow/test_pipelines.py` — fails before T060
-- [ ] T060 [US1] Implement `flow/pipelines.py`, `pipelines/analyze-ticket.json`, and pipeline validation in `scripts/check_agents.py` — verify: T059 passes
-- [ ] T061 [US1] Test: run store. The tables `runs`, `run_steps`, `run_evidence` and `run_gates` are created on an existing job database, blob columns are encrypted, retention applies, and the existing job tests still pass. — `tests/flow/test_run_store.py` — fails before T062
-- [ ] T062 [US1] Implement the additive tables and their accessors in `flow/store.py`, off the event loop — verify: T061 passes
-- [ ] T063 [US1] Test: engine state machine with fake agents (data-model.md):
+- [x] T057 [US1] Implement `core/hub_client.py` (the protocol) and `app/hub_session.py` (mcp memory streams, open and close, registration) — verify: the session-level cases of T056 pass
+- [x] T058 [US1] Implement `HubRuntime.internal_sessions`, the internal confirmation in `hub/planning/hub_plan.py`, and the audit fields. Document the events in `docs/security-and-logging.md`. — verify: all of T056 passes, `audit_events.json` is regenerated on purpose
+- [x] T059 [US1] Test: pipeline file validation, using the contracts/files.md example and invalid variants — `tests/flow/test_pipelines.py` — fails before T060
+- [x] T060 [US1] Implement `flow/pipelines.py`, `pipelines/analyze-ticket.json`, and pipeline validation in `scripts/check_agents.py` — verify: T059 passes
+- [x] T061 [US1] Test: run store. The tables `runs`, `run_steps`, `run_evidence` and `run_gates` are created on an existing job database, blob columns are encrypted, retention applies, and the existing job tests still pass. — `tests/flow/test_run_store.py` — fails before T062
+- [x] T062 [US1] Implement the additive tables and their accessors in `flow/store.py`, off the event loop — verify: T061 passes
+- [x] T063 [US1] Test: engine state machine with fake agents (data-model.md):
   - dependency order and parallel groups;
   - a budget hit leads to `awaiting_choice` with `partial`;
   - a failure is retried once and then leads to `awaiting_choice` with `failed`;
@@ -305,46 +311,46 @@ Nothing is committed or pushed until the user asks.
   - cancel works.
 
   — `tests/flow/test_engine.py` — fails before T064
-- [ ] T064 [US1] Implement `flow/engine.py` and `flow/budget.py` — verify: T063 passes
-- [ ] T065 [US1] Test and move the generic provider loop from `agents/specialists.py` to `llm/loop.py`, and adapt the existing specialist tests — `tests/llm/test_loop.py`
-- [ ] T066 [US1] Test and implement `agents/readers.py`: the reader agents on the HubClient, with the skill prompt and one tool family each, and no access to other readers' output (FR-015) — `tests/agents/test_readers.py`
-- [ ] T067 [US1] Test: the Planner:
+- [x] T064 [US1] Implement `flow/engine.py` and `flow/budget.py` — verify: T063 passes
+- [x] T065 [US1] Test and move the generic provider loop from `agents/specialists.py` to `llm/loop.py`, and adapt the existing specialist tests — `tests/llm/test_loop.py`
+- [x] T066 [US1] Test and implement `agents/readers.py`: the reader agents on the HubClient, with the skill prompt and one tool family each, and no access to other readers' output (FR-015) — `tests/agents/test_readers.py`
+- [x] T067 [US1] Test: the Planner:
   - it returns a valid workflow, and an optional agent needs a reason;
   - an invalid workflow twice leads to an explanation and the "what next" question;
   - a Jira key or PR URL is pre-parsed as a hint;
   - a missing project, environment or time window leads to `awaiting_input` and is never guessed.
 
   — `tests/flow/test_planner_contract.py`, `tests/agents/test_planner.py` — fails before T068
-- [ ] T068 [US1] Implement `flow/planner_contract.py` and `agents/planner.py` (R14) — verify: T067 passes
-- [ ] T069 [US1] Test: the Analyst:
+- [x] T068 [US1] Implement `flow/planner_contract.py` and `agents/planner.py` (R14) — verify: T067 passes
+- [x] T069 [US1] Test: the Analyst:
   - its sections follow the kb standard in order, and it honors the `language:` line;
   - when the standard is missing, it uses the built-in default and says so;
   - an uncited finding is labeled a hypothesis.
 
   — `tests/agents/test_analyst.py` — fails before T070
-- [ ] T070 [US1] Implement `agents/analyst.py` and `flow/defaults/ticket-analysis.md` — verify: T069 passes
+- [x] T070 [US1] Implement `agents/analyst.py` and `flow/defaults/ticket-analysis.md` — verify: T069 passes
 
 ### Integration: tools, CLI, client skill
 
-- [ ] T071 [US1] Test: the `flow__start|status|detail|answer|cancel` contracts (contracts/tools-and-api.md):
+- [x] T071 [US1] Test: the `flow__start|status|detail|answer|cancel` contracts (contracts/tools-and-api.md):
   - schemas and states;
   - a choice that starts a pipeline returns a new `run_id`;
   - `flow__answer` cannot approve a gate.
 
   — `tests/flow/test_flow_tools.py` — fails before T072
-- [ ] T072 [US1] Implement `flow/tools.py` (`FlowTools` as a ToolProvider) and attach it in `app/service.py`. Regenerate `tools.json` on purpose. — verify: T071 passes
-- [ ] T073 [US1] Test and implement the `baton` CLI commands `run`, `status` and `answer` (HTTP to the running service through the connection file, mocked in the tests), and add the `baton` script to `pyproject.toml` — `src/batonworks/app/cli.py`, `tests/app/test_cli.py`
-- [ ] T074 [US1] Client skill:
+- [x] T072 [US1] Implement `flow/tools.py` (`FlowTools` as a ToolProvider) and attach it in `app/service.py`. Regenerate `tools.json` on purpose. — verify: T071 passes
+- [x] T073 [US1] Test and implement the `baton` CLI commands `run`, `status` and `answer` (HTTP to the running service through the connection file, mocked in the tests), and add the `baton` script to `pyproject.toml` — `src/batonworks/app/cli.py`, `tests/app/test_cli.py`
+- [x] T074 [US1] Client skill:
   - template `docs/clients/templates/batonworks/SKILL.md` for `/batonworks <request>`, plus the direct `/batonworks <server-id> <task>` form;
   - install lines in `docs/clients/*.md`;
   - a flow section and a new version line in `docs/client-rules.md`.
 
   — verify: `check_docs.py` passes
-- [ ] T075 [US1] End-to-end test for AC-1: with fake children and fake providers, a fixture ticket goes through `flow__start`, the shown workflow, Ticket and Source with no gate, the report with evidence IDs, and ends at `awaiting_choice` with the four choices — `tests/flow/test_analyze_ticket_e2e.py`
+- [x] T075 [US1] End-to-end test for AC-1: with fake children and fake providers, a fixture ticket goes through `flow__start`, the shown workflow, Ticket and Source with no gate, the report with evidence IDs, and ends at `awaiting_choice` with the four choices — `tests/flow/test_analyze_ticket_e2e.py`
 
 ### Docs and gate
 
-- [ ] T076 [US2] Docs:
+- [x] T076 [US2] Docs:
   - new owning doc `docs/agents-and-pipelines.md` (agents, skills, kb, pipelines, budgets);
   - `docs/architecture.md`;
   - `docs/reference.md` (tools `kb__*` and `flow__*`);
@@ -352,6 +358,11 @@ Nothing is committed or pushed until the user asks.
 
   — verify: `check_docs.py` passes
 - [ ] T077 **Gate C**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-1, AC-2, AC-3, then the version question
+  - 2026-12-05: everything passes except the version question (still to ask the user) and two upstream checks in `smoke.py` that the user must confirm (logs dev and prod, and sqlserver; the same two as Gate A).
+  - `/ponytail`: the reviewed modules are cut where nothing used the code (a duplicate constant, two dead `except CancelledError` branches, the unused `closing_agents`, `Team(default_standard)` and `AgentSpec.is_reader`). Left for the user: the gate methods of the run store have no caller before Phase E (about 60 lines and their tests), and the "join the text blocks of a result" helper exists in four places.
+  - `package_qc.py` passes at version 0.13.0 (raised by the user's decision): 1871 tests, coverage 93%, leaks, standards, docs, agents, compile.
+  - `smoke.py`: Hub, jira, pr and source pass. `mcp-pr-companion` failed once on a start-up race (smoke lists the children before a slow one connects) and passed on the next run.
+  - AC-1: `tests/flow/test_analyze_ticket_e2e.py`. AC-2: `tests/repo/test_module_boundaries.py` (forbidden import), `tests/repo/test_check_agents.py` (missing, extra or duplicate skill, invalid pipeline file). AC-3: `tests/hub/test_kb.py` (both tools read-only) and `tests/app/test_hub_session.py` (the knowledge base is open to every plan, including an agent with no child family).
 
 ---
 

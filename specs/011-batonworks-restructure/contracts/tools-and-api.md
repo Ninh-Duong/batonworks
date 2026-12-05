@@ -19,7 +19,7 @@ These are the interfaces that AI clients, the status app and the `baton` CLI use
 |---|---|---|---|
 | `flow__start` | `request` (string, as typed), `project` (optional), `env` (optional) | `{run_id, state, workflow}`. `workflow` is the Planner output shown to the user. | Run store only |
 | `flow__status` | `run_id` | `{run_id, state, step_states, partial, failed, gate?: {gate, digest, how_to_approve}, question?: {text, choices}}` | No |
-| `flow__detail` | `run_id`, `part` (`report` \| `evidence` \| `diff` \| `workflow`), `source_ids` (optional), `page` (optional) | The requested part, paged | No |
+| `flow__detail` | `run_id`, `part` (`report` \| `evidence` \| `diff` \| `workflow`), `source_ids` (optional, at most 8), `offset` and `limit` (optional, characters) | The requested part: `{part, offset, limit, content, next_offset}` for the report, `{part, items}` for evidence (a list without content, or one page for each source ID) | No |
 | `flow__answer` | `run_id`, `choice` (one of the offered choice IDs) **or** `input` (`{project?, env?, window_start?, window_end?}`) | `{run_id, state}`. A choice that starts a pipeline returns the new `run_id`. | Run store only |
 | `flow__cancel` | `run_id` | `{run_id, state: "cancelled"}` | Run store only |
 
@@ -41,7 +41,7 @@ The existing pending-write approval routes stay unchanged.
 | Command | Uses |
 |---|---|
 | `baton "<request>"` / `baton run "<request>"` | `flow__start` through the MCP endpoint, then `flow__status` until the run reaches a waiting or final state |
-| `baton status [<run_id>]` | `flow__status` |
+| `baton status <run_id>` | `flow__status` (a list of runs arrives with the admin gate routes) |
 | `baton answer <run_id> <choice>` | `flow__answer` |
 | `baton approve <run_id> plan\|diff` / `baton reject …` | Admin API gate route (shows the subject, asks y/N) |
 | `baton worktree remove <run_id>` | Admin API |

@@ -7,6 +7,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from mcp.types import (
@@ -18,7 +19,9 @@ from datetime import UTC, datetime
 from ...core.client_profiles import (
     ClientProfile, SessionExecution, default_session_execution, resolve_client_profile, validate_session_execution,
 )
+from ...core.audit_events import INTERNAL_SESSION_CLOSED, INTERNAL_SESSION_OPENED
 from ...core.extensions import PlanContext, PlanHints
+from ...core.hub_client import InternalSession
 from ...core.extensions import processing_step
 from .merge import merge_plan_arguments
 from . import confirm as plan_confirm, policy
@@ -26,7 +29,7 @@ from .plan_store import write_snapshot
 from .policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
 from ..instructions import runtime_contract
 from ..results.runtime import FULL_RESULT_TOOL, error_result
-from ..results.shape import result_succeeded
+from ..results.shape import result_error_summary, result_succeeded
 
 
 # The plan snapshot is written at most this often, however many calls change the plans.
@@ -80,7 +83,9 @@ class PlanningMixin:
         """`hub__plan`: store a new plan and return its ID, its tools, and each planned child's contract."""
         fields = {"request_id": request_id, "feature": "hub", "server": "batonworks", "tool": PLAN_TOOL}
         try:
-            offer, execution = self._confirm_and_execution(arguments, fields, client_name)
+            # An agent of a run needs no confirmation: the Planner's workflow is the user's choice (research R2).
+            internal = self.internal_sessions.current() is not None
+            offer, execution = (None, None) if internal else self._confirm_and_execution(arguments, fields, client_name)
         except PolicyRefused as exc:
             self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
             return error_result(f"Policy: {exc}")
@@ -93,7 +98,7 @@ class PlanningMixin:
                 PlanCatalog(
                     self._call_facts, self.playbooks, self.projects,
                     max_window_hours=self.settings.jobs.max_window_hours,
-                    policy_settings=self.settings.policy,
+                    policy_settings=self.settings.policy, internal=internal,
                 ),
                 execution=execution,
             )
@@ -120,6 +125,16 @@ class PlanningMixin:
         if self.settings.protocol.tool_exposure == "planned":
             self._schedule_announcement(self._exposed_signature())
         return CallToolResult(content=[TextContent(type="text", text=text)])
+
+    def open_internal_session(self, run_id: str, agent: str) -> InternalSession:
+        """Issue the in-process session of one agent in one run. Only `app` calls this."""
+        session = self.internal_sessions.register(run_id, agent)
+        self.audit.write(INTERNAL_SESSION_OPENED, run_id=run_id, agent=agent)
+        return session
+
+    def close_internal_session(self, session: InternalSession) -> None:
+        self.internal_sessions.unregister(session)
+        self.audit.write(INTERNAL_SESSION_CLOSED, run_id=session.run_id, agent=session.agent)
 
     def _schedule_plan_save(self) -> None:
         """Mark the plan metadata changed; one writer saves it off the event loop, at most once per interval."""
@@ -265,20 +280,48 @@ class PlanningMixin:
 
     async def _call_full_result(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
         """A client's direct `hub__get_full_result`: the plan rule of `hub__batch`, then the lookup off the loop."""
+        return await self._call_own_tool(
+            FULL_RESULT_TOOL, arguments, request_id,
+            lambda args: asyncio.to_thread(self._get_full_result, args, request_id),
+        )
+
+    async def _call_kb(self, name: str, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        """`kb__search` or `kb__read`: the same plan rule, allowed in every plan, audited like any Hub tool."""
+        return await self._call_own_tool(name, arguments, request_id, lambda args: self._run_kb(name, args, request_id))
+
+    async def _run_kb(self, name: str, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        fields = {"request_id": request_id, "feature": "hub", "server": "batonworks", "tool": name}
+        self.audit.write("tool.call.started", **fields)
+        started = monotonic()
+        result = await self.kb.call(name, arguments)
+        duration_ms = int((monotonic() - started) * 1000)
+        if result.is_error:
+            self.audit.write("tool.call.failed", level=logging.WARNING, **fields, duration_ms=duration_ms,
+                             error_summary=result_error_summary(result) or "")
+        else:
+            self.audit.write("tool.call.succeeded", **fields, duration_ms=duration_ms)
+        return result
+
+    async def _call_own_tool(
+        self, name: str, arguments: dict[str, Any], request_id: str,
+        run: Callable[[dict[str, Any]], Awaitable[CallToolResult]],
+    ) -> CallToolResult:
+        """A Hub tool that serves local data: the plan rule of `hub__batch` (no child server is named), then `run`."""
         plan_id, arguments = policy.split_plan_id(arguments)
         plan = self.plans.get(plan_id)
         violation = None
         if self.policy_mode != "off":
             violation = policy.check(
-                plan, _FULL_RESULT_FACTS, arguments, self._health_tools, plan_id, builtin_tools=frozenset({FULL_RESULT_TOOL}),
+                plan, CallFacts(name, "batonworks", True, False), arguments, self._health_tools, plan_id,
+                builtin_tools=frozenset({name}),
             )
         if violation is not None and self.policy_mode == "enforce":
-            return self._policy_denied(FULL_RESULT_TOOL, request_id, violation)
-        policy.reserve(plan, FULL_RESULT_TOOL, arguments)
-        result = await self._run_full_result(plan, arguments, request_id)
+            return self._policy_denied(name, request_id, violation)
+        policy.reserve(plan, name, arguments)
+        result = await self._run_recorded(plan, name, arguments, lambda: run(arguments))
         if violation is None:
             return result
-        self._policy_audit("tool.call.policy_warned", FULL_RESULT_TOOL, request_id, violation)
+        self._policy_audit("tool.call.policy_warned", name, request_id, violation)
         warning = TextContent(type="text", text=f"Policy warning: {violation.message}")
         return result.model_copy(update={"content": [warning, *result.content]})
 
@@ -313,8 +356,6 @@ class PlanningMixin:
             tool=tool, reason=f"policy:{violation.rule}",
         )
 
-
-_FULL_RESULT_FACTS = CallFacts(FULL_RESULT_TOOL, "batonworks", True, False)
 
 
 def _has_execution_args(arguments: dict[str, Any]) -> bool:

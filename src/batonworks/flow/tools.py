@@ -5,7 +5,7 @@ from typing import Any
 from collections.abc import Callable
 
 
-from ..llm.config import AGENT_ROLES, DEFAULT_OPENCODE_BASE_URL, AgentConfig
+from ..llm.config import AGENT_NAMES, AGENT_ROLES, DEFAULT_OPENCODE_BASE_URL, AgentConfig
 from ..llm.providers import (
     PACKAGE_MISSING_MESSAGE, AnthropicProvider, GeminiProvider, ModelProvider, OpenAIProvider, OpenCodeProvider,
     provider_package_installed,
@@ -116,6 +116,21 @@ def create_provider(
             timeout_seconds=timeout_seconds,
         )
     return provider_type(config.model, config.api_key, timeout_seconds=timeout_seconds)
+
+def create_team_providers(
+    agents: dict[str, AgentConfig], provider_factory: Callable[[AgentConfig], ModelProvider],
+) -> dict[str, ModelProvider]:
+    """The model provider of each configured agent among the ten; the Writer runs a coding CLI and has none."""
+    providers: dict[str, ModelProvider] = {}
+    for name in AGENT_NAMES:
+        config = agents.get(name)
+        if config and config.provider and config.configured:
+            try:
+                providers[name] = provider_factory(config)
+            except Exception:
+                continue  # a broken agent is unavailable; the others still start
+    return providers
+
 
 def create_providers(
     agents: dict[str, AgentConfig], provider_factory: Callable[[AgentConfig], ModelProvider],

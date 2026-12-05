@@ -1,0 +1,471 @@
+"""The flow engine: one pipeline run as a state machine (spec 011, data-model.md).
+
+`start` asks the Planner for a workflow and returns it; a read-only workflow then runs in the background without an
+approval. The steps of a wave run together, each agent gets only the inputs its step declares (so the readers never see
+each other), and a failing agent is tried once more. A run that hits its budget or fails still ends the same way as every
+other run: in `awaiting_choice`, with the question "what next". The engine knows no model, child or hub: the agents and the
+Planner are functions that `app` builds.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..core.audit_events import FLOW_RUN_STATE
+from ..core.projects import ProjectConfig, validate_project_env
+from ..core.settings import JobSettings
+from ..core.textnorm import parse_iso, parse_window
+from .budget import Budget
+from .common import store_call
+from .pipelines import Pipeline, Step
+from .planner_contract import REQUEST_INPUTS, Workflow
+from .store import JobStore
+
+PLANNER_AGENT = "planner"
+REPORT_AGENT = "analyst"
+CHOICE_LABELS = {"implement": "Implement it", "investigate-more": "Investigate more", "write-tests": "Write test cases only",
+                 "stop": "Stop"}
+# The pipeline a choice starts; `stop` starts none. A choice whose pipeline is not installed keeps the question.
+CHOICE_TARGETS = {"implement": "ticket-to-pr", "write-tests": "ticket-to-pr", "investigate-more": "investigate"}
+CHOICES_AFTER_A_PARTIAL_RUN = ("investigate-more", "stop")
+QUESTIONS = {
+    "project": "Which project (a registered alias) is this for?", "env": "Which environment is this for?",
+    "issue_key": "Which Jira issue key should I read?", "pr_url": "Which pull request URL should I read?",
+    "rcid": "Which request ID should I look for?", "service": "Which service should I look at?",
+    "window_start": "When does the time window start? Give an absolute time with its time zone.",
+    "window_end": "When does the time window end? Give an absolute time with its time zone.",
+}
+_LOG = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """One tool result an agent collected; `source_id` is what the report cites."""
+    source_id: str
+    agent: str
+    tool: str
+    summary: str
+    result_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentCall:
+    """What an agent gets for one step. `inputs` holds only the kinds the step declares."""
+    run_id: str
+    step: Step
+    request: str
+    workflow: Workflow
+    inputs: Mapping[str, Any]
+    budget: Budget
+    add_evidence: Callable[[Evidence], Awaitable[None]]
+
+
+@dataclass
+class AgentResult:
+    """`failed` is a safe sentence (no content) when the agent could not do its job; `budget_hit` is "calls" or "time"."""
+    output: Any = None
+    calls: int = 0
+    failed: str | None = None
+    budget_hit: str | None = None
+
+
+@dataclass(frozen=True)
+class PlanRequest:
+    run_id: str
+    request: str
+    project: str | None
+    env: str | None
+    pipelines: Mapping[str, Pipeline]
+    pipeline: str | None = None  # set when a choice already picked the pipeline
+
+
+class PlanFailed(Exception):
+    """The Planner could not make a valid workflow; the text explains it to the user."""
+
+
+AgentFn = Callable[[AgentCall], Awaitable[AgentResult]]
+PlannerFn = Callable[[PlanRequest], Awaitable[Workflow]]
+
+
+@dataclass
+class _Progress:
+    partial: bool = False
+    failed: bool = False
+    budget_kind: str | None = None
+    in_flight: set[str] = field(default_factory=set)
+    finished: set[str] = field(default_factory=set)
+
+    @property
+    def stopped(self) -> bool:
+        return self.partial or self.failed
+
+
+@dataclass(frozen=True)
+class _Run:
+    """What one background execution works on."""
+    run: dict[str, Any]
+    workflow: Workflow
+    pipeline: Pipeline
+    budget: Budget
+    progress: _Progress
+
+    @property
+    def run_id(self) -> str:
+        return self.run["run_id"]
+
+
+class FlowEngine:
+    def __init__(
+        self, store: JobStore, pipelines: Mapping[str, Pipeline], agents: Mapping[str, AgentFn], planner: PlannerFn, *,
+        projects: Mapping[str, ProjectConfig] | None = None, audit: Any = None, clock: Callable[[], float] = time.monotonic,
+        closing_seconds: float = JobSettings().coordinator_seconds, max_window_hours: int = JobSettings().max_window_hours,
+        max_active: int = JobSettings().max_active,
+    ) -> None:
+        self.store, self.pipelines, self.agents, self.planner = store, pipelines, agents, planner
+        self.projects, self.audit, self.clock = projects, audit, clock
+        self.closing_seconds, self.max_window_hours, self.max_active = closing_seconds, max_window_hours, max_active
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    @property
+    def active_runs(self) -> int:
+        return sum(1 for task in self._tasks.values() if not task.done())
+
+    # --- the calls a client makes ----------------------------------------------------------------------------
+
+    async def start(self, request: str, *, project: str | None = None, env: str | None = None, pipeline: str | None = None) -> dict[str, Any]:
+        """Plan the request and return the run as `status` shows it (with the workflow); a read-only run then goes on alone."""
+        if self.active_runs >= self.max_active:
+            raise ValueError(f"{self.active_runs} runs are working already (the limit is {self.max_active}). "
+                             "Wait for one to finish, or cancel one.")
+        run_id = await store_call(self.store.create_run, "", request, project=project, env=env)
+        self._announce(run_id, None, "planning")
+        try:
+            plan = await self.planner(PlanRequest(run_id, request, project, env, self.pipelines, pipeline))
+        except PlanFailed as failure:
+            await self._ask_choice(run_id, str(failure), ("stop",))
+        except Exception as error:
+            await self._ask_choice(run_id, f"The Planner could not answer ({type(error).__name__}). Check its model in "
+                                           "config/private/agents.json, then try again.", ("stop",), failed=True)
+        else:
+            await self._after_plan(run_id, request, plan)
+        return await self.status(run_id)
+
+    async def answer(self, run_id: str, *, choice: str | None = None, input: dict[str, Any] | None = None) -> dict[str, Any]:
+        if (choice is None) == (input is None):
+            raise ValueError("Answer with either a choice or an input, not both and not neither.")
+        run = await store_call(self.store.get_run, run_id)
+        return await (self._answer_input(run, input) if input is not None else self._answer_choice(run, choice))
+
+    async def cancel(self, run_id: str) -> dict[str, Any]:
+        run = await store_call(self.store.get_run, run_id)
+        if run["state"] in ("done", "cancelled"):
+            raise ValueError("The run already finished.")
+        task = self._tasks.get(run_id)
+        if task is not None:
+            task.cancel()
+        await self._set_state(run_id, "cancelled")
+        return await self.status(run_id)
+
+    async def status(self, run_id: str) -> dict[str, Any]:
+        run = await store_call(self.store.get_run, run_id)
+        steps = await store_call(self.store.list_steps, run_id)
+        status: dict[str, Any] = {
+            "run_id": run_id, "state": run["state"], "pipeline": run["pipeline"], "partial": run["partial"],
+            "failed": run["failed"], "step_states": {step["step_id"]: step["state"] for step in steps},
+        }
+        for key in ("workflow", "question"):
+            if run[key] is not None:
+                status[key] = run[key]
+        gate = await self._pending_gate(run_id)
+        if gate is not None:
+            status["gate"] = gate
+        return status
+
+    async def wait(self, run_id: str) -> None:
+        task = self._tasks.get(run_id)
+        if task is not None:
+            await asyncio.wait({task})
+
+    async def recover(self) -> int:
+        """End the runs a restart left working: they ask what next, flagged failed. Runs that wait for a person stay."""
+        runs = [run for state in ("planning", "running") for run in await store_call(self.store.list_runs, state=state)]
+        for run in runs:
+            await self._ask_choice(run["run_id"], "The service restarted while this run was working, so it ended early. "
+                                                  "What would you like to do next?", CHOICES_AFTER_A_PARTIAL_RUN, failed=True)
+        return len(runs)
+
+    async def close(self) -> None:
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- planning ------------------------------------------------------------------------------------------------
+
+    async def _after_plan(self, run_id: str, request: str, plan: Workflow) -> None:
+        if plan.pipeline is None:
+            return await self._ask_choice(run_id, plan.explanation or "No pipeline fits that request.", ("stop",))
+        pipeline = self.pipelines.get(plan.pipeline)
+        if pipeline is None:
+            return await self._ask_choice(run_id, f"The {plan.pipeline} pipeline is not available in this version.", ("stop",))
+        plan = self._inside_the_registry(plan)
+        await store_call(self.store.set_run_pipeline, run_id, pipeline.id)
+        await self._save_workflow(run_id, plan)
+        await store_call(self.store.save_step, run_id, "plan", agent=PLANNER_AGENT, state="ok", input_text=request, output=plan.to_json())
+        absent = sorted({s.agent for s in pipeline.steps if s.agent and s.agent != PLANNER_AGENT} - set(self.agents))
+        if absent:
+            return await self._ask_choice(run_id, f"The {', '.join(absent)} agent is not configured, so this pipeline cannot run. "
+                                                  "Add a provider and a model for it in config/private/agents.json.", ("stop",))
+        await self._continue(run_id, pipeline, plan)
+
+    def _inside_the_registry(self, plan: Workflow) -> Workflow:
+        """A project or environment the registry does not know is dropped, so it is asked for and never guessed."""
+        if self.projects is None:
+            return plan
+        project = plan.project if plan.project in self.projects else None
+        allowed = self.projects[project].allowed_envs if project else {e for p in self.projects.values() for e in p.allowed_envs}
+        return Workflow(plan.pipeline, project, plan.env if plan.env in allowed else None, plan.inputs, plan.optional_agents,
+                        plan.questions, plan.explanation)
+
+    async def _continue(self, run_id: str, pipeline: Pipeline, workflow: Workflow) -> None:
+        """Ask for what is missing, or start the run."""
+        fields = [name for name in pipeline.required_inputs(o.agent for o in workflow.optional_agents) if workflow.value(name) is None]
+        if fields:
+            asked = {q.field: q.text for q in workflow.questions}
+            text = " ".join(dict.fromkeys(asked.get(name) or QUESTIONS[name] for name in fields))
+            return await self._set_state(run_id, "awaiting_input", question={"text": text, "fields": fields})
+        await self._set_state(run_id, "running")
+        self._spawn(run_id)
+
+    # --- answers ---------------------------------------------------------------------------------------------------
+
+    async def _answer_input(self, run: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
+        if run["state"] != "awaiting_input":
+            raise ValueError("The run is not waiting for input.")
+        workflow = Workflow.from_json(run["workflow"])
+        workflow = workflow.with_values(**self._checked(workflow, answers))
+        await self._save_workflow(run["run_id"], workflow)
+        await self._continue(run["run_id"], self.pipelines[run["pipeline"]], workflow)
+        return await self.status(run["run_id"])
+
+    async def _answer_choice(self, run: dict[str, Any], choice: str | None) -> dict[str, Any]:
+        if run["state"] != "awaiting_choice":
+            raise ValueError("The run is not waiting for a choice.")
+        if choice not in run["choices"]:
+            raise ValueError(f"'{choice}' is not one of the offered choices: {', '.join(run['choices'])}")
+        if choice == "stop":
+            await self._set_state(run["run_id"], "done")
+            return await self.status(run["run_id"])
+        target = CHOICE_TARGETS.get(choice)
+        if target not in self.pipelines:
+            return {**await self.status(run["run_id"]), "note": f"The {target} pipeline is not available in this version."}
+        started = await self.start(run["request"], project=run["project"], env=run["env"], pipeline=target)
+        await self._set_state(run["run_id"], "done")
+        return started
+
+    def _checked(self, workflow: Workflow, answers: dict[str, Any]) -> dict[str, str]:
+        """The answers as clean text, or a ValueError that says what to fix; the run keeps waiting."""
+        known = ("project", "env", *REQUEST_INPUTS)
+        if not answers:
+            raise ValueError("The answer has nothing in it.")
+        for key, value in answers.items():
+            if key not in known:
+                raise ValueError(f"Unknown input '{key}'. Use: {', '.join(known)}")
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"'{key}' must be text")
+        values = {key: value.strip() for key, value in answers.items()}
+        self._check_scope(workflow, values)
+        self._check_window(workflow, values)
+        return values
+
+    def _check_scope(self, workflow: Workflow, values: dict[str, str]) -> None:
+        if self.projects is None:
+            return
+        project = values.get("project", workflow.project)
+        if project is not None and project not in self.projects:
+            raise ValueError(f"'{project}' is not a registered project. Use one of: {', '.join(self.projects)}")
+        if "env" in values and project is not None:
+            validate_project_env(self.projects[project], values["env"])
+        elif "env" in values and values["env"] not in {e for p in self.projects.values() for e in p.allowed_envs}:
+            raise ValueError("Environment must be one of those a project allows")
+
+    def _check_window(self, workflow: Workflow, values: dict[str, str]) -> None:
+        both = {key: values.get(key, workflow.inputs.get(key)) for key in ("window_start", "window_end")}
+        for key in ("window_start", "window_end"):
+            if key in values and (parse_iso(values[key]) is None or parse_iso(values[key]).tzinfo is None):
+                raise ValueError(f"'{key}' must be an absolute time with its time zone, such as 2026-12-04T09:00:00+07:00")
+        if all(both.values()):
+            parse_window(both["window_start"], both["window_end"], self.max_window_hours)
+
+    # --- the run ----------------------------------------------------------------------------------------------------
+
+    def _spawn(self, run_id: str) -> None:
+        task = asyncio.create_task(self._execute(run_id))
+        self._tasks[run_id] = task
+        task.add_done_callback(lambda done: self._tasks.pop(run_id, None) if self._tasks.get(run_id) is done else None)
+
+    async def _execute(self, run_id: str) -> None:
+        try:
+            await self._run(run_id)
+        except Exception as error:  # a cancelled run raises CancelledError, which is not an Exception
+            _LOG.warning("run %s stopped on %s", run_id, type(error).__name__)
+            await self._ask_choice(run_id, "The run stopped on an unexpected error. What would you like to do next?",
+                                   CHOICES_AFTER_A_PARTIAL_RUN, failed=True)
+
+    async def _run(self, run_id: str) -> None:
+        run = await store_call(self.store.get_run, run_id)
+        workflow = Workflow.from_json(run["workflow"])
+        pipeline = self.pipelines[run["pipeline"]].with_optional(o.agent for o in workflow.optional_agents)
+        budget = Budget(pipeline.budget, clock=self.clock)
+        budget.start()
+        ctx = _Run(run, workflow, pipeline, budget, _Progress())
+        for wave in pipeline.waves():
+            steps = tuple(step for step in wave if step.agent != PLANNER_AGENT)
+            if steps and not ctx.progress.stopped:
+                await self._run_wave(ctx, steps)
+        if ctx.progress.partial and not ctx.progress.failed:
+            await self._close_partial(ctx)
+        await self._conclude(ctx)
+
+    async def _run_wave(self, ctx: _Run, steps: tuple[Step, ...]) -> None:
+        if ctx.budget.exceeded:
+            ctx.progress.partial, ctx.progress.budget_kind = True, ctx.budget.exceeded
+            return
+        try:
+            async with asyncio.timeout(ctx.budget.remaining_seconds):
+                await asyncio.gather(*(self._run_step(ctx, step) for step in steps))
+        except TimeoutError:
+            ctx.progress.partial, ctx.progress.budget_kind = True, "time"
+            for step_id in sorted(ctx.progress.in_flight):
+                await store_call(self.store.save_step, ctx.run_id, step_id, agent=self._agent_of(ctx, step_id), state="skipped",
+                                 output={"stopped": "the run's time budget ran out"})
+            ctx.progress.in_flight.clear()
+
+    async def _close_partial(self, ctx: _Run) -> None:
+        """After a budget hit, the report agents still write from what exists (a partial report)."""
+        steps = tuple(s for s in ctx.pipeline.steps if s.agent == REPORT_AGENT and s.id not in ctx.progress.finished)
+        if not steps or not await self._findings(ctx, tuple(s for step in steps for s in step.needs)):
+            return
+        try:
+            async with asyncio.timeout(self.closing_seconds):
+                await asyncio.gather(*(self._run_step(ctx, step) for step in steps))
+        except TimeoutError:
+            ctx.progress.in_flight.clear()
+
+    async def _run_step(self, ctx: _Run, step: Step) -> None:
+        agent = self.agents.get(step.agent or "")
+        if agent is None:
+            await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent or "", state="skipped")
+            return
+        inputs = await self._inputs(ctx, step)
+        input_text = json.dumps({"step": step.id, "agent": step.agent, "workflow": ctx.workflow.to_json(), "inputs": inputs},
+                                sort_keys=True, ensure_ascii=False, default=str)
+        await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent, state="running", input_text=input_text)
+        ctx.progress.in_flight.add(step.id)
+        started = self.clock()
+        result = await self._attempts(agent, self._call(ctx, step, inputs))
+        ctx.progress.in_flight.discard(step.id)
+        ctx.progress.finished.add(step.id)
+        await store_call(
+            self.store.save_step, ctx.run_id, step.id, agent=step.agent, state="failed" if result.failed else "ok",
+            input_text=input_text, output={"error": result.failed} if result.failed else result.output, calls=result.calls,
+            duration_ms=int((self.clock() - started) * 1000),
+        )
+        await self._after_step(ctx, step, result)
+
+    def _call(self, ctx: _Run, step: Step, inputs: dict[str, Any]) -> AgentCall:
+        async def add_evidence(item: Evidence) -> None:
+            await store_call(self.store.save_evidence, ctx.run_id, item.source_id, agent=item.agent, tool=item.tool,
+                             summary=item.summary, result_id=item.result_id)
+
+        return AgentCall(ctx.run_id, step, ctx.run["request"], ctx.workflow, inputs, ctx.budget, add_evidence)
+
+    async def _attempts(self, agent: AgentFn, call: AgentCall) -> AgentResult:
+        """Run the agent, and once more when it fails. An exception becomes a failure that keeps only its type name."""
+        result = AgentResult(failed="The agent did not run.")
+        for _ in range(2):
+            try:
+                result = await agent(call)
+            except Exception as error:
+                result = AgentResult(failed=type(error).__name__)
+            if not result.failed:
+                break
+        return result
+
+    async def _after_step(self, ctx: _Run, step: Step, result: AgentResult) -> None:
+        if result.failed:
+            ctx.progress.failed = True
+        elif result.budget_hit:
+            ctx.progress.partial, ctx.progress.budget_kind = True, ctx.progress.budget_kind or result.budget_hit
+        if step.agent == REPORT_AGENT and not result.failed and isinstance(result.output, str):
+            await store_call(self.store.save_run_report, ctx.run_id, result.output)
+
+    async def _inputs(self, ctx: _Run, step: Step) -> dict[str, Any]:
+        """Only what the step declares: the readers declare `task` and so get nothing from each other (FR-015)."""
+        inputs: dict[str, Any] = {}
+        if "request" in step.input:
+            inputs["request"] = ctx.run["request"]
+        if "evidence" in step.input:
+            inputs["evidence"] = await self._findings(ctx, step.needs)
+        return inputs
+
+    async def _findings(self, ctx: _Run, step_ids: tuple[str, ...]) -> list[dict[str, Any]]:
+        """For each needed reader: its summary, its limitation, and the evidence it saved (also when it was stopped)."""
+        steps = {s["step_id"]: s for s in await store_call(self.store.list_steps, ctx.run_id)}
+        evidence = await store_call(self.store.list_evidence, ctx.run_id)
+        found = []
+        for step_id in dict.fromkeys(step_ids):
+            agent = self._agent_of(ctx, step_id)
+            output = (steps.get(step_id) or {}).get("output") or {}
+            items = [{"source_id": e["source_id"], "tool": e["tool"]} for e in evidence if e["agent"] == agent]
+            if items or output.get("summary"):
+                found.append({"agent": agent, "summary": output.get("summary", ""), "limitation": output.get("limitation"),
+                              "evidence": items})
+        return found
+
+    def _agent_of(self, ctx: _Run, step_id: str) -> str:
+        return next((s.agent or "" for s in ctx.pipeline.steps if s.id == step_id), "")
+
+    # --- the end ----------------------------------------------------------------------------------------------------
+
+    async def _conclude(self, ctx: _Run) -> None:
+        progress = ctx.progress
+        if progress.failed:
+            text = "A step failed after one retry, so the run ended early. What would you like to do next?"
+        elif progress.partial:
+            text = (f"The run stopped when its {progress.budget_kind} budget ran out, so the result is partial. "
+                    "What would you like to do next?")
+        else:
+            text = "The analysis is ready. What would you like to do next?"
+        choices = ctx.pipeline.final_choices
+        if progress.stopped:
+            choices = tuple(c for c in CHOICES_AFTER_A_PARTIAL_RUN if c in choices) or ("stop",)
+        await self._ask_choice(ctx.run_id, text, choices, partial=progress.partial and not progress.failed, failed=progress.failed)
+
+    async def _ask_choice(self, run_id: str, text: str, choices: tuple[str, ...], *, partial: bool = False, failed: bool = False) -> None:
+        question = {"text": text, "choices": [{"id": c, "label": CHOICE_LABELS.get(c, c)} for c in choices]}
+        await self._set_state(run_id, "awaiting_choice", choices=list(choices), partial=partial, failed=failed, question=question)
+
+    async def _set_state(self, run_id: str, state: str, **changes: Any) -> None:
+        previous = await store_call(self.store.set_run_state, run_id, state, **changes)
+        extra = {key: changes[key] for key in ("partial", "failed") if key in changes}
+        self._announce(run_id, previous, state, **extra)
+
+    async def _save_workflow(self, run_id: str, workflow: Workflow) -> None:
+        await store_call(self.store.save_run_workflow, run_id, workflow.to_json())
+
+    async def _pending_gate(self, run_id: str) -> dict[str, str] | None:
+        for gate in await store_call(self.store.list_pending_gates):
+            if gate["run_id"] == run_id:
+                return {"gate": gate["gate"], "digest": gate["subject_digest"],
+                        "how_to_approve": f"Approve it in batonworks Status, or run: baton approve {run_id} {gate['gate']}"}
+        return None
+
+    def _announce(self, run_id: str, previous: str | None, state: str, **extra: Any) -> None:
+        if self.audit is not None:
+            self.audit.write(FLOW_RUN_STATE, run_id=run_id, from_state=previous, to_state=state, **extra)

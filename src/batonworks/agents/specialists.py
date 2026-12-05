@@ -1,23 +1,24 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 
-from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent
 
-from ..core.audit import SENSITIVE_FIELD_RE, SUMMARY_REDACTION_MARGIN, redact
 from ..core.config import SKILLS_ROOT
 from ..core.extensions import ResultCondenser
 from ..core.tool_meta import is_read_only_tool
+from .skill_file import parse_skill
 from ..core.settings import BitnetSettings, JobSettings
-from ..llm.harness import ContextBudget, Exchange
-from ..llm.providers import ModelProvider, ModelToolCall, ModelTurn
+from ..llm.config import LEGACY_NAMES
+from ..llm.harness import Exchange
+from ..llm.loop import (  # noqa: F401  (re-exported: other modules and tests import these from here)
+    MAX_TOOL_RESULT_CHARS, LoopError as SpecialistError, minimize_model_content, run_model_loop, validate_tool_call,
+)
+from ..llm.providers import ModelProvider, ModelToolCall
 
 
 ROLE_PREFIXES = {"logs": "logs__", "source": "source__", "jira": "jira__", "pr": "pr__", "sql": "sql__"}
@@ -34,13 +35,6 @@ def roles_for_servers(servers: Iterable[str], routes: Mapping[str, Any]) -> list
                     matched.append(role)
                 break
     return matched
-# Kept as a name for existing imports; the value is settings.jobs.tool_result_chars.
-MAX_TOOL_RESULT_CHARS = JobSettings().tool_result_chars
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
-
-
-class SpecialistError(RuntimeError):
-    """Safe specialist failure."""
 
 
 @dataclass(frozen=True)
@@ -88,102 +82,12 @@ def tools_for_role(role: str, tools: list[Any], allow: Callable[[Any], bool] = i
     ]
 
 
-def validate_tool_call(call: ModelToolCall, tools: list[Any]) -> Any:
-    tool = next((item for item in tools if getattr(item, "name", None) == call.name), None)
-    if tool is None:
-        raise SpecialistError("This tool is not offered to you; use only the tools you were given")
-    schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None) or {"type": "object"}
-    try:
-        Draft202012Validator(schema).validate(call.arguments)
-    except Exception:
-        raise SpecialistError("The tool arguments do not match the tool schema") from None
-    return tool
-
-
-def minimize_model_content(
-    value: Any,
-    *,
-    limit: int = MAX_TOOL_RESULT_CHARS,
-    redactor: Callable[[str], str] | None = None,
-) -> str:
-    """Remove sensitive fields and redact credentials before external provider calls."""
-    if isinstance(value, CallToolResult):
-        pieces = []
-        for block in value.content or []:
-            if isinstance(block, TextContent):
-                pieces.append(block.text)
-        text = "\n".join(pieces)
-    elif isinstance(value, str):
-        text = value
-    else:
-        text = json.dumps(value, ensure_ascii=False, default=str)
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        parsed = None
-    if parsed is not None:
-        text = json.dumps(_filter_sensitive_fields(parsed), ensure_ascii=False, separators=(",", ":"))
-    # Cut before the redaction regexes run; the margin keeps a secret cut at the limit matchable.
-    text = text[:limit + SUMMARY_REDACTION_MARGIN]
-    text = redactor(text) if redactor else redact(text, limit=limit)
-    text = _EMAIL.sub("[REDACTED_EMAIL]", text)
-    return text[:limit]
-
-
-def _filter_sensitive_fields(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: _filter_sensitive_fields(child)
-            for key, child in value.items()
-            if not SENSITIVE_FIELD_RE.search(str(key))
-        }
-    if isinstance(value, list):
-        return [_filter_sensitive_fields(item) for item in value]
-    return value
-
-
 def _role_prompt(role: str) -> str:
-    role_doc = SKILLS_ROOT / f"{role}.md"
-    return role_doc.read_text(encoding="utf-8") if role_doc.is_file() else _DEFAULT_PROMPT
-
-
-def _assistant_message(turn: ModelTurn) -> dict[str, Any]:
-    return {
-        "role": "assistant", "content": turn.text,
-        "tool_calls": [{"id": call.call_id, "name": call.name, "arguments": call.arguments} for call in turn.tool_calls],
-    }
-
-
-def _tool_message(call: ModelToolCall, content: str) -> dict[str, Any]:
-    return {"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": content}
-
-
-@dataclass
-class _Round:
-    """One model turn and the exchanges of its tool calls, in call order."""
-    turn: ModelTurn
-    exchanges: list[Exchange]
-
-
-def _build_messages(base: list[dict[str, Any]], rounds: list[_Round], texts: list[str]) -> list[dict[str, Any]]:
-    """The base messages, then each round's assistant message and tool messages; `texts` follow call order."""
-    messages = list(base)
-    remaining = iter(texts)
-    for rnd in rounds:
-        messages.append(_assistant_message(rnd.turn))
-        for call in rnd.turn.tool_calls:
-            messages.append(_tool_message(call, next(remaining)))
-    return messages
-
-
-def _transcript_chars(messages: list[dict[str, Any]]) -> int:
-    """Characters the model reads: message content plus the JSON of each tool call's arguments."""
-    total = 0
-    for message in messages:
-        total += len(str(message.get("content") or ""))
-        for call in message.get("tool_calls") or []:
-            total += len(json.dumps(call.get("arguments", {}), ensure_ascii=False))
-    return total
+    """The body of the role's skill file (a role keeps working under the name the agent was renamed from)."""
+    role_doc = SKILLS_ROOT / f"{LEGACY_NAMES.get(role, role)}.md"
+    if not role_doc.is_file():
+        return _DEFAULT_PROMPT
+    return parse_skill(role_doc.read_text(encoding="utf-8"), f"skills/{role_doc.name}").body
 
 
 class SpecialistExecutor:
@@ -226,30 +130,21 @@ class SpecialistExecutor:
         tools = tools_for_role(role, self.runtime.public_tools, self.tool_filter)
         if not tools:
             return SpecialistResult(role, "", (), "No connected tools are available for this specialist.")
-        base = await self._initial_messages(role, task)
-        rounds: list[_Round] = []
         evidence: list[EvidenceRef] = []
-        for _ in range(self.max_rounds):
-            turn = await self.provider.complete(
-                self._transcript(base, rounds), tools, max_output_tokens=self.provider_output_tokens,
-            )
-            if not turn.tool_calls:
-                return SpecialistResult(role, turn.text.strip(), tuple(evidence))
-            exchanges: list[Exchange] = []
-            for call in turn.tool_calls:
-                exchange, ref = await self._handle_call(job_id, role, call, tools)
-                exchanges.append(exchange)
-                if ref is not None and ref not in evidence:
-                    evidence.append(ref)
-            rounds.append(_Round(turn, exchanges))
-        return SpecialistResult(role, "", tuple(evidence), "Specialist reached its response-round limit.")
 
-    def _transcript(self, base: list[dict[str, Any]], rounds: list[_Round]) -> list[dict[str, Any]]:
-        """The messages for the next model call; older tool results are cleared until they fit context_chars."""
-        flat = [exchange for rnd in rounds for exchange in rnd.exchanges]
-        fixed = _transcript_chars(_build_messages(base, rounds, [""] * len(flat)))
-        compacted = ContextBudget(max(0, self.context_chars - fixed)).compact(flat)
-        return _build_messages(base, rounds, [exchange.text for exchange in compacted])
+        async def handle(call: ModelToolCall) -> tuple[Exchange, EvidenceRef | None]:
+            exchange, ref = await self._handle_call(job_id, role, call, tools)
+            if ref is not None and ref not in evidence:
+                evidence.append(ref)
+            return exchange, ref
+
+        outcome = await run_model_loop(
+            self.provider, await self._initial_messages(role, task), tools, handle, max_rounds=self.max_rounds,
+            context_chars=self.context_chars, output_tokens=self.provider_output_tokens,
+        )
+        if outcome.exhausted:
+            return SpecialistResult(role, "", tuple(evidence), "Specialist reached its response-round limit.")
+        return SpecialistResult(role, outcome.text, tuple(evidence))
 
     async def _initial_messages(self, role: str, task: str) -> list[dict[str, Any]]:
         system = await asyncio.to_thread(_role_prompt, role)

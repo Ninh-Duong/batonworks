@@ -289,7 +289,7 @@ class DefinitionValidationTest(unittest.TestCase):
 
     def test_readme_has_copyable_journeys_and_human_permission_guidance(self):
         text = (HUB_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(text.count("```text"), 7)
+        self.assertEqual(text.count("```text"), 8)  # the seven playbook journeys plus the one-command ticket analysis
         for playbook in ("rcid-bug", "jira-ticket-bug", "service-errors", "pr-review", "source-search", "ticket-review", "change-review"):
             self.assertIn(f"`{playbook}`", text)
         self.assertIn("If you omit the time window, the AI asks", text)

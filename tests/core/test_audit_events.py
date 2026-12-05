@@ -21,6 +21,9 @@ class AuditEventNamesTest(unittest.TestCase):
                 "tool.description.suspicious",
                 "tool.arguments.invalid",
                 "tool.pins.accepted",
+                "internal.session.opened",
+                "internal.session.closed",
+                "flow.run.state",
             },
         )
         for name in EVENT_NAMES:

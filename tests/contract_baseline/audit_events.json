@@ -1,4 +1,7 @@
 {
+  "FLOW_RUN_STATE": "flow.run.state",
+  "INTERNAL_SESSION_CLOSED": "internal.session.closed",
+  "INTERNAL_SESSION_OPENED": "internal.session.opened",
   "TOOLS_LIST_CHANGED_PUBLISHED": "tools.list_changed.published",
   "TOOL_ARGUMENTS_INVALID": "tool.arguments.invalid",
   "TOOL_DEFINITION_CHANGED": "tool.definition.changed",

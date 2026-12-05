@@ -1,0 +1,21 @@
+{
+  "id": "analyze-ticket",
+  "writes": false,
+  "steps": [
+    {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
+    {"id": "ticket", "agent": "ticket", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "source", "agent": "source", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "analyze", "agent": "analyst", "needs": ["ticket", "source"], "input": ["evidence", "kb"]}
+  ],
+  "optional_agents": [
+    {"agent": "data", "when": "the ticket names a table, column, view or stored procedure", "requires": ["env"]},
+    {"agent": "runtime", "when": "the ticket names an error, request ID or service failure",
+     "requires": ["env", "window_start", "window_end"]},
+    {"agent": "pr", "when": "the ticket links a pull request"}
+  ],
+  "description": "Read a Jira ticket, read the code it touches, and compare the two in the report standard of kb/standards/ticket-analysis.md.",
+  "requires": ["issue_key", "project"],
+  "gates": [],
+  "budget": {"max_seconds": 600, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 0},
+  "final_choices": ["implement", "investigate-more", "write-tests", "stop"]
+}

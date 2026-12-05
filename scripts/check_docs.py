@@ -11,7 +11,7 @@ It checks:
 - the settings keys against docs/settings.md;
 - the default children in config/hub.example.json: each has a repository address (what Setup clones), a contract, and every exposed tool listed in that contract;
 - that every playbook ID appears in README.md, docs/client-rules.md, playbooks/README.md, and the SKILL.md template;
-- that config/agents.example.json matches AGENT_ROLES;
+- that config/agents.example.json lists the ten agents (AGENT_NAMES);
 - a short list of retired wording.
 
 It prints file and line or the missing name, and exits 1 on any problem.
@@ -96,11 +96,11 @@ def _link_problem(path: Path, target: str) -> str | None:
 
 
 def runtime_doc_problems() -> list[str]:
-    from batonworks.llm.config import AGENT_ROLES
+    from batonworks.llm.config import AGENT_NAMES
 
     servers = json.loads((ROOT / "config" / "hub.example.json").read_text(encoding="utf-8"))["servers"]
     needed = [DOCS / "client-rules.md", *(ROOT / "contracts" / f"{sid}.md" for sid in servers),
-              *(ROOT / "skills" / f"{role}.md" for role in AGENT_ROLES)]
+              *(ROOT / "skills" / f"{name}.md" for name in AGENT_NAMES)]
     return [f"the Hub loads {path.relative_to(ROOT).as_posix()} at runtime, but it is missing"
             for path in needed if not path.is_file()]
 
@@ -252,11 +252,11 @@ def playbook_catalog_problems() -> list[str]:
 
 
 def agent_config_problems() -> list[str]:
-    from batonworks.llm.config import AGENT_ROLES
+    from batonworks.llm.config import AGENT_NAMES
 
     roles = set(json.loads((ROOT / "config" / "agents.example.json").read_text(encoding="utf-8")).get("agents", {}))
-    return ([f"agent role {role} is missing from config/agents.example.json" for role in sorted(set(AGENT_ROLES) - roles)]
-            + [f"config/agents.example.json lists unknown role {role}" for role in sorted(roles - set(AGENT_ROLES))])
+    return ([f"agent {name} is missing from config/agents.example.json" for name in sorted(set(AGENT_NAMES) - roles)]
+            + [f"config/agents.example.json lists unknown agent {name}" for name in sorted(roles - set(AGENT_NAMES))])
 
 
 def all_problems() -> list[str]:

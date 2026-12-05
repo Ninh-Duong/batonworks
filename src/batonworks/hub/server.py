@@ -44,8 +44,10 @@ from ..core.client_profiles import ClientProfileCatalog, load_client_profiles
 from ..core.clients import request_client_name
 from .results.condense import RuleCondenser
 from .children.config_sources import ConfigSources, gaps_after_reports
-from ..core.config import HubConfig, ServerConfig, ToolRoute
+from ..core.config import KB_ROOT, HubConfig, ServerConfig, ToolRoute
 from .events import HubEvents
+from .internal_sessions import InternalSessions
+from .kb import KB_TOOLS, KnowledgeBase
 from ..core.extensions import ActivitySource, CallObserver, PlanAssistant, ResultCondenser, empty_activity
 from ..core.extensions import ProcessingEvent, ProcessingObserver, ToolProvider, emit_processing
 from .results.full_results import FullResultStore
@@ -108,7 +110,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         playbooks: Mapping[str, Playbook] | None = None, projects: Mapping[str, ProjectConfig] | None = None,
         client_profiles: ClientProfileCatalog | None = None, shared_service: bool = False,
         processing_observer: ProcessingObserver | None = None, pin_path: Path | None = None,
-        plan_path: Path | None = None,
+        plan_path: Path | None = None, kb_root: Path | None = None,
     ) -> None:
         self.config = config
         self.audit = audit
@@ -121,6 +123,8 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         self.observers: tuple[CallObserver, ...] = ()
         self.activity_source: ActivitySource | None = None
         self.processing_observer = processing_observer
+        self.kb = KnowledgeBase(kb_root or KB_ROOT, settings.kb)
+        self.internal_sessions = InternalSessions()
         self.result_cache = ResultCache(max_entries=settings.cache.max_entries, max_bytes=settings.cache.max_bytes)
         self.child_opener: ChildOpener = open_child_client
         self.child_backoff = Backoff(
@@ -267,7 +271,9 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         if self.observers:
             self.notify_client(ctx)
         base = self._exposed_tools()
-        tools = [*base, _full_result_public_tool()] if self.full_results is not None else base
+        tools = [*base, *self.kb.tool_definitions()]
+        if self.full_results is not None:
+            tools.append(_full_result_public_tool())
         self.audit.write(
             "hub.tools.listed",
             request_id=str(ctx.request_id) if ctx.request_id is not None else None,
@@ -362,6 +368,8 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             return self._hub_status(request_id)
         if params.name == FULL_RESULT_TOOL and self.full_results is not None:
             return await self._call_full_result(arguments, request_id)
+        if params.name in KB_TOOLS:
+            return await self._call_kb(params.name, arguments, request_id)
         if params.name == PLAN_TOOL:
             plan_client = client_name if self.observers else request_client_name(ctx)
             return await self._create_plan(arguments, request_id, plan_client)

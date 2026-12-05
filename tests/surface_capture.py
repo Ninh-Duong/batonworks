@@ -30,6 +30,7 @@ from batonworks.core import config as hub_config
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.http import create_http_app
+from batonworks.flow.flow_tools import FlowTools
 from batonworks.hub.server import HubRuntime, create_mcp_server
 from batonworks.core.settings import PolicySettings, ProtocolSettings, Settings
 
@@ -84,7 +85,7 @@ async def _list_hub_tools(root: Path) -> list[dict[str, Any]]:
     try:
         async with AsyncExitStack() as stack:
             await runtime.connect(stack)
-            server = create_mcp_server(runtime)
+            server = create_mcp_server(runtime, [FlowTools(None, None)])  # the definitions need no engine
             async with Client(server, mode="auto") as client:
                 listed = await client.list_tools()
     finally:

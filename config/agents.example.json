@@ -1,12 +1,16 @@
 {
   "version": 1,
-  "_comment": "provider is one of: openai, gemini, anthropic, opencode. base_url is only for opencode (empty uses the default address). Replace each <SET_BY_USER> to turn a role on.",
+  "_comment": "One entry per agent. provider is one of: openai, gemini, anthropic, opencode. base_url is only for opencode (empty uses the default address). Replace each <SET_BY_USER> to turn an agent on. The writer is the coding CLI that edits the run's worktree: runner is claude-code or codex, and model is optional. The code-reviewer's model must differ from the writer's. The old names coordinator, logs, sql and jira are still read for one release (analyst, runtime, data, ticket).",
   "agents": {
-    "coordinator": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
-    "logs": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "planner": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "ticket": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
     "source": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
-    "jira": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "data": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "runtime": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
     "pr": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
-    "sql": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" }
+    "analyst": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "test": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "writer": { "runner": "<SET_BY_USER>", "model": "" },
+    "code-reviewer": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" }
   }
 }

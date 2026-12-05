@@ -11,6 +11,7 @@ from typing import Any, Protocol
 from ..core.config import PRIVATE_ROOT
 from ..core.security.dpapi import default_protector
 from .activity_store import ActivityStoreMixin
+from .run_store import RUN_SCHEMA, RunStoreMixin
 
 
 JOB_STATES = {
@@ -104,7 +105,7 @@ class Protector(Protocol):
     def unprotect(self, data: bytes) -> bytes: ...
 
 
-class JobStore(ActivityStoreMixin):
+class JobStore(ActivityStoreMixin, RunStoreMixin):
     """SQLite metadata with DPAPI-protected request, summary and tool-result blobs."""
 
     def __init__(
@@ -141,6 +142,7 @@ class JobStore(ActivityStoreMixin):
 
     def _migrate(self) -> None:
         self._connection.executescript(_SCHEMA)
+        self._connection.executescript(RUN_SCHEMA)
         event_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(events)")}
         if "source_id" not in event_columns:
             self._connection.execute("ALTER TABLE events ADD COLUMN source_id TEXT")
@@ -553,6 +555,7 @@ class JobStore(ActivityStoreMixin):
         with self._lock, self._connection:
             cursor = self._connection.execute("DELETE FROM jobs WHERE expires_at<=?", (now,))
             self._connection.execute("DELETE FROM tool_calls WHERE started_at<?", (tool_call_cutoff,))
+            self._purge_runs(now)
             self._set_detail_cache(None)
             return cursor.rowcount
 

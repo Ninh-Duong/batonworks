@@ -38,3 +38,7 @@ logs/
 # Downloaded third-party sources, builds and models (created by preflight)
 vendor/*
 !vendor/README.md
+
+# batonworks runs: private project notes in the knowledge base, and one git worktree per write run
+kb/private/
+.batonworks/

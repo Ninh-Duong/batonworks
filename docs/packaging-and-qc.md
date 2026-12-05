@@ -69,7 +69,8 @@ It runs, in order, and stops at the first failure:
 4. `python scripts/check_leaks.py` — machine paths, real emails, private path components. The absolute-path rule does not apply under `.specify/` (generated Spec Kit tooling); emails and private paths are still checked there.
 5. `python scripts/check_code_standards.py` — English only, function length, every module imported by a test.
 6. `python scripts/check_docs.py` — the docs match the code: links and anchors, the docs the Hub loads at runtime, audit events, environment variables and routes against [reference.md](reference.md), `batonctl` commands, settings keys against [settings.md](settings.md), and retired wording.
-7. `python -m compileall -q src scripts tests`.
+7. `python scripts/check_agents.py` — the agent team's files: exactly ten skill files with unique responsibilities, one tool family for each reader, the right write scope and the line that tool output is data; every `pipelines/*.json` valid (steps, agents, gates, budgets below the `settings.flow` ceilings). See [agents-and-pipelines.md](agents-and-pipelines.md).
+8. `python -m compileall -q src scripts tests`.
 
 The unit tests run offline: child processes are fakes, upstream services, installers, and model SDKs are mocked, and no test writes to the checkout's `config/private/` or `logs/` (Hub subprocesses get temporary `BATONWORKS_PRIVATE_DIR` / `BATONWORKS_LOG_DIR`). `tests/app/test_stdio.py` always runs the Hub module over stdio with a fake child. Its launcher test, which runs `start.ps1` / `start.sh` in a fresh uv environment and therefore downloads every locked package (and uv itself when missing), runs only with `BATONWORKS_E2E=1`:
 

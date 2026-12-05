@@ -39,9 +39,11 @@ QC checks the following:
     {"id": "source", "agent": "source", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
     {"id": "analyze", "agent": "analyst", "needs": ["ticket", "source"], "input": ["evidence", "kb"]}
   ],
+  "description": "Read a Jira ticket, read the code it touches, and compare the two in the report standard.",
+  "requires": ["issue_key", "project"],
   "optional_agents": [
-    {"agent": "data", "when": "the ticket names a table, column, view or stored procedure"},
-    {"agent": "runtime", "when": "the ticket names an error, request ID or service failure"},
+    {"agent": "data", "when": "the ticket names a table, column, view or stored procedure", "requires": ["env"]},
+    {"agent": "runtime", "when": "the ticket names an error, request ID or service failure", "requires": ["env", "window_start", "window_end"]},
     {"agent": "pr", "when": "the ticket links a pull request"}
   ],
   "gates": [],
@@ -73,7 +75,7 @@ The template is `config/agents.example.json`. The new keys are additive, and the
 }
 ```
 
-- The old role names map to the new agent names: `coordinator` → `analyst`, `logs` → `runtime`, `sql` → `data`. The loader keeps accepting the old names for one release and reports them in `agent-status`. This changes key names in a private file, not environment variables.
+- The old role names map to the new agent names: `coordinator` → `analyst`, `logs` → `runtime`, `sql` → `data`, `jira` → `ticket`. The loader keeps accepting the old names for one release and reports them in `agent-status`. This changes key names in a private file, not environment variables.
 - `uv run python scripts/private_config.py agent-status` reports readiness per agent and the Writer/Code reviewer model conflict, without printing values.
 
 ## Report standard — `kb/standards/ticket-analysis.md`

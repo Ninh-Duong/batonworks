@@ -159,7 +159,7 @@ class EraChecks:
             first = await client.list_tools(cache_mode="bypass")
             second = await client.list_tools(cache_mode="bypass")
         names = [tool.name for tool in first.tools]
-        self.assertEqual(names, [*expected, "hub__get_full_result"])
+        self.assertEqual(names, [*expected, "kb__search", "kb__read", "hub__get_full_result"])
         self.assertEqual([tool.name for tool in second.tools], names)
         count = next(tool for tool in first.tools if tool.name == COUNT.exposed_name)
         self.assertEqual(count.annotations.model_dump(by_alias=True, exclude_none=True), READ_ONLY)

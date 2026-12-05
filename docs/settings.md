@@ -22,6 +22,7 @@ The values an operator may want to change live in one optional `settings` object
 - **Text and lists:** `policy.mode`, `policy.confirmPlaybook`, `policy.confirmExecution`, `protocol.validateArguments`, `protocol.toolExposure`, and `security.toolPinMode` take one of the listed words; `policy.healthCheckTools` takes a list of tool names.
 - **True or false:** `jobs.promptCache` and `security.redactResults` take `true` or `false`.
 - All values must be positive, except where the table gives another range.
+- **Old `jobs` keys:** `jobs.maxJobSeconds`, `jobs.maxChildCalls`, and `jobs.specialistMaxRounds` are read as `flow.maxSeconds`, `flow.maxCalls`, and `flow.maxRoundsPerAgent` when the `flow` key is not set. They keep working for one release.
 
 | Group | Key | Default | What it changes |
 |---|---|---|---|
@@ -69,6 +70,14 @@ The values an operator may want to change live in one optional `settings` object
 | `jobs` | `coordinatorSummaryChars` | `4000` | Longest summary the coordinator's answer keeps. |
 | `jobs` | `detailPageLimit` | `2000` | Default page size of `hub__get_job_detail` when the caller gives no `limit`. |
 | `jobs` | `questionMaxChars` | `5000` | Longest question `hub__submit_issue` accepts. |
+| `kb` | `maxFileBytes` | `262144` (256 KiB) | Largest file `kb__search` reads; a bigger one is skipped there, and `kb__read` still pages through it. |
+| `kb` | `searchLimit` | `10` | Matches `kb__search` returns when the caller gives no `limit` (`1` to `20`; the caller's `limit` is also at most `20`). |
+| `kb` | `readLines` | `200` | Lines `kb__read` returns when the caller gives no `limit` (`1` to `400`; the caller's `limit` is also at most `400`). |
+| `flow` | `maxSeconds` | `900` | The longest one pipeline run may take; a run that reaches it stops with a partial result. A pipeline file may set a lower value, never a higher one. Replaces `jobs.maxJobSeconds`, which is still read when this key is not set (for one release). |
+| `flow` | `maxCalls` | `30` | Child tool calls one pipeline run may make. Replaces `jobs.maxChildCalls` the same way. |
+| `flow` | `maxRoundsPerAgent` | `8` | Model rounds one agent may take in a run. Replaces `jobs.specialistMaxRounds` the same way. |
+| `flow` | `reviewRounds` | `2` | Writer and Code reviewer rounds in `ticket-to-pr` before the loop stops and asks the user (`0` or more). |
+| `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user; then the run ends with the "what next" question. |
 | `batch` | `maxCalls` | `8` | Most calls in one `hub__batch` (at least 2); the tool's schema follows it. |
 | `batch` | `maxPerChild` | `8` | Most calls of one batch that one child serves at the same time. |
 | `batch` | `timeoutSeconds` | `120` | Time the whole batch may take; a call still running is cancelled and reported. |

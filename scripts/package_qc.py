@@ -17,6 +17,7 @@ OFFLINE_CHECKS = (
     ("leak check", ("scripts/check_leaks.py",)),
     ("code standards", ("scripts/check_code_standards.py",)),
     ("docs check", ("scripts/check_docs.py",)),
+    ("agents check", ("scripts/check_agents.py",)),
     ("compile check", ("-m", "compileall", "-q", "src", "scripts", "tests")),
 )
 

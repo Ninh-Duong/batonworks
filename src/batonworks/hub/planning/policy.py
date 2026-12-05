@@ -106,6 +106,8 @@ class PlanCatalog:
     projects: Mapping[str, ProjectConfig] = field(default_factory=dict)
     max_window_hours: int = 168
     policy_settings: PolicySettings = field(default_factory=PolicySettings)
+    # True only for a registered in-process session (research R2): it may plan for the Hub's own tools, `servers: []`.
+    internal: bool = False
 
 
 @dataclass
@@ -447,6 +449,8 @@ def _servers(arguments: Mapping[str, Any], catalog: PlanCatalog, playbook: Playb
     """The planned children: those given, else the playbook's; each known, and within the playbook."""
     known = sorted({facts.server_id for facts in catalog.tools.values()})
     given = arguments.get("servers")
+    if catalog.internal and given == [] and playbook is None:
+        return []
     servers = _strings(given, "servers") if given is not None or playbook is None else list(playbook.servers)
     allowed = known if playbook is None else [server for server in playbook.servers if server in known]
     unknown = [server for server in servers if server not in allowed]

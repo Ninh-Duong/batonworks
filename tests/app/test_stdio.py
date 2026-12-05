@@ -91,7 +91,7 @@ class StdioCompatibilityTest(unittest.TestCase):
         async with asyncio.timeout(timeout):
             async with Client(stdio_client(params)) as client:
                 tools = await client.list_tools()
-                self.assertEqual([tool.name for tool in tools.tools], ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "fake__echo_unicode", "hub__get_full_result"])
+                self.assertEqual([tool.name for tool in tools.tools], ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "fake__echo_unicode", "kb__search", "kb__read", "hub__get_full_result"])
                 self.assertTrue(tools.tools[0].annotations.read_only_hint)
                 status = await client.call_tool("hub__status", {})
                 self.assertFalse(status.is_error)

@@ -19,7 +19,7 @@ from batonworks.core.settings import ProtocolSettings, Settings
 BETA = ToolRoute("feature", "beta-server", "beta", "beta-server__beta")
 ALPHA = ToolRoute("feature", "alpha-server", "alpha", "alpha-server__alpha")
 ZETA = ToolRoute("feature", "alpha-server", "zeta", "alpha-server__zeta")
-
+KB_TOOLS = ["kb__search", "kb__read"]  # the Hub's own read-only knowledge tools come after the children
 
 
 
@@ -50,7 +50,7 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
     async def test_hub_tools_first_then_children_in_config_order_sorted_by_name(self) -> None:
         self.assertEqual(
             await self.listed(),
-            ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "beta-server__beta", "alpha-server__alpha", "alpha-server__zeta"],
+            ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "beta-server__beta", "alpha-server__alpha", "alpha-server__zeta", *KB_TOOLS],
         )
 
     async def test_full_result_tool_stays_after_the_child_tools(self) -> None:
@@ -59,7 +59,7 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
             await self.listed(),
             [
                 "hub__status", "hub__plan", "hub__batch", "hub__workflow",
-                "beta-server__beta", "alpha-server__alpha", "alpha-server__zeta", "hub__get_full_result",
+                "beta-server__beta", "alpha-server__alpha", "alpha-server__zeta", *KB_TOOLS, "hub__get_full_result",
             ],
         )
 
@@ -88,7 +88,7 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(runtime.events.close)
 
         before = [t.name for t in (await runtime.list_tools(SimpleNamespace(request_id=1), None)).tools]
-        self.assertEqual(before, ["hub__status", "hub__plan", "hub__batch", "hub__workflow"])
+        self.assertEqual(before, ["hub__status", "hub__plan", "hub__batch", "hub__workflow", *KB_TOOLS])
 
         res = await runtime.call_tool(
             SimpleNamespace(request_id=2, session=None),
@@ -100,7 +100,7 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
         after = [t.name for t in (await runtime.list_tools(SimpleNamespace(request_id=3), None)).tools]
         self.assertEqual(
             after,
-            ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "alpha-server__alpha", "alpha-server__zeta"],
+            ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "alpha-server__alpha", "alpha-server__zeta", *KB_TOOLS],
         )
 
 

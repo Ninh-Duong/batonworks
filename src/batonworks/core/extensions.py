@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
-from typing import Any, Literal, Protocol, get_args
+from typing import Any, Literal, Protocol, get_args, runtime_checkable
 from collections.abc import Callable
 
 from mcp.types import CallToolResult, Tool
@@ -107,6 +107,7 @@ async def processing_step(
     return result
 
 
+@runtime_checkable
 class ToolProvider(Protocol):
     """Extra MCP tools that another part serves through the hub. `app` installs the providers at start."""
 

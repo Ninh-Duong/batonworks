@@ -83,6 +83,9 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `tools.list_changed.published` | INFO | The tool set or a tool definition changed, and the Hub published `notifications/tools/list_changed`: `tools_count`. A publish with no listener is still audited as published (no client may hold a listen stream). Bursts inside `protocol.listChangedDebounceSeconds` produce one line. |
 | `tool.definition.changed` | WARNING | A child's tool definition no longer matches its pin (`security.toolPinMode` `warn` or `enforce`): `server` and `tool` only, never the definition. In `enforce` mode the changed tool is omitted from routes until accepted. |
 | `tool.pins.accepted` | INFO | An operator explicitly accepted changed tool definitions via admin API or `batonctl pins`: `server` and `count`, never the definitions. |
+| `internal.session.opened` | INFO | An agent of a run opened its in-process session on the Hub (`app/hub_session.py`): `run_id` and `agent`. |
+| `internal.session.closed` | INFO | That session ended: `run_id` and `agent`. |
+| `flow.run.state` | INFO | A pipeline run changed state (`flow/engine.py`): `run_id`, `from_state`, `to_state`, and `partial` or `failed` when it set them. Never the request, the evidence or the report. |
 | `tool.description.suspicious` | WARNING | A tool description has hidden Unicode characters or is longer than `security.maxDescriptionChars`: `server`, `tool`, and `reason`. Never the description text. In `enforce` mode hidden Unicode blocks routing. |
 | `tool.arguments.invalid` | WARNING | A call's arguments do not match the child's input schema (`protocol.validateArguments` `warn` or `enforce`): `server`, `tool`, and the field paths. Never the values. In `enforce` mode the call is denied before reaching the child. |
 | `hub.started` / `hub.stopped` | INFO | Lifecycle. |
@@ -120,6 +123,8 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `launch.file.invalid` | WARNING | `config/private/launch.json` could not be read, decoded, parsed, or deleted (`error_type`). The Hub starts in fast mode. |
 | `extension.observer.failed` | ERROR | An extension observer raised; only `error_type` is logged and the tool call continues. |
 | `activity.persist.failed` / `activity.persist.dropped` | ERROR / WARNING | The activity UI could not write its batched call records, or dropped records because its queue was full. Only shown with `-Ui`. |
+
+Every event that an agent's call writes, from its plan to its last tool call, also carries `run_id` and `agent` (never arguments or results). The Hub honors only a session that it registered itself: a client that claims to be an agent, over HTTP or stdio, gets neither the tags nor the skipped playbook offer ([research R2](../specs/011-batonworks-restructure/research.md)).
 
 In the job timeline (SQLite, not this log), `tool.call.reused` marks an identical call that an investigation job answered from its earlier result and evidence ID; `agent.timed_out` marks a specialist stopped at the job time limit, and `approval.expired` a pending write whose window ended. `hub.started` of the shared service also lists the loaded `extensions`, empty in the default fast mode; the stdio Hub's carries `config`, `servers`, and `tool_count` instead. The result cache lives only in the Hub process memory and is cleared on restart; it never writes tool results to disk. It stores only results that pass the Hub's failure check: not `is_error`, and a first text block that does not start with `❌` or `Error:`. A successful or failed call to a tool without `readOnlyHint=true` drops that child's cached results.
 

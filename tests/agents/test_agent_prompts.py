@@ -4,10 +4,12 @@ import unittest
 
 from batonworks.agents.specialists import ROLE_PREFIXES
 from batonworks.core.config import HUB_ROOT
+from batonworks.llm.config import LEGACY_NAMES
 
 
 def _prompt(role: str) -> str:
-    return (HUB_ROOT / "skills" / f"{role}.md").read_text(encoding="utf-8")
+    """The skill file of a role (a role keeps the name its agent was renamed from)."""
+    return (HUB_ROOT / "skills" / f"{LEGACY_NAMES.get(role, role)}.md").read_text(encoding="utf-8")
 
 
 class AgentPromptsTest(unittest.TestCase):

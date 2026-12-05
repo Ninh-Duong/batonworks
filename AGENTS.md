@@ -17,6 +17,7 @@ This repo is maintained entirely by AI agents. These rules are mandatory. Text r
 | Build the desktop app's installer | Run `uv run --isolated --group build python scripts/build_desktop.py` (see [docs/desktop-app.md → Build the installer](docs/desktop-app.md#build-the-installer)). Never commit `build/` or `dist/`. |
 | Turn client tracking, a child MCP, or a sign-in task on or off | The user does it in the desktop app (⚙ Settings → Hub / MCPs). From the command line, use `batonctl autostart -Target hub -State on\|off` for the Hub's sign-in task; the app's own sign-in entry is in its Settings. |
 | Turn the local BitNet AI on or off, or change it | The user switches it in the desktop app; see [docs/bitnet.md](docs/bitnet.md). |
+| Change an agent, its prompt, the report format, the knowledge base, or a pipeline | Follow [docs/agents-and-pipelines.md](docs/agents-and-pipelines.md): an agent's prompt is only `skills/<agent>.md`, the report standard is `kb/standards/ticket-analysis.md`, a pipeline is `pipelines/<id>.json`, and `scripts/check_agents.py` (run by `package_qc.py`) checks them. No agent writes to `kb/`, and no tool approves a gate. |
 | Change the Hub's code or docs | Read the rest of this file first. |
 | Plan a feature, or implement one planned earlier | Use Spec Kit: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`. Artifacts live in [specs/](specs/), one folder per feature. Carry out an approved plan there as written, without re-discussing its decisions. |
 

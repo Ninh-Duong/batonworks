@@ -1,5 +1,6 @@
 {
   "console_scripts": {
+    "baton": "batonworks.app.cli:main",
     "batonworks": "batonworks.app.stdio:main",
     "batonworks-bridge": "batonworks.hub.bridge:main",
     "batonworks-service": "batonworks.app.service:main"
