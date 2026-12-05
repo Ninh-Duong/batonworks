@@ -2,7 +2,7 @@
 
 **Feature Branch**: `011-batonworks-restructure`
 **Created**: `2026-12-04`
-**Status**: `Implemented` (AC-1 to AC-10 verified; AC-11 waits for `smoke.py` to pass its two upstream checks, `logs` and `sqlserver`, which the user confirms)
+**Status**: `Implemented`
 **Input**: User request of 2026-12-04, after a research pass on multi-agent coding setups. The user wants mcp-hub renamed to `batonworks` and reorganized as one personal repository with clearly separated parts. It gains a team of single-skill agents. On a free-text command they analyze a Jira ticket, report in the user's own format and then ask what to do next. Coding work runs through an isolated test agent, a single writer and an independent reviewer, under two approvals by the user.
 
 ## Executive Summary
@@ -382,7 +382,7 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - [x] **AC-8**: The existing playbook and policy tests pass unchanged apart from the package name. `hub__plan` results are equal before and after.
 - [x] **AC-9**: The migration test on a fake profile converts the client configs, tasks and data folders, lists the manual items, and changes nothing on a second run.
 - [x] **AC-10**: `git grep -i -E "mcp[-_]hub"` matches only migration code and its tests, `docs/history/`, `specs/` and former-name notes, in batonworks, and only the former-name note in each child repository. `tests/repo/test_old_name_gone.py` enforces the list.
-- [ ] **AC-11**: `package_qc.py` and `smoke.py` pass under the new name, with coverage at or above 85%.
+- [x] **AC-11**: `package_qc.py` and `smoke.py` pass under the new name, with coverage at or above 85%.
 
 ## Success Criteria
 

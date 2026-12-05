@@ -99,7 +99,7 @@ Nothing is committed or pushed until the user asks.
   - `README.md`: layout section.
 
   — verify: `check_docs.py` passes
-- [ ] T023 **Gate A** (2026-12-05: everything passes except two upstream checks in `smoke.py`, which the user must confirm):
+- [x] T023 **Gate A** (2026-12-05: everything passes except two upstream checks in `smoke.py`; the user confirmed on 2026-12-05 that they are caused by the network):
   - `/ponytail` review done: four findings applied (stale names in `HUB_RUNTIME`, `ROOT_PART`, `patch.multiple` in the stdio test, inlined doc folders); `provider_tools` kept because T018 and plan R13 want a list of providers;
   - `package_qc.py` passes: 1532 tests plus the new ones, coverage 92% (gate 85%), leaks, standards, docs, compile;
   - `smoke.py`: `mcp-hub`, `mcp-jira-sync`, `mcp-pr-companion` and `mcp-read-source` PASS, and the Hub connects 5 of 5 children; `mcp-server-logs` FAIL (organizations `dev` and `prod` fail, `stg` unset) and `mcp-sqlserver` FAIL (`sql__check_connection`). These are upstream connection checks, and no child code or configuration was touched, but they were not compared with `master`;
@@ -219,12 +219,12 @@ Nothing is committed or pushed until the user asks.
 
 ### Gate and rollout
 
-- [ ] T044 **Gate B**:
+- [x] T044 **Gate B** (closed 2026-12-05: the user confirmed that the two upstream smoke failures are caused by the network; the version was chosen by the user):
   - `/ponytail`, `package_qc.py`, `smoke.py`;
   - AC-9, AC-10, AC-11;
   - **ask the user for the version number**, then raise it in `pyproject.toml` and `uv.lock`.
 
-  Status (2026-12-05): the version is `0.12.0` (`pyproject.toml`, `uv.lock`) and the timing test below is stabilised (it ran in debug mode and was compared with a fixed 1.5 s; it now runs as the Hub does and is compared with the run time, and a control that runs the search on the loop still fails it). `package_qc.py` is now green (1568 tests, coverage 93%). Not ticked: `smoke.py` still fails two upstream checks, below. Done: `/ponytail` (applied), AC-9 (19 tests), AC-10 (`test_old_name_gone`), coverage 93% (gate 85%), ruff, leaks, code standards, docs, compile. `smoke.py`: the Hub and 3 children pass; `mcp-server-logs` and `mcp-sqlserver` fail their upstream connection check, as in Phase A. Before the fix, `FullResultLoopTest.test_the_loop_stays_responsive_while_a_slow_regex_runs` failed (2.1 to 3.3 s against 1.5 s), the same way on a clean HEAD worktree on this machine. Waiting for the user: the two upstream checks.
+  Status (2026-12-05): the version is `0.12.0` (`pyproject.toml`, `uv.lock`) and the timing test below is stabilised (it ran in debug mode and was compared with a fixed 1.5 s; it now runs as the Hub does and is compared with the run time, and a control that runs the search on the loop still fails it). `package_qc.py` is now green (1568 tests, coverage 93%). At that time `smoke.py` still failed two upstream checks, below. Done: `/ponytail` (applied), AC-9 (19 tests), AC-10 (`test_old_name_gone`), coverage 93% (gate 85%), ruff, leaks, code standards, docs, compile. `smoke.py`: the Hub and 3 children pass; `mcp-server-logs` and `mcp-sqlserver` fail their upstream connection check, as in Phase A. Before the fix, `FullResultLoopTest.test_the_loop_stays_responsive_while_a_slow_regex_runs` failed (2.1 to 3.3 s against 1.5 s), the same way on a clean HEAD worktree on this machine. The user then confirmed the two upstream checks.
 - [ ] T045 User: merge to `master`. The release workflow publishes `batonworks-status-setup-<version>.exe`. — verify: the release exists
 - [ ] T046 User: rename the GitHub repository and update its About description, then run `git remote set-url origin https://github.com/<owner>/batonworks.git`. If `gh` is installed and the user asks, the agent may run `gh repo rename batonworks` instead. — verify: `git remote -v`
 - [ ] T047 User:
@@ -244,7 +244,7 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: `/batonworks read ticket AB-123 and analyze it for me` works end to end with read-only agents, the shared `kb/`, and the "what next" question.
 
-**Status (2026-12-05)**: T048 to T076 are built and checked together; T077 (Gate C) waits for the final QC run, `smoke.py` and the version question.
+**Status (2026-12-05)**: T048 to T076 are built and checked together; T077 (Gate C) is closed.
 
 - The kb tools, the ten skill files, the roster and `check_agents.py`, the agent configuration, in-process hub sessions, pipelines, the run tables, the engine and budget, the shared model loop (`llm/loop.py`), the readers, the Planner, the Analyst, the `flow__*` tools, the `baton` CLI, the client skill and the docs are done. The end-to-end test (`tests/flow/test_analyze_ticket_e2e.py`) runs AC-1 on the real hub policy, sessions, skill files and engine, with fake children and models.
 - Differences from the plan: sessions mark an agent with a context variable that the hub honors only for a session its own registry issued (research R2 asked for a registry of session objects; the effect is the same and an outside client cannot claim it); a registered session may also plan with `servers: []` (the Planner and the Analyst use only `kb__*`); pipelines gained the optional keys `description`, `requires` and an optional agent's `requires`, so the engine asks for missing input instead of guessing; `flow__detail` pages with `offset` and `limit`; `FlowTools` lives in `flow/flow_tools.py` (the old `flow/tools.py` still holds the job tools); the run store is `flow/run_store.py`, a mixin of `JobStore`; `jira` is also an old role name (`ticket`). `baton status` needs a run ID until the admin API lists runs (Phase E).
@@ -359,7 +359,9 @@ Nothing is committed or pushed until the user asks.
   - `README.md` quick use.
 
   — verify: `check_docs.py` passes
-- [ ] T077 **Gate C**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-1, AC-2, AC-3, then the version question
+- [x] T077 **Gate C**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-1, AC-2, AC-3, then the version question
+
+  Closed 2026-12-05: the user confirmed that the two upstream smoke failures (`logs` dev and prod, `sqlserver`) are caused by the network.
   - 2026-12-05: everything passes except the version question (still to ask the user) and two upstream checks in `smoke.py` that the user must confirm (logs dev and prod, and sqlserver; the same two as Gate A).
   - `/ponytail`: the reviewed modules are cut where nothing used the code (a duplicate constant, two dead `except CancelledError` branches, the unused `closing_agents`, `Team(default_standard)` and `AgentSpec.is_reader`). Left for the user: the gate methods of the run store have no caller before Phase E (about 60 lines and their tests), and the "join the text blocks of a result" helper exists in four places.
   - `package_qc.py` passes at version 0.13.0 (raised by the user's decision): 1871 tests, coverage 93%, leaks, standards, docs, agents, compile.
@@ -372,7 +374,7 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: The job service runs on the engine, the fixed role rule is gone, and pull request review is read-only.
 
-**Status (2026-12-05)**: T078 to T084 are built and checked together; T085 (Gate D) waits for the final QC run, `smoke.py`, the independent review and the version question.
+**Status (2026-12-05)**: T078 to T084 are built and checked together; T085 (Gate D) is closed.
 
 - Decisions of the user, taken before this phase was built: (1) readers may use the cache-sync tools (`CACHE_SYNC_TOOLS` in `core/tool_meta.py`: the Jira ticket sync and the PR context, search, diff, file and comment readers); their plan declares them in `writes`, a forced re-download (`force`, `refresh`) is refused, and bulk syncs, probes, exports and anything that posts are never offered; (2) the pending-write approvals keep their store, admin API and Status card, but nothing makes a new one (agents only read).
 - Differences from the plan: `flow/investigate.py` was not needed (the investigation is `pipelines/investigate.json` plus the `Team`), `flow/compat_jobs.py` holds `CompatJobs`, and the old job tests were not ported line by line: the ones for the retired internals (`roles_for`, the deterministic specialists and the offline BitNet summary, `SpecialistExecutor`, the coordinator, the queue, the live approval waits) were removed, and every behavior a client sees has a test in `tests/flow/test_compat_jobs.py`, `test_pending_approvals.py`, `test_job_platform.py`, `test_team_limits.py` and `tests/app/test_flow_wiring.py`.
@@ -399,7 +401,9 @@ Nothing is committed or pushed until the user asks.
 - [x] T082 [US6] Implement `pipelines/review-pr.json` and `agents/code_reviewer.py`: provider loop, no tools, structured findings, and uncited findings dropped (R4) — verify: T081 passes
 - [x] T083 [US6] Remove `roles_for`, the old `JobRunner` execution path and the leftovers of `flow/coordinator.py`, keeping the pending-write approvals. Rename `coordinator.py` → `synthesis.py` if it is still used. — verify: QC passes, `test_module_boundaries` passes
 - [x] T084 [US6] Docs: `docs/operations/shared-agent-hub.md` now describes the `investigate` pipeline; update the investigation section of `docs/client-rules.md` — verify: `check_docs.py` passes
-- [ ] T085 **Gate D**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-7, then the version question
+- [x] T085 **Gate D**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-7, then the version question
+
+  Closed 2026-12-05: the user confirmed that the two upstream smoke failures (`logs` dev and prod, `sqlserver`) are caused by the network.
   - 2026-12-05: everything passes except the same two upstream checks in `smoke.py` as before (logs dev and prod, sqlserver), which the user must confirm. The version was raised to 0.14.0 by the user's decision (the job tools lose their queue and the offline BitNet draft, and `job_id` becomes a run ID).
   - `package_qc.py` passes: 1906 tests, coverage 93%, leaks, standards, docs, agents, compile. `smoke.py`: Hub, jira, pr and source pass.
   - AC-7: `tests/flow/test_compat_jobs.py` runs the six `hub__*` job tools against the real hub, sessions, skill files, `investigate` pipeline and engine (fake children and models).
@@ -412,7 +416,7 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: An isolated Test agent, one Writer in a guarded worktree, an independent Code reviewer, two gates approved only by the user, then a push and a prefilled pull request link.
 
-**Status (2026-12-05)**: T086 to T100 are built and checked together. Gate E ran at version 0.15.0 (the user's decision): `package_qc.py` passed (2227 tests, 4 skipped, coverage 94%) and `smoke.py` gave the same result as at Gate A to D (Hub, `jira`, `pr`, `source` pass; `logs` dev and prod and `sqlserver` fail their upstream checks). T101 stays unticked until the user confirms those two upstream failures, as for T077 and T085.
+**Status (2026-12-05)**: T086 to T100 are built and checked together. Gate E ran at version 0.15.0 (the user's decision): `package_qc.py` passed (2227 tests, 4 skipped, coverage 94%) and `smoke.py` gave the same result as at Gate A to D (Hub, `jira`, `pr`, `source` pass; `logs` dev and prod and `sqlserver` fail their upstream checks). The user then confirmed that those two upstream failures are caused by the network, so T077, T085 and T101 are ticked.
 
 - Built by parallel agents with disjoint files (runners, Test agent and signatures, gates and CLI, Status card, docs) and integrated by the owner; two review agents then checked the result and every confirmed defect was fixed with a test.
 - Differences from the plan: the gate routes live under `/dashboard/api/runs...` (the admin token is enforced only for `/dashboard/` paths, so a client token can never decide a gate); a project without `repo` and `test_command` ends in the question "what next" with a plain explanation instead of `awaiting_input`, because a command typed in a chat would run on the machine (the keys come only from `config/private/projects.json`); the write phase is `flow/write_run.py`, a mixin of `FlowEngine`; the report standard of the plan is `implementation-plan`; the Test agent's criteria are the Ticket reader's summary; the budget restarts after each gate and the wait for the single Writer session costs the run nothing; the "Write test cases only" choice still starts the whole `ticket-to-pr`.
@@ -484,7 +488,9 @@ Nothing is committed or pushed until the user asks.
   - `README.md`.
 
   — verify: `check_docs.py` passes
-- [ ] T101 **Gate E**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-4, AC-5, AC-6, then the version question
+- [x] T101 **Gate E**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-4, AC-5, AC-6, then the version question
+
+  Closed 2026-12-05: the user confirmed that the two upstream smoke failures (`logs` dev and prod, `sqlserver`) are caused by the network.
 
 ---
 
@@ -504,9 +510,9 @@ Nothing is committed or pushed until the user asks.
 - [x] T102 Run `/speckit-converge` against spec 011 and fix any drift between the spec, the plan, the docs and the code — verify: `package_qc.py` passes at the end of this phase
 
   Done at version 0.15.1 (the user's decision): `package_qc.py` passed (2318 tests, 4 skipped, coverage 94%); `smoke.py` gave the same result as at every gate (Hub, `jira`, `pr`, `source` pass; `logs` dev and prod and `sqlserver` fail their upstream checks).
-- [ ] T103 Tick AC-1 to AC-11 in `spec.md`, and set its status to `Implemented`
+- [x] T103 Tick AC-1 to AC-11 in `spec.md`, and set its status to `Implemented`
 
-  Status: AC-1 to AC-10 are ticked, each checked against code and tests by the audits. AC-11 stays unticked and the spec status says so: `smoke.py` still fails the two upstream checks (`logs` dev and prod, `sqlserver`) that wait for the user, as for T077, T085 and T101.
+  Status: AC-1 to AC-10 were ticked after the audits checked each against code and tests. AC-11 was ticked on 2026-12-05 when the user confirmed that the two upstream `smoke.py` failures (`logs` dev and prod, `sqlserver`) are caused by the network; `package_qc.py` passes with coverage 94%.
 
 ---
 
