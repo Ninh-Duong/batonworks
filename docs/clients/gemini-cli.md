@@ -1,34 +1,34 @@
 # Gemini CLI
 
-Do the general procedure in [../connecting-a-client.md](../connecting-a-client.md), and use this file for steps 6–8. `<P>` = the mcp-hub repo's absolute path, with forward slashes. Facts were checked against the official docs on 2026-10-19. Since 2026-06-18, Gemini CLI has been replaced by the Antigravity CLI for unpaid-tier and Google One users; if that applies to the user, use [antigravity.md](antigravity.md).
+Do the general procedure in [../connecting-a-client.md](../connecting-a-client.md), and use this file for steps 6–8. `<P>` = the batonworks repo's absolute path, with forward slashes. Facts were checked against the official docs on 2026-10-19. Since 2026-06-18, Gemini CLI has been replaced by the Antigravity CLI for unpaid-tier and Google One users; if that applies to the user, use [antigravity.md](antigravity.md).
 
 ## 1. MCP entry
 - **File:** `~/.gemini/settings.json` (global) or `.gemini/settings.json` in the user's workspace. The top-level key is `mcpServers`, with no `type`; a `command` key means stdio:
   ```json
-  { "mcpServers": { "mcp-hub": {
+  { "mcpServers": { "batonworks": {
       "command": "powershell",
       "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "<P>/scripts/start.ps1", "-Bridge", "-ClientName", "Gemini CLI"] } } }
   ```
   macOS/Linux: `"command": "bash", "args": ["<P>/scripts/start.sh"]`.
-- `gemini mcp add -s user mcp-hub <command> [args...]` also works. Editing the file is safer when the args start with `-`.
+- `gemini mcp add -s user batonworks <command> [args...]` also works. Editing the file is safer when the args start with `-`.
 - `timeout` there is a per-request timeout (default 600000 ms), not a startup timeout.
 
 ## 2. Always-on rule
 - Not needed. Gemini CLI appends MCP server instructions to its system instructions, and the Hub's instructions include the rules.
 - Do not add the rule to `~/.gemini/GEMINI.md`. Antigravity also reads that file, so the rules would be duplicated there.
 
-## 3. The `/mcp-hub` command
-- **Install:** copy `<P>/docs/clients/templates/mcp-hub.toml` to `~/.gemini/commands/mcp-hub.toml`. That gives `/mcp-hub <server-id> <task>`, with the input substituted into `{{args}}`.
+## 3. The `/batonworks` command
+- **Install:** copy `<P>/docs/clients/templates/batonworks.toml` to `~/.gemini/commands/batonworks.toml`. That gives `/batonworks <server-id> <task>`, with the input substituted into `{{args}}`.
 - Gemini CLI also shows the Hub's MCP prompts natively as `/<server-id>`, e.g. `/mcp-server-logs --task="list services in dev"`.
-- Skills (`~/.agents/skills`) are triggered by the model here, not by `/`. The TOML command is what gives you `/mcp-hub`.
+- Skills (`~/.agents/skills`) are triggered by the model here, not by `/`. The TOML command is what gives you `/batonworks`.
 
 ## 4. Reload and verify
 1. `/mcp reload`, then `/commands reload`. Check with `gemini mcp list` or `/mcp list`.
-2. `/mcp-hub mcp-server-logs list the services in dev` uses only `logs__*` tools, with `env: "dev"`.
+2. `/batonworks mcp-server-logs list the services in dev` uses only `logs__*` tools, with `env: "dev"`.
 
 ## 5. Daily use
 - Call `hub__status` to see the automatically detected sibling MCPs and readiness before choosing a child.
-- `/mcp-hub <server-id> <task>`, `/<server-id> --task="…"`, or `mcp-hub:<server-id> <task>` as plain text.
+- `/batonworks <server-id> <task>`, `/<server-id> --task="…"`, or `batonworks:<server-id> <task>` as plain text.
 - Built-in execution profile: `gemini-cli` (`inline`, `single_agent`, with `inherit`/`gemini-2.5-pro`/`gemini-2.5-flash`). Customize models in `config/private/client_profiles.json` and verify with `uv run python scripts/private_config.py client-status`.
 
 ## 6. Logs and quirks

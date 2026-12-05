@@ -1,12 +1,12 @@
-# Shared by setup.ps1, hubctl.ps1, and start.ps1 (dot-sourced; it defines functions only and changes nothing when loaded).
+# Shared by setup.ps1, batonctl.ps1, and start.ps1 (dot-sourced; it defines functions only and changes nothing when loaded).
 # Windows PowerShell 5.1 reads a BOM-less script as ANSI, so this file is ASCII only.
 #
 # - Write-SetupLine / Start-SetupLog: one timestamped line on the console and in logs\setup-<time>.log. The log's
-#   path travels in the MCP_HUB_SETUP_LOG variable, so hubctl.ps1 (started by Setup) writes to the same file. The log
-#   context is [<step>/<sub-step>]; the step number travels in MCP_HUB_SETUP_STEP.
+#   path travels in the BATONWORKS_SETUP_LOG variable, so batonctl.ps1 (started by Setup) writes to the same file. The log
+#   context is [<step>/<sub-step>]; the step number travels in BATONWORKS_SETUP_STEP.
 # - Invoke-Streamed: runs a hidden process and shows its stdout and stderr line by line, with a heartbeat when it is quiet.
 # - Resolve-SetupFailure: turns a failure into a plain "Why" and "Next". Nothing here reads configuration values.
-# - Get-HubctlCommand: the one way a command for the user is printed: it runs as typed from a fresh PowerShell window.
+# - Get-BatonctlCommand: the one way a command for the user is printed: it runs as typed from a fresh PowerShell window.
 
 $script:SetupContext = "-/-"
 $script:SetupLastTail = @()
@@ -15,7 +15,7 @@ $script:SetupTailSize = 10
 $script:DownloadRetryDelaySeconds = 2
 
 function Get-Sha256Hex {
-    # .NET hashing: the cmdlet-based hash is missing from some powershell.exe builds that hubctl starts (CI runner).
+    # .NET hashing: the cmdlet-based hash is missing from some powershell.exe builds that batonctl starts (CI runner).
     param([Parameter(Mandatory)][string]$Path)
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
@@ -72,10 +72,10 @@ function Format-Duration {
     return "{0}m {1}s" -f [int][math]::Floor($Span.TotalMinutes), $Span.Seconds
 }
 
-function Get-HubctlCommand {
-    # Runnable as typed, from any folder: the default execution policy blocks a bare .\scripts\hubctl.ps1.
+function Get-BatonctlCommand {
+    # Runnable as typed, from any folder: the default execution policy blocks a bare .\scripts\batonctl.ps1.
     param([string]$Arguments)
-    return 'powershell -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path $PSScriptRoot "hubctl.ps1"), $Arguments
+    return 'powershell -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path $PSScriptRoot "batonctl.ps1"), $Arguments
 }
 
 function ConvertTo-ArgumentString {
@@ -87,11 +87,11 @@ function ConvertTo-ArgumentString {
 }
 
 function Set-SetupContext {
-    # The log context is "<step>/<sub-step>": the step number is kept in MCP_HUB_SETUP_STEP so hubctl, which Setup starts
+    # The log context is "<step>/<sub-step>": the step number is kept in BATONWORKS_SETUP_STEP so batonctl, which Setup starts
     # as a separate process, writes the same step.
     param([string]$Step = "", [string]$SubStep = "")
-    if ($Step) { $env:MCP_HUB_SETUP_STEP = $Step }
-    $stepText = if ($env:MCP_HUB_SETUP_STEP) { $env:MCP_HUB_SETUP_STEP } else { "-" }
+    if ($Step) { $env:BATONWORKS_SETUP_STEP = $Step }
+    $stepText = if ($env:BATONWORKS_SETUP_STEP) { $env:BATONWORKS_SETUP_STEP } else { "-" }
     $script:SetupContext = "{0}/{1}" -f $stepText, $(if ($SubStep) { $SubStep } else { "-" })
 }
 
@@ -106,7 +106,7 @@ function Write-SetupLine {
         [string]$Color = "",
         [switch]$NoLog
     )
-    $log = $env:MCP_HUB_SETUP_LOG
+    $log = $env:BATONWORKS_SETUP_LOG
     if ($log -and -not $NoLog) {
         if (-not $Context) { $Context = $script:SetupContext }
         $line = "{0} {1} [{2}] {3}" -f (Get-Date -Format "yyyy-MM-ddTHH:mm:ss"), $Level, $Context, $Text
@@ -121,7 +121,7 @@ function Write-SetupLine {
 }
 
 function Start-SetupLog {
-    # Creates logs\setup-<time>.log, keeps the 5 newest setup logs, and names the new one in MCP_HUB_SETUP_LOG.
+    # Creates logs\setup-<time>.log, keeps the 5 newest setup logs, and names the new one in BATONWORKS_SETUP_LOG.
     param([string]$LogDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) "logs"))
 
     New-Item -ItemType Directory -Force -Path $LogDirectory | Out-Null
@@ -129,7 +129,7 @@ function Start-SetupLog {
     foreach ($file in $old) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue }
     $path = Join-Path $LogDirectory ("setup-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss"))
     [IO.File]::AppendAllText($path, "")
-    $env:MCP_HUB_SETUP_LOG = $path
+    $env:BATONWORKS_SETUP_LOG = $path
     return $path
 }
 
@@ -137,7 +137,7 @@ function Get-SetupLogTail {
     # The last lines of the active log, without their time, level, and context.
     param([int]$Count = $script:SetupTailSize)
 
-    $log = $env:MCP_HUB_SETUP_LOG
+    $log = $env:BATONWORKS_SETUP_LOG
     if (-not $log -or -not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
     return @(Get-Content -LiteralPath $log -Tail $Count | ForEach-Object { $_ -replace '^\S+ \S+ \[[^\]]*\] ', '' })
 }
@@ -186,9 +186,9 @@ function Start-HiddenProcess {
 function Invoke-Streamed {
     # Shows stdout and stderr as they arrive (console and log), a "still working" line after HeartbeatSeconds without
     # output, and returns the exit code, the last lines, every line (up to 500), and how many were PowerShell warnings
-    # (a nested hubctl prints its WARN lines that way). Both streams are read with ReadLineAsync, because a
+    # (a nested batonctl prints its WARN lines that way). Both streams are read with ReadLineAsync, because a
     # DataReceived handler written in PowerShell has no runspace on the thread that calls it and drops lines.
-    # NoLog: the child already writes the Setup log itself (hubctl), so its lines are only shown.
+    # NoLog: the child already writes the Setup log itself (batonctl), so its lines are only shown.
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string]$Arguments = "",
@@ -262,12 +262,12 @@ function Resolve-SetupFailure {
         no_winget    = @("Windows Package Manager (winget) is not installed.", "Install 'App Installer' from the Microsoft Store, or Git from git-scm.com, then run Setup again.")
         not_admin    = @("Windows did not allow installing $runtime.", "Ask an administrator to install $runtime, then run Setup again.")
         files_locked = @("AI clients or the status app are using Hub files.", "Close the AI clients and the status app, then run Setup again.")
-        acl_failed   = @("Windows would not let Setup restrict the Hub files to your account.", "Make sure you own the mcp-hub folder and can change its permissions (Properties > Security), then run Setup again.")
-        no_acl       = @("This drive does not support Windows permissions.", "Setup continued; move mcp-hub to an NTFS drive for better protection.")
+        acl_failed   = @("Windows would not let Setup restrict the Hub files to your account.", "Make sure you own the batonworks folder and can change its permissions (Properties > Security), then run Setup again.")
+        no_acl       = @("This drive does not support Windows permissions.", "Setup continued; move batonworks to an NTFS drive for better protection.")
     }
     if ($reasons.ContainsKey($Class)) { return [pscustomobject]@{ Class = $Class; Why = $reasons[$Class][0]; Next = $reasons[$Class][1] } }
     $shown = if ($lines.Count) { $lines } else { @($Message) }
-    $log = if ($env:MCP_HUB_SETUP_LOG) { $env:MCP_HUB_SETUP_LOG } else { "(no log file for this run)" }
+    $log = if ($env:BATONWORKS_SETUP_LOG) { $env:BATONWORKS_SETUP_LOG } else { "(no log file for this run)" }
     return [pscustomobject]@{
         Class = "unknown"
         Why   = "The step stopped with an error. Last lines:`n" + ($shown -join "`n")
@@ -285,7 +285,7 @@ function Write-SetupFailure {
 
 function Get-SubStepFailure {
     # The plain Why and Next for a failed sub-step, from its exception message and the tail its last process printed (or the
-    # end of the log). $null when the output already ends with a Next line: a nested hubctl explained its own failure.
+    # end of the log). $null when the output already ends with a Next line: a nested batonctl explained its own failure.
     param([string]$Message = "")
 
     $tail = @($script:SetupLastTail)
@@ -301,7 +301,7 @@ function Write-TerminalFailure {
     Write-SetupLine -Text $Message -Level FAIL
     $failure = Resolve-SetupFailure -Message $Message
     if ($failure.Class -ne "unknown") { Write-SetupFailure -Failure $failure; return }
-    if ($env:MCP_HUB_SETUP_LOG) { Write-SetupLine -Text ("     Next: See the full log: " + $env:MCP_HUB_SETUP_LOG) -Level FAIL }
+    if ($env:BATONWORKS_SETUP_LOG) { Write-SetupLine -Text ("     Next: See the full log: " + $env:BATONWORKS_SETUP_LOG) -Level FAIL }
 }
 
 function Invoke-SubStep {

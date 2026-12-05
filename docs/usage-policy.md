@@ -25,7 +25,7 @@ The Hub therefore enforces the rules it can check. Before any child tool runs, a
 2. **Read the answer.** The Hub returns:
    - a `hub_plan_id`;
    - the tools allowed for each planned child;
-   - concise runtime sections of each child's contract (`docs/mcps/<server-id>.md`), plus any configured log targets and SQL database hints. Full setup/diagnostic docs remain available via the child's MCP prompt.
+   - concise runtime sections of each child's contract (`contracts/<server-id>.md`), plus any configured log targets and SQL database hints. Full setup/diagnostic docs remain available via the child's MCP prompt.
 3. **Pass the ID.** Every later call of the task carries `"hub_plan_id": "<id>"`, including `hub__batch`, where it goes at the top level beside `calls`. The Hub adds this argument to every tool schema it publishes and removes it before the call reaches the child.
 4. **Plan again to change scope.** For a new task, another child, or another environment the user named, the client calls `hub__plan` again and uses the new ID.
 
@@ -46,7 +46,7 @@ Curated per-client execution profiles live in `config/client_profiles.example.js
 
 ## Playbooks
 
-A plan can name a playbook (`docs/playbooks/<id>.md`, [list](playbooks/README.md)): a recipe for one kind of input, such as an rcid, a Jira key, a service, or a PR. The `hub__plan` description lists each playbook with its `when` line, so every client can choose one.
+A plan can name a playbook (`playbooks/<id>.md`, [list](../playbooks/README.md)): a recipe for one kind of input, such as an rcid, a Jira key, a service, or a PR. The `hub__plan` description lists each playbook with its `when` line, so every client can choose one.
 
 ```json
 {"task": "Why did request 0HN7ABC fail?", "playbook": "rcid-bug", "project": "orders", "env": "stg", "rcid": "0HN7ABC"}
@@ -96,7 +96,7 @@ Arguments are checked against the child's input schema (`protocol.validateArgume
 
 ## Client workflow harness
 
-All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the rcid and service subflows. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
+All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](../playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the rcid and service subflows. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
 
 ### Context and missing inputs
 
@@ -127,7 +127,7 @@ The Hub enforces declarations and scope but cannot independently authenticate wh
 
 ### Execution and evidence
 
-Each child call carries workflow metadata at `_meta["mcp-hub/workflow"]` with plan/receipt IDs, stage and allowed tools. Batch metadata maps item indexes under items to their receipts. A client that hides metadata can call status to obtain receipt IDs as ordinary text. Child schemas, structured content, non-text blocks and existing metadata are preserved. Condensed/packed receipts link to full result_id references; hub__get_full_result pages/searches them. Expiry never automatically replays an upstream call.
+Each child call carries workflow metadata at `_meta["batonworks/workflow"]` with plan/receipt IDs, stage and allowed tools. Batch metadata maps item indexes under items to their receipts. A client that hides metadata can call status to obtain receipt IDs as ordinary text. Child schemas, structured content, non-text blocks and existing metadata are preserved. Condensed/packed receipts link to full result_id references; hub__get_full_result pages/searches them. Expiry never automatically replays an upstream call.
 
 Scope is checked before execution. A batch is validated as a whole; it cannot cross stages or include a dependent call before its prerequisite evidence. Write-capable tools cannot be batched. One request owns the plan lock at a time; concurrent requests queue cleanly up to `policy.workflowLockTimeoutSeconds` (default 30 s) before refusal. Cancellation records a cancelled receipt and releases the lock. Receipt count and input size are bounded by policy settings; bounded plan metadata (never raw tool results or secrets) is persisted atomically to `config/private/plans.json` with a 2-hour TTL so active plans survive Hub restarts, while evicted or expired plans require a new plan.
 

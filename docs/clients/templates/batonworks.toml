@@ -1,0 +1,13 @@
+# Gemini CLI custom command: copy to ~/.gemini/commands/batonworks.toml -> /batonworks <server-id> <task>
+description = "Run a task through batonworks: /batonworks <server-id> <task>"
+prompt = """
+Use the batonworks MCP server. The user's input is `<server-id> <task>`: {{args}}
+
+1. Parse. If the first word is `investigate`, the next word is a project alias: call hub__list_projects, pick that alias without guessing, call hub__submit_issue with the task, and track it with hub__get_job (if these tools are missing, say investigations need the shared service). Never approve a pending write without the user's explicit decision. Otherwise the first word is the child's server ID (e.g. mcp-server-logs, mcp-jira-sync). The rest is the task, in any language. If the input is empty or the ID is unknown, list the connected server IDs with one example each, then ask.
+2. Check the Hub. Hub tools are named <prefix>__<tool>, and each description starts with [<feature> via <server-id>]. If there are none, say batonworks is not connected and stop.
+3. Plan first and load rules: call `hub__plan` before any child tool; if it returns a `confirm_token` offer with playbook and/or session execution choices (`execution_mode`, `orchestrate_model`, `execute_model`), confirm them with the user and pass them back with that token. Also follow the child's rules returned by `hub__plan` (or read contracts/<server-id>.md in the batonworks repo).
+4. Do the task with that child's tools only. List the reads it needs first; send the independent ones together in one hub__batch call (2 to 8 read-only calls in parallel), then the calls that need an earlier result. dev/stg/prod means the tool's env argument; keep it. Stay read-only unless the task asks for a write. Never read the child's repo files to get around a tool.
+5. Answer with evidence: tools and environment used, and the records relied on. On "Child MCP call failed ... request_id=<n>", report tool, server ID, and request ID; retry at most once.
+
+Follow the batonworks client rules in the Hub's server instructions.
+"""

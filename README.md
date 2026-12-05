@@ -1,21 +1,23 @@
-# mcp-hub
+# batonworks
 
-Use your AI client to review tickets, investigate bugs, review pull requests, inspect SQL Server data, and find code through one MCP connection. mcp-hub connects the client to your Jira, logs, Bitbucket, SQL Server, and registered source repositories.
+Use your AI client to review tickets, investigate bugs, review pull requests, inspect SQL Server data, and find code through one MCP connection. batonworks connects the client to your Jira, logs, Bitbucket, SQL Server, and registered source repositories.
 
 **Agents: read [AGENTS.md](AGENTS.md) before working in this repository.**
 
+**Former name: mcp-hub.** The repository, package, service, status app, and environment variables were renamed to batonworks on 2026-12-05 (the tool prefix `hub__` is unchanged). Setup moves an existing installation for you; see [moving from mcp-hub](docs/manual-setup.md#moving-from-mcp-hub) and the [rename record](docs/history/2026-12-05-rename-from-mcp-hub.md).
+
 ## Get started
 
-1. Clone this repository, then double-click **Setup.cmd** on Windows. Setup installs the Hub, its default child tools and the **mcp-hub Status** app. It copies a connection prompt for your AI client. Setup prints each step with its usual duration, shows the output of long installs as it arrives (it warns when your copy has no `.git` folder, because Hub updates need a Git clone), and ends with a summary table and a numbered "What to do now" list. If a step fails it says why and what to do next; the full output is in `logs/setup-<time>.log` (the five newest are kept). Its exit code is `1` when a step failed.
+1. Clone this repository, then double-click **Setup.cmd** on Windows. Setup installs the Hub, its default child tools and the **batonworks Status** app. It copies a connection prompt for your AI client. Setup prints each step with its usual duration, shows the output of long installs as it arrives (it warns when your copy has no `.git` folder, because Hub updates need a Git clone), and ends with a summary table and a numbered "What to do now" list. If a step fails it says why and what to do next; the full output is in `logs/setup-<time>.log` (the five newest are kept). Its exit code is `1` when a step failed.
 2. Configure your accounts yourself in the private config files that Setup lists at the end (it creates them from their templates and never overwrites one). Register your source project aliases and, for log investigations, their environments and log targets. See [configuration after setup](docs/parent-child-architecture.md#post-setup-credential-configuration) and [project setup](docs/operations/shared-agent-hub.md#2-configure-projects-and-agents). Do not paste credentials into chat.
 3. Paste the copied connection prompt into your AI client and follow its instructions. For another client, follow [connect an AI client](docs/connecting-a-client.md).
-4. Open **mcp-hub Status** from the Start Menu. Start the Hub if stopped. Reload the MCP connection in your client after a Hub restart.
+4. Open **batonworks Status** from the Start Menu. Start the Hub if stopped. Reload the MCP connection in your client after a Hub restart.
 
 For macOS, Linux or manual setup, see [manual setup](docs/manual-setup.md).
 
 ## Use it in your AI client
 
-Write **Use mcp-hub** followed by your request. With the default settings, the AI asks which playbook to use before starting each new task. Choose one, provide any missing details, and let it follow the steps.
+Write **Use batonworks** followed by your request. With the default settings, the AI asks which playbook to use before starting each new task. Choose one, provide any missing details, and let it follow the steps.
 
 | You want to | Choose | What to provide |
 |---|---|---|
@@ -32,7 +34,7 @@ Use your configured project aliases in the examples below. Specify a timezone fo
 ### Investigate one request
 
 ```text
-Use mcp-hub to explain why request <REQUEST_ID> failed.
+Use batonworks to explain why request <REQUEST_ID> failed.
 Project: <PROJECT_ALIAS>. Environment: stg.
 Time: 2026-11-22 14:00 to 14:30, UTC+07:00.
 ```
@@ -40,7 +42,7 @@ Time: 2026-11-22 14:00 to 14:30, UTC+07:00.
 ### Investigate a Jira bug
 
 ```text
-Use mcp-hub to investigate bug EX-123.
+Use batonworks to investigate bug EX-123.
 Project: <PROJECT_ALIAS>. Environment: stg.
 Read the ticket first, then help me identify the cause.
 ```
@@ -48,7 +50,7 @@ Read the ticket first, then help me identify the cause.
 ### Investigate a service
 
 ```text
-Use mcp-hub to investigate errors in <SERVICE>.
+Use batonworks to investigate errors in <SERVICE>.
 Project: <PROJECT_ALIAS>. Environment: stg.
 Time: 2026-11-22 14:00 to 15:00, UTC+07:00.
 ```
@@ -56,7 +58,7 @@ Time: 2026-11-22 14:00 to 15:00, UTC+07:00.
 ### Review a ticket before implementation
 
 ```text
-Use mcp-hub to review ticket EX-123 for missing or unclear requirements.
+Use batonworks to review ticket EX-123 for missing or unclear requirements.
 Ask me which BE, database and optional FE sources and related tickets to compare before reading them.
 Separate confirmations for product, BE, FE and QC, and identify API/SP changes and related feature impact.
 ```
@@ -66,26 +68,26 @@ Source selection uses registered project aliases. If you name folders, confirm t
 ### Review a pull request
 
 ```text
-Use mcp-hub to review <PR_URL>.
+Use batonworks to review <PR_URL>.
 Focus on bugs and regressions. Cite the changed files and lines.
 ```
 
 ### Find code
 
 ```text
-Use mcp-hub to find "retry" in project <PROJECT_ALIAS>, limited to *.py.
+Use batonworks to find "retry" in project <PROJECT_ALIAS>, limited to *.py.
 Show the relevant locations and explain the implementation.
 ```
 
 ### Review local git changes
 
 ```text
-Use mcp-hub to review my local git changes for shared-caller impact, duplicate helpers, and potential bugs.
+Use batonworks to review my local git changes for shared-caller impact, duplicate helpers, and potential bugs.
 BE source: <BE_ALIAS>. Database source: <DB_ALIAS>.
 Changed paths: src/orders/service.py, db/sp_update_order.sql.
 ```
 
-You can also use `/mcp-hub <server-id> <request>` when your client has the command installed. Jira/PR summaries and other narrow reads can use a custom plan; the playbooks above follow their specific workflows.
+You can also use `/batonworks <server-id> <request>` when your client has the command installed. Jira/PR summaries and other narrow reads can use a custom plan; the playbooks above follow their specific workflows.
 
 ## Why the AI asks again
 
@@ -102,23 +104,34 @@ The answer should include evidence and any missing information. A limited search
 
 | What you see | What to do |
 |---|---|
-| Hub stopped | Click **Start Hub** in mcp-hub Status. |
+| Hub stopped | Click **Start Hub** in batonworks Status. |
 | No tools in the AI client | Reload its MCP connection. If still missing, follow [client connection](docs/connecting-a-client.md). |
 | Missing account or project settings | Complete the settings in the owning child repository, then restart the Hub. |
 | Upstream connection, access or timeout error | Ask the AI for the request ID and failing tool. Check the account/network/access for that system; use [diagnostics](docs/security-and-logging.md). |
 | Workflow asks for input or denies a step | Provide the missing detail or follow the allowed next step. Ask for a new plan if your scope changed. |
 | Installation files or a default child are missing | Run **Setup.cmd** again. |
 
-Use **Check updates**, **Update** and **Retry** in mcp-hub Status for upgrades. See [updates and versions](docs/versioning.md).
+Use **Check updates**, **Update** and **Retry** in batonworks Status for upgrades. See [updates and versions](docs/versioning.md).
 
 ## More information
 
-- [Playbooks and their steps](docs/playbooks/README.md)
+- [Playbooks and their steps](playbooks/README.md)
 - [Workflow rules and permissions](docs/usage-policy.md)
-- [Child tools and contracts](docs/mcps/README.md)
+- [Child tools and contracts](contracts/README.md)
 - [Architecture](docs/architecture.md), [settings](docs/settings.md), and [configuration templates](config/README.md)
 - [Development and quality checks](docs/packaging-and-qc.md)
 
+## Repository layout
+
+| Folder | What it holds |
+|---|---|
+| `src/batonworks/` | The code, in parts: `core`, `llm`, `hub` (the gateway), `agents`, `flow`, `runners`, `ops`, `app`, and `desktop`. See [architecture](docs/architecture.md) for what each part may import |
+| `skills/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, task recipes, and each child MCP's rules |
+| `config/` | Configuration templates; your own values go in `config/private/` (never committed) |
+| `scripts/` | Setup, `batonctl`, and the quality checks |
+| `tests/` | Offline unit tests, one folder per part |
+| `docs/`, `specs/` | Documentation for people, and the Spec Kit feature specs |
+
 ## License
 
-The Hub core is MIT; see [LICENSE](LICENSE). The desktop app and installer are GPL-3.0-only; see [desktop license](src/mcp_hub/desktop/LICENSE). Dependency licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The Hub core is MIT; see [LICENSE](LICENSE). The desktop app and installer are GPL-3.0-only; see [desktop license](src/batonworks/desktop/LICENSE). Dependency licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

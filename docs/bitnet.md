@@ -10,7 +10,7 @@ The optional `bitnet` extension runs a local 1-bit quantized model (Microsoft Bi
 
 Users never run a command or install build tools. In the desktop status app, **⚙ Settings → Hub** shows **Install BitNet** while BitNet is not installed:
 
-1. The app calls `POST /dashboard/api/bitnet/install` (admin token). The Hub answers `202` at once and installs on a worker thread (`bitnet/installer.py`); a second call while one runs starts nothing, and a call when BitNet is installed answers `409`.
+1. The app calls `POST /dashboard/api/bitnet/install` (admin token). The Hub answers `202` at once and installs on a worker thread (`hub/ext/bitnet/installer.py`); a second call while one runs starts nothing, and a call when BitNet is installed answers `409`.
 2. Before touching disk or the network, the installer checks for Windows x64 and asks Windows whether AVX2 is available to this process. Unsupported CPUs receive the fixed `cpu` error; other operating systems and architectures receive `platform`. The installer then checks free space (`settings.bitnet.minFreeBytes`, 3 GiB) and reads the GitHub Release of this Hub version (`v<version>`, or the latest Release when this version was never released) from `settings.bitnet.releaseRepository`.
 3. That Release carries `bitnet-manifest.json` and `bitnet-runtime-win-x64.zip`, built by CI (see [Prebuilt runtime](#prebuilt-runtime)). The manifest names the runtime's SHA-256 and size, and the model file, its pinned Hugging Face URL, SHA-256, and size.
 4. Each file is streamed into `vendor/bitnet/` as `<name>.part`, hashed while it downloads, never allowed past its size, and kept only when its SHA-256 matches; a file already present with the right hash is not downloaded again. The zip is unpacked into `vendor/bitnet/runtime/` (paths that would leave the folder are refused). `install.json` is written last.
@@ -27,9 +27,9 @@ The app's dot for BitNet turns green only when llama-server answers `/health` ([
 
 `state` is `not_installed` or `off` without the extension, `installing` during an install, and otherwise the sidecar's state. `step` is `prepare`, `runtime`, `model`, or `extract`; `progress` is a percent while a file downloads. `error` is a short code, never a path or URL: `platform`, `cpu`, `disk`, `network`, `release`, `checksum`, `extract`, `cancelled` (the Hub stopped), or `unexpected`.
 
-Without the extension, `service.py` installs only this install state and route (`bitnet/setup.py`); no planner, condenser, or sidecar is added, so tool calls stay route → audit → child.
+Without the extension, `app/service.py` installs only this install state and route (`hub/ext/bitnet/setup.py`); no planner, condenser, or sidecar is added, so tool calls stay route → audit → child.
 
-`python -m mcp_hub.preflight` (and `hubctl start`) only reports whether BitNet is installed; a start never downloads it.
+`python -m batonworks.ops.preflight` (and `batonctl start`) only reports whether BitNet is installed; a start never downloads it.
 
 ## Enabling the extension
 
@@ -83,12 +83,12 @@ All `settings.bitnet.*` keys, defaults, and ranges are documented in [settings.m
 
 ## Audit events
 
-BitNet operations log structured audit events to `logs/mcp-hub.jsonl`:
+BitNet operations log structured audit events to `logs/batonworks.jsonl`:
 - `bitnet.sidecar.state`: Sidecar lifecycle transitions (`off`, `starting`, `ready`, `restarting`, `unavailable`, `stopped`).
 - `bitnet.install.started`, `bitnet.install.step`, `bitnet.install.finished`, `bitnet.install.failed`, `bitnet.install.enable_failed`: the install from the desktop app (step names and error codes only).
 - `tool.result.condensed`: Result condenser activity (`kept_lines`, `total_lines`, `source`, `duration_ms`).
 
-See [security-and-logging.md](security-and-logging.md#event-reference-logsmcp-hubjsonl) for logging details.
+See [security-and-logging.md](security-and-logging.md#event-reference-logsbatonworksjsonl) for logging details.
 
 ## Fallback behavior
 
@@ -102,5 +102,5 @@ BitNet is designed with zero-downtime graceful fallbacks:
 
 To uninstall BitNet:
 1. Turn off the extension in the desktop app's settings.
-2. Stop the Hub (`scripts/hubctl.ps1 stop`).
+2. Stop the Hub (`scripts/batonctl.ps1 stop`).
 3. Delete the `vendor/bitnet/` folder.

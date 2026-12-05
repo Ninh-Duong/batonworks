@@ -9,15 +9,15 @@
 # (setup-common.ps1). Exit code: 0, or 1 when a step FAILED.
 
 $ErrorActionPreference = "Stop"
-# Streamed process output, the Setup log, and plain failure reasons (shared with hubctl.ps1 and start.ps1).
+# Streamed process output, the Setup log, and plain failure reasons (shared with batonctl.ps1 and start.ps1).
 . (Join-Path $PSScriptRoot "setup-common.ps1")
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $parent = Split-Path $repoRoot -Parent
-$hubctl = Join-Path $PSScriptRoot "hubctl.ps1"
+$batonctl = Join-Path $PSScriptRoot "batonctl.ps1"
 $hubPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $setupLogDirectory = Join-Path $repoRoot "logs"
-$stepCount = 6
+$stepCount = 7
 # AI clients that docs/clients/ covers: a command on PATH or a folder in the user profile shows it is installed.
 $aiClients = [ordered]@{
     "Claude Code"       = @{ Commands = @("claude"); Folders = @(".claude") }
@@ -30,7 +30,7 @@ $aiClients = [ordered]@{
 $script:SetupRows = @()
 $script:FailedChildren = @()
 $script:FilesToFill = @()
-$script:HubctlWarnings = 0
+$script:BatonctlWarnings = 0
 
 function Update-SessionPath {
     # Node.js or Git installed a moment ago by winget is on the machine PATH, not yet in this window's.
@@ -49,13 +49,13 @@ function Write-Step {
     Write-SetupLine -Text ("[{0}/{1}] {2}" -f $Number, $stepCount, $Title)
 }
 
-function Invoke-Hubctl {
-    # hubctl runs as its own process and writes the Setup log itself (MCP_HUB_SETUP_LOG), so its output is only shown here,
-    # through the same streaming and heartbeat as every other long step. $script:HubctlWarnings: how many warnings it printed.
+function Invoke-Batonctl {
+    # batonctl runs as its own process and writes the Setup log itself (BATONWORKS_SETUP_LOG), so its output is only shown here,
+    # through the same streaming and heartbeat as every other long step. $script:BatonctlWarnings: how many warnings it printed.
     param([string[]]$Arguments)
-    $command = ConvertTo-ArgumentString (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $hubctl) + $Arguments)
-    $result = Invoke-Streamed -FilePath $powershell -Arguments $command -WorkingDirectory $repoRoot -Label ("hubctl " + ($Arguments -join " ")) -Indent "" -NoLog
-    $script:HubctlWarnings = $result.Warnings
+    $command = ConvertTo-ArgumentString (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $batonctl) + $Arguments)
+    $result = Invoke-Streamed -FilePath $powershell -Arguments $command -WorkingDirectory $repoRoot -Label ("batonctl " + ($Arguments -join " ")) -Indent "" -NoLog
+    $script:BatonctlWarnings = $result.Warnings
     return $result.ExitCode -eq 0
 }
 
@@ -95,7 +95,7 @@ function Get-ChildRepositories {
     # Clones each default child that is not already next to this repository. Returns the ones that could not be cloned.
     $children = Get-DefaultChildren
     $missing = @($children.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $parent $_) -PathType Container) })
-    if (-not $missing.Count) { Write-SetupLine -Text "All default child MCPs are already next to mcp-hub."; return @() }
+    if (-not $missing.Count) { Write-SetupLine -Text "All default child MCPs are already next to batonworks."; return @() }
     Assert-Git
     $failed = @()
     $failedTail = @()
@@ -113,12 +113,12 @@ function Get-ChildRepositories {
 }
 
 function Install-StatusApp {
-    $script:HubctlWarnings = 0
-    if (-not (Invoke-Hubctl @("app", "-Install"))) {
+    $script:BatonctlWarnings = 0
+    if (-not (Invoke-Batonctl @("app", "-Install"))) {
         Write-SetupLine -Level WARN -Text "The Status app could not be installed or refreshed. Setup will continue; try the repository's Releases page later."
         return "WARN"
     }
-    if ($script:HubctlWarnings -gt 0) { return "WARN" }
+    if ($script:BatonctlWarnings -gt 0) { return "WARN" }
 }
 
 function Show-Check {
@@ -150,7 +150,7 @@ function Show-AccountNextSteps {
         Write-SetupLine -Text "No config file to fill in could be listed. Run Setup again once the Hub is installed."
     }
     $smoke = '& "{0}" "{1}"' -f $hubPython, (Join-Path $repoRoot "scripts\smoke.py")
-    Write-SetupLine -Text ("Then run: {0}, and {1} to check (docs/parent-child-architecture.md)." -f (Get-HubctlCommand "restart"), $smoke)
+    Write-SetupLine -Text ("Then run: {0}, and {1} to check (docs/parent-child-architecture.md)." -f (Get-BatonctlCommand "restart"), $smoke)
 }
 
 function Copy-ClientPrompt {
@@ -158,10 +158,10 @@ function Copy-ClientPrompt {
     # The AI client connects itself: docs/connecting-a-client.md, prompt A, with this clone's path filled in.
     $path = $repoRoot.Replace("\", "/")
     $prompt = @"
-Read $path/docs/connecting-a-client.md and follow every step to connect yourself to mcp-hub,
-using the file for this client in $path/docs/clients/: register one MCP server named mcp-hub,
+Read $path/docs/connecting-a-client.md and follow every step to connect yourself to batonworks,
+using the file for this client in $path/docs/clients/: register one MCP server named batonworks,
 use the shared Windows Hub over authenticated HTTP when this client supports the documented local header helper,
-or use its stdio bridge; replace any old entries for its child MCPs, install the always-on rule and the /mcp-hub command.
+or use its stdio bridge; replace any old entries for its child MCPs, install the always-on rule and the /batonworks command.
 Ask me before writing global config or removing entries, and report what you changed at the end.
 "@
     try { Set-Clipboard -Value $prompt; $copied = $true } catch { $copied = $false }
@@ -169,7 +169,7 @@ Ask me before writing global config or removing entries, and report what you cha
     else { Write-SetupLine -Text "No AI client was found on this PC. Install one (Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI), then paste the message below." }
     Write-SetupLine -Text "Open each AI client you want to use and paste this message into it:"
     if ($copied) { Write-SetupLine -Text "(It is already copied: just paste it with Ctrl+V.)" -Color Green } else { Write-SetupLine -Text $prompt }
-    Write-SetupLine -Text "The AI client sets itself up and tells you when to restart it. Then try: /mcp-hub mcp-jira-sync check connection"
+    Write-SetupLine -Text "The AI client sets itself up and tells you when to restart it. Then try: /batonworks mcp-jira-sync check connection"
 }
 
 function Get-WorstStatus {
@@ -219,13 +219,13 @@ function Get-SetupTodo {
     param([object[]]$Rows, [string[]]$FailedChildren, [string[]]$Files = @())
     $todo = @()
     foreach ($row in @($Rows | Where-Object { $_.Status -eq "FAILED" })) {
-        if ($row.Number -eq 1 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
+        if ($row.Number -eq 2 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
         else { $todo += ("Fix the problem shown for step {0} ({1}), then run Setup again." -f $row.Number, $row.Title) }
     }
     foreach ($file in $Files) { $todo += ("Fill {0} (yourself, never through Setup or an AI chat)." -f $file) }
     if (-not $Files.Count) { $todo += "Run Setup again once the Hub is installed: it creates and lists the config files you fill in." }
-    $todo += ("Restart the Hub: {0}" -f (Get-HubctlCommand "restart"))
-    $todo += "Open each AI client you want to use and paste the message copied in step 5 (Ctrl+V)."
+    $todo += ("Restart the Hub: {0}" -f (Get-BatonctlCommand "restart"))
+    $todo += "Open each AI client you want to use and paste the message copied in step 6 (Ctrl+V)."
     return $todo
 }
 
@@ -243,7 +243,7 @@ function Write-SetupSummary {
 }
 
 function Initialize-PrivateConfigFiles {
-    # `hubctl install` already created the files before it started the Hub; this lists them (it never overwrites one).
+    # `batonctl install` already created the files before it started the Hub; this lists them (it never overwrites one).
     $init = Invoke-PrivateConfigInit -Python $hubPython -RepoRoot $repoRoot
     $script:FilesToFill = @($init.Files)
     if ($init.ExitCode -eq 2) {
@@ -254,35 +254,43 @@ function Initialize-PrivateConfigFiles {
 }
 
 function Invoke-SetupSteps {
-    Invoke-SetupStep 1 "Download the default child MCPs that are missing" "Download child MCPs" {
+    Invoke-SetupStep 1 "Move from mcp-hub (only when an old installation is found)" "Move from mcp-hub" {
+        # batonctl migrate stops the old task and status app, moves the data and the AI client settings, and moves the
+        # sign-in task. Its warnings (an item to change by hand) make this one WARN.
+        Invoke-SubStep -Name "Move an old installation to batonworks" -Usual "under a minute; longer when Python is installed first" -Action {
+            $script:BatonctlWarnings = 0
+            if (-not (Invoke-Batonctl @("migrate"))) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
+        }
+    }
+    Invoke-SetupStep 2 "Download the default child MCPs that are missing" "Download child MCPs" {
         Invoke-SubStep -Name "Download the missing child MCPs" -Usual "1-3 minutes" -Action {
             $script:FailedChildren = @(Get-ChildRepositories)
             if ($script:FailedChildren.Count) { "FAILED" }
         }
     }
-    Invoke-SetupStep 2 "Install or refresh the status app" "Install the status app" {
+    Invoke-SetupStep 3 "Install or refresh the status app" "Install the status app" {
         Invoke-SubStep -Name "Install or refresh the status app" -Usual "under a minute" -Action { Install-StatusApp }
     }
-    Invoke-SetupStep 3 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)" "Install and start the Hub" {
-        # hubctl prints its own sub-steps (and its own Why and Next); its warnings make this one WARN.
+    Invoke-SetupStep 4 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)" "Install and start the Hub" {
+        # batonctl prints its own sub-steps (and its own Why and Next); its warnings make this one WARN.
         Invoke-SubStep -Name "Install and start the Hub" -Usual "3-10 minutes" -Action {
-            $script:HubctlWarnings = 0
-            if (-not (Invoke-Hubctl @("install"))) { "FAILED" } elseif ($script:HubctlWarnings -gt 0) { "WARN" }
+            $script:BatonctlWarnings = 0
+            if (-not (Invoke-Batonctl @("install"))) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
         }
     }
-    $hub = $script:SetupRows | Where-Object { $_.Number -eq 3 }
+    $hub = $script:SetupRows | Where-Object { $_.Number -eq 4 }
     if ($hub.Status -eq "FAILED") {
-        Skip-SetupStep 4 "Check every child MCP, then the Hub" "Check the children and the Hub" "the Hub was not installed (step 3)."
-        Skip-SetupStep 5 "Connect your AI clients" "Connect your AI clients" "the Hub was not installed (step 3)."
+        Skip-SetupStep 5 "Check every child MCP, then the Hub" "Check the children and the Hub" "the Hub was not installed (step 4)."
+        Skip-SetupStep 6 "Connect your AI clients" "Connect your AI clients" "the Hub was not installed (step 4)."
     } else {
-        Invoke-SetupStep 4 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
+        Invoke-SetupStep 5 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
             Invoke-SubStep -Name "Check every child MCP and the Hub" -Usual "1-3 minutes" -Action {
                 if ((Show-Check) -ne 0) { "FAILED" }
             }
         }
-        Invoke-SetupStep 5 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
+        Invoke-SetupStep 6 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
     }
-    Invoke-SetupStep 6 "Your accounts" "Your accounts" {
+    Invoke-SetupStep 7 "Your accounts" "Your accounts" {
         Invoke-SubStep -Name "Create the private config files and list what to fill" -Usual "a few seconds" -Action { Initialize-PrivateConfigFiles }
         Show-AccountNextSteps -Files $script:FilesToFill
     }
@@ -291,12 +299,12 @@ function Invoke-SetupSteps {
 function Write-ZipWarning {
     # A ZIP download has no .git: the Hub works, but its update path (git pull, the Releases check) needs a clone.
     if (Test-Path -LiteralPath (Join-Path $repoRoot ".git")) { return }
-    Write-SetupLine -Level WARN -Text "This copy of mcp-hub has no .git folder (a ZIP download). It works, but Hub updates need a Git clone of the repository; clone it with Git to get updates."
+    Write-SetupLine -Level WARN -Text "This copy of batonworks has no .git folder (a ZIP download). It works, but Hub updates need a Git clone of the repository; clone it with Git to get updates."
 }
 
 function Invoke-Setup {
     $log = Start-SetupLog -LogDirectory $setupLogDirectory
-    Write-SetupLine -Text ("mcp-hub setup. It asks nothing; run it again any time. Log: {0}" -f $log) -Color Green
+    Write-SetupLine -Text ("batonworks setup. It asks nothing; run it again any time. Log: {0}" -f $log) -Color Green
     $script:SetupRows = @()
     $script:FailedChildren = @()
     $script:FilesToFill = @()

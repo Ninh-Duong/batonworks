@@ -3,8 +3,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mcp-hub"
-version = "0.11.0"
+name = "batonworks"
+version = "0.12.0"
 description = "Local config-driven MCP gateway for AI agents"
 requires-python = ">=3.12"
 # One locked environment serves the Hub and the Python children that borrow its venv (config.py). The launchers sync
@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Desktop status app (src/mcp_hub/desktop): the Qt widgets only, not the full PySide6. The Hub never imports them; the
+# Desktop status app (src/batonworks/desktop): the Qt widgets only, not the full PySide6. The Hub never imports them; the
 # installed app bundles its own copy, so this group is needed only to run the app from source or to build it.
 desktop = [
     "PySide6-Essentials>=6.8",
@@ -52,15 +52,15 @@ build = [
 default-groups = ["dev"]
 
 [project.scripts]
-mcp-hub = "mcp_hub.server:main"
-mcp-hub-service = "mcp_hub.service:main"
-mcp-hub-bridge = "mcp_hub.bridge:main"
+batonworks = "batonworks.app.stdio:main"
+batonworks-service = "batonworks.app.service:main"
+batonworks-bridge = "batonworks.hub.bridge:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-mcp_hub = ["desktop/locales/*.json"]
+batonworks = ["desktop/locales/*.json"]
 
 [tool.ruff]
 target-version = "py312"
@@ -71,7 +71,7 @@ extend-exclude = ["docs"]
 select = ["E9", "F", "B", "UP"]
 
 [tool.coverage.run]
-source = ["src/mcp_hub"]
+source = ["src/batonworks"]
 branch = true
 
 [tool.coverage.report]

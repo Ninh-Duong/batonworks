@@ -1,8 +1,8 @@
-"""Build the desktop status app's installer: dist/mcp-hub-status-setup-<version>.exe.
+"""Build the desktop status app's installer: dist/batonworks-status-setup-<version>.exe.
 
     uv run --isolated --group build python scripts/build_desktop.py
 
-Steps: draw the app icon with Qt, bundle the app with PyInstaller (packaging/desktop/mcp-hub-status.spec),
+Steps: draw the app icon with Qt, bundle the app with PyInstaller (packaging/desktop/batonworks-status.spec),
 check that the bundle carries the Visual C++ runtime, starts, and contains the project version metadata, then compile packaging/desktop/installer.iss with Inno Setup 6 (winget install JRSoftware.InnoSetup).
 Everything is written below build/ and dist/, which git ignores; nothing of config/private/ is read.
 """
@@ -16,7 +16,7 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-from mcp_hub.desktop.constants import APP_NAME, EXE_NAME
+from batonworks.desktop.constants import APP_NAME, EXE_NAME
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging" / "desktop"
@@ -50,7 +50,7 @@ def draw_icon(path: Path) -> Path:
     from PySide6.QtGui import QColor, QImage, QPainter, QPen
     from PySide6.QtWidgets import QApplication
 
-    from mcp_hub.desktop import theme
+    from batonworks.desktop import theme
 
     # A QApplication (not a bare QGuiApplication), so a later widget app in the same process can reuse it.
     _app = QApplication.instance() or QApplication([])
@@ -142,7 +142,7 @@ def check_bundle(run=subprocess.run) -> None:
 def check_bundle_version(version: str) -> None:
     """The windowed app reads this package metadata to compare its version with the latest Release."""
     distributions = metadata.distributions(path=[str(BUNDLE / "_internal")])
-    package = next((item for item in distributions if item.metadata.get("Name", "").lower() == "mcp-hub"), None)
+    package = next((item for item in distributions if item.metadata.get("Name", "").lower() == "batonworks"), None)
     reported = package.version if package else None
     if reported != version:
         raise SystemExit(f"The bundle carries version {reported or 'nothing'}, not {version}; "
@@ -154,7 +154,7 @@ def main() -> int:
     version = project_version()
     icon = draw_icon(BUILD / f"{APP_NAME}.ico")
     environ = pyinstaller_environment()
-    environ["MCP_HUB_STATUS_ICON"] = str(icon)
+    environ["BATONWORKS_STATUS_ICON"] = str(icon)
     subprocess.run(pyinstaller_command(), check=True, cwd=ROOT, env=environ)
     check_runtime_libraries()
     check_bundle()

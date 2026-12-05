@@ -48,14 +48,14 @@ Clients learn to use it from the Hub's server instructions and the client rules 
 Run the same five reads twice in your AI client, first one by one, then in one batch.
 
 **Before you start:**
-- Reload the `mcp-hub` server in the client (or restart the client) so it lists `hub__batch`.
+- Reload the `batonworks` server in the client (or restart the client) so it lists `hub__batch`.
 - Run each prompt in a **new chat**.
 - Wait **at least 10 minutes** between the two runs (or restart the Hub). The Hub caches read-only discovery results for up to 600 s (for example `logs__list_log_providers`), and a cached second run would look fast for the wrong reason.
 
 **Prompt A, one by one:**
 
 ```text
-Use the mcp-hub tools. Do not use hub__batch. Call these tools one at a time, waiting for each result
+Use the batonworks tools. Do not use hub__batch. Call these tools one at a time, waiting for each result
 before calling the next:
 1. logs__list_log_providers
 2. logs__list_ai_context_snapshots
@@ -68,7 +68,7 @@ Then say how many items each tool returned, and when you started and finished.
 **Prompt B, one batch:**
 
 ```text
-Use the mcp-hub tools. These five reads do not depend on each other. Send them all in ONE hub__batch call:
+Use the batonworks tools. These five reads do not depend on each other. Send them all in ONE hub__batch call:
 1. logs__list_log_providers
 2. logs__list_ai_context_snapshots
 3. jira__list_synced

@@ -74,7 +74,7 @@ def download_model(model_dir: Path) -> Path:
     target = model_dir / MODEL_FILE
     if not (target.is_file() and target.stat().st_size == MODEL_SIZE and sha256_file(target) == MODEL_SHA256):
         print(f"Downloading {MODEL_FILE} ...", flush=True)
-        request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "mcp-hub-bitnet-build"})
+        request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "batonworks-bitnet-build"})
         with urllib.request.urlopen(request, timeout=120) as response, target.open("wb") as handle:  # noqa: S310
             shutil.copyfileobj(response, handle, CHUNK)
     if target.stat().st_size != MODEL_SIZE or sha256_file(target) != MODEL_SHA256:

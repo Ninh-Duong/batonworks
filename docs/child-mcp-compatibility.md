@@ -1,6 +1,6 @@
 # Child MCP compatibility contract
 
-This is the Hub's source of truth for changing a child MCP while keeping it usable through `mcp-hub`. Read it with any agent instructions in the child repository, then use that child's contract in [mcps/](mcps/) for its current tools and configuration. This document describes shared requirements; it does not replace child-specific instructions.
+This is the Hub's source of truth for changing a child MCP while keeping it usable through `batonworks`. Read it with any agent instructions in the child repository, then use that child's contract in [mcps/](../contracts/) for its current tools and configuration. This document describes shared requirements; it does not replace child-specific instructions.
 
 ## Process and transport
 
@@ -19,7 +19,7 @@ This is the Hub's source of truth for changing a child MCP while keeping it usab
 - Never put credentials or private configuration values in tool descriptions, tool results, errors, or logs. Return upstream data only when it is part of the requested tool behavior.
 - **`isError`.** Set the MCP error flag on failures. The Hub's failure check also reads an error prefix in the first text block (`_ERROR_PREFIXES`), so a result that starts with `Error:` counts as failed too. A result with `isError` is never condensed.
 - **`outputSchema`.** A tool that declares an `outputSchema` must return `structuredContent` that validates against it. The Hub forwards such a result unchanged: it is never condensed, and batch packing skips it. The Hub also does not check the result against the schema.
-- **`notifications/tools/list_changed`.** A child that adds, removes, or changes a tool may send this notification. The Hub relists that child's tools on it (no reconnect), rebuilds its routes, and announces the change to clients once per debounce window. A child whose tool definition changes without a notification is seen at its next reconnect. Changing a definition is audited (`tool.definition.changed`) according to `security.toolPinMode` (`off`, `warn`, or `enforce`): in `warn` mode the tool keeps running, while in `enforce` mode changed tools and hidden-Unicode descriptions are omitted from routes until accepted via `hubctl pins` or the admin API.
+- **`notifications/tools/list_changed`.** A child that adds, removes, or changes a tool may send this notification. The Hub relists that child's tools on it (no reconnect), rebuilds its routes, and announces the change to clients once per debounce window. A child whose tool definition changes without a notification is seen at its next reconnect. Changing a definition is audited (`tool.definition.changed`) according to `security.toolPinMode` (`off`, `warn`, or `enforce`): in `warn` mode the tool keeps running, while in `enforce` mode changed tools and hidden-Unicode descriptions are omitted from routes until accepted via `batonctl pins` or the admin API.
 - **Arguments.** The Hub checks each call's arguments against the input schema the child published according to `protocol.validateArguments` (`off`, `warn`, or `enforce`, auditing `tool.arguments.invalid` in `warn`/`enforce` and refusing invalid calls before reaching the child in `enforce`), so a schema the child publishes should match what it accepts.
 
 ## Configuration and secrets
@@ -34,14 +34,14 @@ This is the Hub's source of truth for changing a child MCP while keeping it usab
 Every child runs both standalone and under the Hub, with one rule for where its configuration comes from:
 
 1. **Standalone**: the child reads its own local files (`.env`, `config/*.env`), as documented in its repository.
-2. **Under the Hub**: the child config's `env.CENTRAL_CONFIG_PATH` points to that same private file, `config/private/mcps/<server-id>.json`, written relative to the child repo (e.g. `../mcp-hub/config/private/mcps/<server-id>.json`). The child reads only its own section of it (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`).
+2. **Under the Hub**: the child config's `env.CENTRAL_CONFIG_PATH` points to that same private file, `config/private/mcps/<server-id>.json`, written relative to the child repo (e.g. `../batonworks/config/private/mcps/<server-id>.json`). The child reads only its own section of it (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`).
 3. **Priority, per value**: variables already in the child's environment (the config's `env`) > the child's local files > the Hub section > defaults. The child's own configuration wins; the Hub section only fills what the local files leave unset. An empty string counts as unset, so a local value left empty falls through to the Hub section.
 4. A relative `CENTRAL_CONFIG_PATH` resolves against the child repo root, not the process working directory.
 5. A missing or unreadable Hub file is logged by the child as a warning, and the local files are used (they are used first anyway). A child never writes the Hub file; its own login/setup commands keep writing its local files.
-6. `hubctl install`, which Setup runs, creates `config/private/mcps/<server-id>.json` from the template (`private_config.py init`, never overwriting an existing file); Setup step 6 lists the files to fill. Hub templates leave account values as empty strings. `<SET_BY_USER>` would make the Hub skip the child as `credentials required` even when its local files hold an account.
+6. `batonctl install`, which Setup runs, creates `config/private/mcps/<server-id>.json` from the template (`private_config.py init`, never overwriting an existing file); Setup step 6 lists the files to fill. Hub templates leave account values as empty strings. `<SET_BY_USER>` would make the Hub skip the child as `credentials required` even when its local files hold an account.
 7. The child's read-only check (and its self-check command) reports the source of each value group as `env`, `hub`, `local` or `unset` (a child may add `default` for a group that only has built-in defaults): names only, never values or the Hub file path.
 
-Section key names and the source report of each child are in its contract in [mcps/](mcps/).
+Section key names and the source report of each child are in its contract in [mcps/](../contracts/).
 
 ## Declaring required settings
 
@@ -86,7 +86,7 @@ The Hub file is only one of a child's configuration sources ([Configuration sour
 ## Tests and documentation to update
 
 - Follow the child repository's test instructions. Cover tool schemas, success and failure results, and side effects without calling a real upstream service from unit tests.
-- Keep the Hub contract `docs/mcps/<server-id>.md` current: runtime and start command, config names, tool aliases, input/output behavior, read/write effects, read-only check, and diagnostics.
+- Keep the Hub contract `contracts/<server-id>.md` current: runtime and start command, config names, tool aliases, input/output behavior, read/write effects, read-only check, and diagnostics.
 - Update the child config example when launch or configuration requirements change. Update `scripts/smoke.py` and its unit tests when the health tool or success payload changes.
 - Update `docs/adding-a-child-mcp.md` only when shared Hub onboarding steps change; update `docs/client-rules.md` or Hub prompt instructions when agent behavior changes.
 - After changing Hub files, run the definition-of-done commands in [AGENTS.md](../AGENTS.md). For child-only changes, also run that child repository's required checks and then the Hub smoke check when local private configuration and the upstream service are available.

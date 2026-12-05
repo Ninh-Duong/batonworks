@@ -12,14 +12,14 @@ try:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
-    from mcp_hub.desktop import cli, app, hub_page, mini, screenshot, settings, system, update_card, widgets
+    from batonworks.desktop import cli, app, hub_page, mini, screenshot, settings, system, update_card, widgets
     from qfluentwidgets import HyperlinkButton, PrimaryPushButton, TransparentToolButton
     QT_MISSING = None
 except ImportError as exc:  # Qt's system libraries are missing (for example a bare Linux host)
     QT_MISSING = f"Qt is unavailable: {exc}"
 
-from mcp_hub.desktop.hub_api import HubSettings, ServerSwitch, UpdateStatus
-from mcp_hub.desktop.status import ChildRow, HubSnapshot
+from batonworks.desktop.hub_api import HubSettings, ServerSwitch, UpdateStatus
+from batonworks.desktop.status import ChildRow, HubSnapshot
 
 __all__ = [
     "ChildRow",

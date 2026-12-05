@@ -9,11 +9,11 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
-from mcp_hub.config import HubConfig, ServerConfig, ToolRoute
-from mcp_hub.planning.playbooks import load_playbooks
-from mcp_hub.projects import LogTarget, ProjectConfig
-from mcp_hub.server import HubRuntime
-from mcp_hub.settings import Settings, PolicySettings
+from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
+from batonworks.hub.planning.playbooks import load_playbooks
+from batonworks.core.projects import LogTarget, ProjectConfig
+from batonworks.hub.server import HubRuntime
+from batonworks.core.settings import Settings, PolicySettings
 
 
 class FakeWorkflowClient:

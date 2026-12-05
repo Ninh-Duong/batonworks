@@ -7,7 +7,7 @@
   "timeoutSeconds": 60,
   "connectTimeoutSeconds": 300,
   "env": {
-    "CENTRAL_CONFIG_PATH": "../mcp-hub/config/private/mcps/mcp-sqlserver.json"
+    "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-sqlserver.json"
   },
   "mssql": {
     "server_alias": "DEV",

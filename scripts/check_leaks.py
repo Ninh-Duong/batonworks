@@ -32,9 +32,15 @@ def _has_non_example_email(line: str) -> bool:
     return any(match.group("domain").casefold() != "example.com" for match in _EMAIL_RE.finditer(line))
 
 
+def _listed_files() -> list[str]:
+    """Tracked and untracked, not ignored, files; NUL-separated so git never quotes a non-ASCII name."""
+    git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    raw = subprocess.run(git, capture_output=True, check=True).stdout
+    return [name for name in raw.decode("utf-8").split("\0") if name]
+
+
 def main() -> int:
-    git = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
-    files = subprocess.run(git, capture_output=True, text=True, check=True).stdout.splitlines()
+    files = _listed_files()
     problems = [f"{path}: private file is tracked" for path in files if _is_private_path(path)]
     for path in files:
         if path in SKIP:

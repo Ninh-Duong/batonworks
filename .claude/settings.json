@@ -9,9 +9,9 @@
       "Read(./.local/**)",
       "Read(./.env)",
       "Read(./.env.*)",
-      "Read(~/AppData/Local/mcp-hub/**)",
+      "Read(~/AppData/Local/batonworks/**)",
       "Read(./logs/children/**)",
-      "Read(./logs/mcp-hub-service.err*)"
+      "Read(./logs/batonworks-service.err*)"
     ]
   }
 }

@@ -30,11 +30,11 @@ class _Runtime:
 
 @contextmanager
 def _runner(runtime, providers: dict, *, clock=None, **limits):
-    from mcp_hub.agents.config import AGENT_ROLES, AgentConfig
-    from mcp_hub.projects import ProjectConfig
-    from mcp_hub.jobs.runner import JobRunner
-    from mcp_hub.jobs.store import JobStore
-    from mcp_hub.settings import JobSettings
+    from batonworks.llm.config import AGENT_ROLES, AgentConfig
+    from batonworks.core.projects import ProjectConfig
+    from batonworks.flow.runner import JobRunner
+    from batonworks.flow.store import JobStore
+    from batonworks.core.settings import JobSettings
 
     agents = {role: AgentConfig(role, None, None) for role in AGENT_ROLES}
     for role in providers:

@@ -6,19 +6,19 @@ This is the one list of both. `scripts/check_docs.py` (part of `package_qc.py`) 
 
 | Variable | Read by | Effect |
 |---|---|---|
-| `MCP_HUB_CONFIG` | `config.py` | Use this Hub config file instead of merging `config/private/hub.json` with the defaults. It must be inside `config/private/`, and every server in it must be `"enabled": true`. The desktop app and the settings API then show the settings read-only. |
-| `MCP_HUB_PRIVATE_DIR` | `config.py`, `hubctl.ps1`, `desktop/connection.py` | Move `config/private/` (tests and tools). The connection file then lives in that folder, so tests never replace the real one. |
-| `MCP_HUB_LOG_DIR` | `audit.py` | Move `logs/` (the audit log and child stderr logs; tests and tools). |
-| `MCP_HUB_SETUP_LOG` | `setup-common.ps1`, `setup.ps1`, `hubctl.ps1` | Path of the active Setup log (`logs/setup-<time>.log`). Setup sets it for itself and for the `hubctl` it starts, so both write one file; unset, `hubctl install` starts its own. Not a setting to change. |
-| `MCP_HUB_SETUP_STEP` | `setup-common.ps1`, `setup.ps1`, `hubctl.ps1` | The step number of the running Setup (`1` to `6`), the first part of the `[<step>/<sub-step>]` context of a Setup log line. Setup sets it so the `hubctl` it starts logs under the same step; unset, the step shows as `-`. Not a setting to change. |
-| `MCP_HUB_CONNECTION_FILE` | `service_config.py`, `hubctl.ps1`, `desktop/connection.py` | Path of the connection file (default `%LOCALAPPDATA%\mcp-hub\connection.json`). |
-| `MCP_HUB_CLIENT_NAME` | `bridge.py` | The AI client's name the stdio bridge reports; `start.ps1 -Bridge -ClientName <name>` sets it. Default `unknown`. |
-| `MCP_HUB_E2E` | `tests/test_stdio.py` | `1` runs the launcher test that needs the network (CI sets it). |
-| `MCP_HUB_STATUS_ICON` | `scripts/build_desktop.py`, `packaging/desktop/mcp-hub-status.spec` | Build only: the drawn app icon passed to PyInstaller. |
+| `BATONWORKS_CONFIG` | `core/config.py` | Use this Hub config file instead of merging `config/private/hub.json` with the defaults. It must be inside `config/private/`, and every server in it must be `"enabled": true`. The desktop app and the settings API then show the settings read-only. |
+| `BATONWORKS_PRIVATE_DIR` | `core/config.py`, `batonctl.ps1`, `desktop/connection.py` | Move `config/private/` (tests and tools). The connection file then lives in that folder, so tests never replace the real one. |
+| `BATONWORKS_LOG_DIR` | `core/audit.py` | Move `logs/` (the audit log and child stderr logs; tests and tools). |
+| `BATONWORKS_SETUP_LOG` | `setup-common.ps1`, `setup.ps1`, `batonctl.ps1` | Path of the active Setup log (`logs/setup-<time>.log`). Setup sets it for itself and for the `batonctl` it starts, so both write one file; unset, `batonctl install` starts its own. Not a setting to change. |
+| `BATONWORKS_SETUP_STEP` | `setup-common.ps1`, `setup.ps1`, `batonctl.ps1` | The step number of the running Setup (`1` to `6`), the first part of the `[<step>/<sub-step>]` context of a Setup log line. Setup sets it so the `batonctl` it starts logs under the same step; unset, the step shows as `-`. Not a setting to change. |
+| `BATONWORKS_CONNECTION_FILE` | `hub/service_config.py`, `batonctl.ps1`, `desktop/connection.py` | Path of the connection file (default `%LOCALAPPDATA%\batonworks\connection.json`). |
+| `BATONWORKS_CLIENT_NAME` | `hub/bridge.py` | The AI client's name the stdio bridge reports; `start.ps1 -Bridge -ClientName <name>` sets it. Default `unknown`. |
+| `BATONWORKS_E2E` | `tests/app/test_stdio.py` | `1` runs the launcher test that needs the network (CI sets it). |
+| `BATONWORKS_STATUS_ICON` | `scripts/build_desktop.py`, `packaging/desktop/batonworks-status.spec` | Build only: the drawn app icon passed to PyInstaller. |
 
 ## HTTP routes
 
-The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765). `LocalBearerMiddleware` (`http.py`) checks the token before a route runs:
+The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765). `LocalBearerMiddleware` (`hub/http.py`) checks the token before a route runs:
 
 - **Client token:** the AI clients' token in `service.json`.
 - **Admin token:** new at every start; it is in the connection file only, for the desktop app and local Hub controls.
@@ -28,8 +28,8 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/health` | anyone | `{"ok": true}` only |
 | GET, POST, DELETE | `/mcp` | client token | The MCP Streamable HTTP endpoint |
 | GET | `/dashboard/api/status` | admin token | Hub and child states, plus activity and extension state when enabled |
-| POST | `/dashboard/api/control/{command}` | admin token | `restart` or `stop` through `hubctl` in the background (404 for another command, 503 off Windows) |
-| POST | `/dashboard/api/service/shutdown` | admin token | Graceful stop; `hubctl stop` uses it |
+| POST | `/dashboard/api/control/{command}` | admin token | `restart` or `stop` through `batonctl` in the background (404 for another command, 503 off Windows) |
+| POST | `/dashboard/api/service/shutdown` | admin token | Graceful stop; `batonctl stop` uses it |
 | GET | `/dashboard/api/jobs/pending` | admin token only | List pending investigation writes (`job_id`, `tool_name`, `agent`, `expires_at`, `argument_keys`) |
 | POST | `/dashboard/api/jobs/{job_id}/decision` | admin token only | `{"action": "approve"\|"reject"}`: approve or reject a pending investigation write |
 | POST | `/dashboard/api/security/pins/accept` | admin token only | `{"server_id"?: str}`: accept changed tool definitions for one or all connected children |
@@ -38,10 +38,10 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | POST | `/dashboard/api/settings/bitnet` | admin token only | `{"enabled": bool}`: the BitNet extension at the next start |
 | POST | `/dashboard/api/bitnet/install` | admin token only | Start the BitNet install in the background (`202` with the `bitnet` status block; `409` when installed); see [bitnet.md](bitnet.md#install-from-the-desktop-app) |
 | GET | `/dashboard/api/bitnet/processing/stream` | admin token | BitNet only: transient processing events and last-three snapshots over SSE; see [bitnet.md](bitnet.md#processing-stream) |
-| POST | `/dashboard/api/settings/servers/{server_id}` | admin token only | `{"enabled": bool}` for one child; saves `hub.json` and live-reloads that child (`reloaded` flag; 404 unknown, 409 with `MCP_HUB_CONFIG`) |
-| POST | `/dashboard/api/settings/servers/{server_id}/config-file` | admin token only | Create the child's private config from its template if missing; returns `{"path"}` (404 unknown, 409 with `MCP_HUB_CONFIG`, 500 when the file cannot be written) |
+| POST | `/dashboard/api/settings/servers/{server_id}` | admin token only | `{"enabled": bool}` for one child; saves `hub.json` and live-reloads that child (`reloaded` flag; 404 unknown, 409 with `BATONWORKS_CONFIG`) |
+| POST | `/dashboard/api/settings/servers/{server_id}/config-file` | admin token only | Create the child's private config from its template if missing; returns `{"path"}` (404 unknown, 409 with `BATONWORKS_CONFIG`, 500 when the file cannot be written) |
 | POST | `/dashboard/api/settings/files/{name}` | admin token only | Create `projects` or `agents` in `config/private/` from its template if missing; returns `{"path"}` (404 for another name, 500 when the file cannot be created) |
-| GET, POST | `/dashboard/api/settings/autostart` | admin token only | The Hub's sign-in task, `{"hub": bool}` (503 when `hubctl` fails) |
+| GET, POST | `/dashboard/api/settings/autostart` | admin token only | The Hub's sign-in task, `{"hub": bool}` (503 when `batonctl` fails) |
 | GET | `/dashboard/api/update` | admin token only | Current bounded update state and sanitized component events |
 | POST | `/dashboard/api/update/check` | admin token only | Start asynchronous update discovery; returns update state |
 | POST | `/dashboard/api/update` | admin token only | Start the full update; 409 while another update is running |

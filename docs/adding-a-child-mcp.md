@@ -4,7 +4,7 @@ Agent runbook. The built-in children (the servers in `config/hub.example.json`) 
 
 ## 1. Gather facts (from the child repo, not from private files)
 
-- How the child starts over stdio: interpreter or executable, arguments, and working directory. The repo must sit next to `mcp-hub`, so its path is `../<repo>`.
+- How the child starts over stdio: interpreter or executable, arguments, and working directory. The repo must sit next to `batonworks`, so its path is `../<repo>`.
 - Its tool names. List them from the child's code or docs; every allowlisted name must match exactly.
 - The env variable names and config keys it needs, and which of them are secrets.
 - Each tool's side effects: read-only or write, and what it writes.
@@ -27,7 +27,7 @@ Never open the file after creating it. The `set` value is JSON, so strings need 
 | Key | Required | Default | Notes |
 |-----|----------|---------|-------|
 | `transport` | yes | none | `"stdio"` or `"streamable-http"`. |
-| `cwd` | stdio only | none | Relative paths resolve against the `mcp-hub` root, e.g. `../<repo>`. Must exist. |
+| `cwd` | stdio only | none | Relative paths resolve against the `batonworks` root, e.g. `../<repo>`. Must exist. |
 | `command` | stdio only | none | A relative path containing `/` resolves against `cwd`, e.g. `.venv/Scripts/python.exe` (Windows) or `.venv/bin/python` (macOS/Linux; templates show the Windows form). A bare name (`python`, `node`, `uv`) is looked up on `PATH`. |
 | `args` | no | `[]` | A list of strings, passed verbatim (stdio). No secrets. |
 | `useHubVenv` | no | `false` | When `true`, runs a Python stdio child with the Hub's own `.venv` interpreter. |
@@ -35,7 +35,7 @@ Never open the file after creating it. The `set` value is JSON, so strings need 
 | `url` | http only | none | Endpoint for `streamable-http`: must use `https://` or loopback `http://` (`127.0.0.1`, `localhost`, `::1`), with no embedded credentials. |
 | `headers` | no | `{}` | String header map for `streamable-http`. Values under sensitive header names (`Authorization`, `X-Api-Key`, etc.) are automatically added to Hub redaction. |
 | `inheritEnv` | no | `PATH`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP`, `USERPROFILE` | Hub process env vars passed to a stdio child, in addition to the MCP SDK's default safe set (e.g. `PATH`, `APPDATA`, `USERNAME`; POSIX: `HOME`, `USER`). No other Hub env vars reach the child. |
-| `env` | no | `{}` | String values passed verbatim (stdio). A path inside `env` is resolved by the child, normally against its `cwd`, so use a path relative to the child repo (e.g. `../mcp-hub/config/private/mcps/<id>.json`). All values under sensitive keys are redacted from Hub logs and results. |
+| `env` | no | `{}` | String values passed verbatim (stdio). A path inside `env` is resolved by the child, normally against its `cwd`, so use a path relative to the child repo (e.g. `../batonworks/config/private/mcps/<id>.json`). All values under sensitive keys are redacted from Hub logs and results. |
 | `timeoutSeconds` | no | `60` | Positive finite number of seconds for each tool or resource call. |
 | `connectTimeoutSeconds` | no | `120` | Positive finite number of seconds to start/connect the child, finish the MCP handshake, and list its tools, at Hub start and on each reconnect. Raise it for a child whose first start builds or installs dependencies. |
 | any other key | no | none | Ignored by the Hub; children may read them (e.g. the `jira` block). Values under a sensitive key, including nested string values, are redacted from Hub error logs and results. Sensitive keys include `api_key`, keys ending in `_key` (e.g. `ai_context_key`), and common token, password, authorization, email, and credential names. |
@@ -65,13 +65,13 @@ Add a new server **disabled** and allowlist only the tools that are needed. For 
 
 ### Declare where Setup downloads it (`repository`)
 
-A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its contract `docs/mcps/<id>.md`; `scripts/check_docs.py` fails without either.
+A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its contract `contracts/<id>.md`; `scripts/check_docs.py` fails without either.
 
 A child must start and list its tools while its account is not filled in, and its read-only check must then say so in words the smoke check recognizes (`not configured` or `No Bitbucket credentials`, see `_NOT_SET_MARKERS` in `scripts/smoke.py`): the smoke check then prints `WARN` instead of `FAIL`.
 
 ### Declare start prerequisites (`prepare`)
 
-When the child needs a system runtime or a dependency/build step, declare it once in the child's server entry in the tracked `config/hub.example.json`. Do not add install steps to scripts or docs elsewhere. The pre-start check (`python -m mcp_hub.preflight`, run by `hubctl start`) reads it for every enabled child:
+When the child needs a system runtime or a dependency/build step, declare it once in the child's server entry in the tracked `config/hub.example.json`. Do not add install steps to scripts or docs elsewhere. The pre-start check (`python -m batonworks.ops.preflight`, run by `batonctl start`) reads it for every enabled child:
 
 ```json
 "<id>": {
@@ -92,7 +92,7 @@ When the child needs a system runtime or a dependency/build step, declare it onc
 
 ## 4. Write the contract
 
-Create `docs/mcps/<id>.md` from the template in [mcps/README.md](mcps/README.md). The Hub serves this file to clients as the `<id>` prompt, so write it for an agent that will call the tools. Include the read-only smoke tool and its expected success behavior.
+Create `contracts/<id>.md` from the template in [mcps/README.md](../contracts/README.md). The Hub serves this file to clients as the `<id>` prompt, so write it for an agent that will call the tools. Include the read-only smoke tool and its expected success behavior.
 
 ## 5. Hand off secrets, then enable
 
@@ -102,16 +102,16 @@ Create `docs/mcps/<id>.md` from the template in [mcps/README.md](mcps/README.md)
 
 ## 6. Verify
 
-Check the newest events in `logs/mcp-hub.jsonl`:
+Check the newest events in `logs/batonworks.jsonl`:
 
 | You see | Meaning | Fix |
 |---------|---------|-----|
 | `server.connected` (server `<id>`) + `hub.tools.registered` listing your tools | Working | Done |
-| `hub__status` lists the child as `credentials required` (or `config.load.failed` with "unfilled `<SET_BY_USER>`" when `MCP_HUB_CONFIG` is set) | Secrets not filled | Back to step 5.1 |
+| `hub__status` lists the child as `credentials required` (or `config.load.failed` with "unfilled `<SET_BY_USER>`" when `BATONWORKS_CONFIG` is set) | Secrets not filled | Back to step 5.1 |
 | `config.load.failed` with other text | Invalid config (message names the key) | Fix it with `private_config.py set` or in `hub.json` |
 | `server.connect.failed` / `server.list_tools.failed` | Child didn't start or answer within `connectTimeoutSeconds` (`error_type=TimeoutError`) | Check `cwd`, `command`, `args`, and the child's stderr in `logs/children/<server-id>.log` (the user reads it; it may contain secrets). The Hub keeps retrying (`server.reconnect.failed`). |
 | `route.skipped` with `tool not found` | Wrong tool name in the allowlist | Fix `name` in `hub.json` |
 
 Add one or more read-only checks for the child to `CHECKS` in `scripts/smoke.py`, using a tool that proves it reaches the required upstream service. The success check must validate each tool's real response shape, not only the absence of an MCP error flag. Add unit tests for successful, malformed, and error results, then run the definition-of-done commands in [AGENTS.md](../AGENTS.md). For an enabled child without an entry, `smoke.py` checks only the connection and prints `PASS  N tools, connected (no read-only check in CHECKS)`.
 
-A new child should follow [Configuration sources](child-mcp-compatibility.md#configuration-sources): set `env.CENTRAL_CONFIG_PATH` to `../mcp-hub/config/private/mcps/<id>.json`, put its account keys in one section with empty values, and have the child fall back to its own files and report the source in its check tool. All built-in children with an upstream account work this way.
+A new child should follow [Configuration sources](child-mcp-compatibility.md#configuration-sources): set `env.CENTRAL_CONFIG_PATH` to `../batonworks/config/private/mcps/<id>.json`, put its account keys in one section with empty values, and have the child fall back to its own files and report the source in its check tool. All built-in children with an upstream account work this way.

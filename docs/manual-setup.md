@@ -4,13 +4,34 @@
 
 ## What Setup prints
 
-`Setup.cmd` prints its log path first, then six steps. Each step lists its sub-steps with their usual duration (`-> Install Python and the Hub libraries (usually 1-5 minutes)`), shows the output of the tools it runs (uv, winget, git, the child preparation, the smoke check) as it arrives, and prints `... still working: <what> (2m 40s). Do not close this window.` when a tool is quiet for 20 seconds. That covers every long program: `git clone`, `winget`, `hubctl` (whose own sub-steps print their lines as they happen), the status app installer and the smoke check (run unbuffered). Each log line is `<time> <LEVEL> [<step>/<sub-step>] <text>`; `hubctl` started by Setup writes the same file. A finished sub-step ends with `OK`, `WARN`, or `FAILED` and its time. A failure prints `Why:` and `Next:` in plain words (no stack trace); a failure that Setup does not know prints the last ten output lines and the log path.
+`Setup.cmd` prints its log path first, then seven steps. Step 1, "Move from mcp-hub", does nothing on a machine that never had the old name ([Moving from mcp-hub](#moving-from-mcp-hub)). Each step lists its sub-steps with their usual duration (`-> Install Python and the Hub libraries (usually 1-5 minutes)`), shows the output of the tools it runs (uv, winget, git, the child preparation, the smoke check) as it arrives, and prints `... still working: <what> (2m 40s). Do not close this window.` when a tool is quiet for 20 seconds. That covers every long program: `git clone`, `winget`, `batonctl` (whose own sub-steps print their lines as they happen), the status app installer and the smoke check (run unbuffered). Each log line is `<time> <LEVEL> [<step>/<sub-step>] <text>`; `batonctl` started by Setup writes the same file. A finished sub-step ends with `OK`, `WARN`, or `FAILED` and its time. A failure prints `Why:` and `Next:` in plain words (no stack trace); a failure that Setup does not know prints the last ten output lines and the log path.
 
-The run ends with a summary table (status and time per step), a numbered "What to do now" list, and the log path, then waits for a key. A step that failed because the Hub could not be installed makes the steps that need the Hub `SKIPPED`. A sub-step that reports `FAILED` always explains itself with `Why:` and `Next:` (from the output of the program that failed, or its last lines and the log path), and so does a step that stops with an error: it still reaches the summary and the list. In step 6, "What to do now" lists the private config files to fill, one per line, taken from the output of `private_config.py init` (see [Private files](#private-files)); there is no fixed table of accounts. Every command Setup prints, including the smoke check, uses absolute paths and `powershell -ExecutionPolicy Bypass -File "<hubctl.ps1>" <command>`, so it runs from a fresh PowerShell window in any folder. A copy of the repository without a `.git` folder (a ZIP download) works, but Setup warns that Hub updates need a Git clone.
+The run ends with a summary table (status and time per step), a numbered "What to do now" list, and the log path, then waits for a key. A step that failed because the Hub could not be installed makes the steps that need the Hub `SKIPPED`. A sub-step that reports `FAILED` always explains itself with `Why:` and `Next:` (from the output of the program that failed, or its last lines and the log path), and so does a step that stops with an error: it still reaches the summary and the list. In step 7, "What to do now" lists the private config files to fill, one per line, taken from the output of `private_config.py init` (see [Private files](#private-files)); there is no fixed table of accounts. Every command Setup prints, including the smoke check, uses absolute paths and `powershell -ExecutionPolicy Bypass -File "<batonctl.ps1>" <command>`, so it runs from a fresh PowerShell window in any folder. A copy of the repository without a `.git` folder (a ZIP download) works, but Setup warns that Hub updates need a Git clone.
 
 - **Log:** `logs/setup-<yyyyMMdd-HHmmss>.log`, the five newest are kept; the status app installer writes `logs/status-app-installer.log`. The format and the privacy rules are in [Security and logging](security-and-logging.md#diagnostic-files). You read these files; agents never open them.
 - **Exit code:** `0` when every step is `OK` or `WARN`, `1` when any step is `FAILED`. `Setup.cmd` returns it after the key press, so a script that starts it can tell.
 - **Status app installer:** Setup runs it silently (`/SILENT /SUPPRESSMSGBOXES /NORESTART`) and waits for its exit code, so it never waits for the app to be closed. The Hub install opens the status app.
+
+## Moving from mcp-hub
+
+The project was called mcp-hub until 2026-12-05 ([record](history/2026-12-05-rename-from-mcp-hub.md)). To move an existing installation, in this order:
+
+1. **Close your AI clients.** Setup edits their configuration files, and a client that is open may write them back.
+2. **Stop the old Hub** with the old script (`hubctl.ps1 stop`) before you pull the new code. When the old Hub is still running, Setup asks it to shut down through its own shutdown request; it never ends the task by force.
+3. **Rename the GitHub repository** (you do this; Setup only prints it): on GitHub open the repository, **Settings → General → Repository name**, enter `batonworks`, and update the **About** description. GitHub redirects the old address, so existing clones and the installed status app keep working. Then point your clone at the new address: `git remote set-url origin https://github.com/<owner>/batonworks.git`.
+4. **Rename the folder** `mcp-hub` to `batonworks` (the one that holds this repository). Child repositories stay siblings and keep their names.
+5. **Run `Setup.cmd`.** Step 1, "Move from mcp-hub", runs `batonctl migrate`, which calls `python -m batonworks.ops.migrate`. It is safe to run again; every item prints `changed`, `already-done`, or `manual`:
+   - The data folders `%LOCALAPPDATA%\mcp-hub`, `%LOCALAPPDATA%\mcp-hub-status`, and `%APPDATA%\mcp-hub-status` are copied to their `batonworks` names, each copy is checked by size, and the old folder is renamed `<name>.migrated`. Nothing is deleted: remove the `.migrated` folders yourself when you are sure.
+   - The sign-in task `mcp-hub` becomes `batonworks` (an autostart you turned off stays off), and the old tasks are removed. The status app is upgraded in place by its installer (same app identity); the old program, shortcuts, and sign-in entry are removed by that installer.
+   - Each AI client you use is edited: the `mcp-hub` server entry (user and project scope in Claude Code), its folder path and `MCP_HUB_*` variable names, Claude Code permissions such as `mcp__mcp-hub__hub__plan`, the Codex `[mcp_servers.mcp-hub]` table, the `/batonworks` skill or command, and the copy of the rules (the `CLAUDE.md` import line, the Codex `AGENTS.md` section, the Antigravity rule file, the Copilot instructions). Before each edit the file is copied to `<file>.mcp-hub.bak`; an existing backup is never overwritten.
+   - A file that cannot be edited safely (it does not parse, or it already holds both names) is `manual`, with the exact change in the line. Setup shows each as a warning.
+6. **Restart your AI clients** and run `/mcp` (or your client's list): the server is now `batonworks`. The tool names (`hub__*`, `jira__*`, and so on) did not change.
+
+Not moved automatically:
+
+- **`MCP_HUB_*` environment variables** you set yourself are not read any more; rename them to `BATONWORKS_*` (see [reference](reference.md#environment-variables)).
+- **A Cursor rule file in a workspace** (`.cursor/rules/mcp-hub.mdc`): rename it to `batonworks.mdc` and refresh its content (prompt C in [connecting a client](connecting-a-client.md)).
+- **Log files:** the audit log is now `logs/batonworks.jsonl` and the service error log `logs/batonworks-service.err`; the old files stay where they are.
 
 ## Run
 
@@ -34,18 +55,18 @@ bash scripts/start.sh
 
 After preparing this repository and the desired child MCPs, follow [the shared Agent Hub runbook](operations/shared-agent-hub.md). The service starts at sign-in through Task Scheduler, listens only on loopback, and shares child connections and investigation jobs across local AI clients.
 
-Windows blocks unsigned scripts by default on a client edition. If PowerShell refuses `.\scripts\hubctl.ps1`, run it as `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hubctl.ps1 <command>` (Setup prints its commands this way). `uv` is installed into the repository's `.tools\` folder when it is not on your PATH, so a plain `uv run` may not be found: use `.\.tools\uv.exe run ...` there.
+Windows blocks unsigned scripts by default on a client edition. If PowerShell refuses `.\scripts\batonctl.ps1`, run it as `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\batonctl.ps1 <command>` (Setup prints its commands this way). `uv` is installed into the repository's `.tools\` folder when it is not on your PATH, so a plain `uv run` may not be found: use `.\.tools\uv.exe run ...` there.
 
 ```powershell
-.\scripts\hubctl.ps1 install    # first time: register the task, then start
-.\scripts\hubctl.ps1 start      # check and install prerequisites, then start
-.\scripts\hubctl.ps1 status
-.\scripts\hubctl.ps1 app       # open the desktop status app (the installed one, else from source)
-.\scripts\hubctl.ps1 app -Install # install or refresh the app from the latest stable release after checking its SHA-256
-.\scripts\hubctl.ps1 autostart # show or change the Hub's sign-in task: -Target hub -State on|off
+.\scripts\batonctl.ps1 install    # first time: register the task, then start
+.\scripts\batonctl.ps1 start      # check and install prerequisites, then start
+.\scripts\batonctl.ps1 status
+.\scripts\batonctl.ps1 app       # open the desktop status app (the installed one, else from source)
+.\scripts\batonctl.ps1 app -Install # install or refresh the app from the latest stable release after checking its SHA-256
+.\scripts\batonctl.ps1 autostart # show or change the Hub's sign-in task: -Target hub -State on|off
 ```
 
-**Desktop status app.** A separate product with its own installer, `mcp-hub-status-setup-<version>.exe`, published with its SHA-256 on the repository's Releases page by CI when a version is tagged (or build it yourself with `uv run --isolated --group build python scripts/build_desktop.py`; see [docs/desktop-app.md](desktop-app.md#build-the-installer)). Install it per user, then open **mcp-hub Status** from the Start Menu; it can also open at every sign-in. It is a viewer: it finds the Hub through the connection file the Hub writes and uses only the Hub's HTTP API, never a Hub or child file. It shows:
+**Desktop status app.** A separate product with its own installer, `batonworks-status-setup-<version>.exe`, published with its SHA-256 on the repository's Releases page by CI when a version is tagged (or build it yourself with `uv run --isolated --group build python scripts/build_desktop.py`; see [docs/desktop-app.md](desktop-app.md#build-the-installer)). Install it per user, then open **batonworks Status** from the Start Menu; it can also open at every sign-in. It is a viewer: it finds the Hub through the connection file the Hub writes and uses only the Hub's HTTP API, never a Hub or child file. It shows:
 - whether the Hub is running, and in which mode;
 - whether each child MCP is connected;
 - with the activity UI, the connected AI clients.
@@ -58,26 +79,26 @@ The window has a **Start Hub** button when the Hub is stopped, and shows a compa
 
 The Hub saves those changes to `config/private/hub.json` (child on/off toggles hot-reload live; tracking and BitNet changes apply at the next Hub start), so the Hub, MCPs, and Config tabs need a running Hub; Restart and Stop ask for a second click. Secrets never appear in the app. Design rules, states, and keys are in [docs/desktop-app.md](desktop-app.md).
 
-Every start first syncs the locked Python environment and runs the pre-start checks: each enabled child's runtime (Node.js or .NET SDK is installed or upgraded with winget when needed) and its dependency step. When the BitNet extension is on, preflight reports whether BitNet is installed without downloading it (BitNet installs from the desktop app under Settings → Hub). `hubctl preflight` only reports them. See [Pre-start checks](operations/shared-agent-hub.md#pre-start-checks).
+Every start first syncs the locked Python environment and runs the pre-start checks: each enabled child's runtime (Node.js or .NET SDK is installed or upgraded with winget when needed) and its dependency step. When the BitNet extension is on, preflight reports whether BitNet is installed without downloading it (BitNet installs from the desktop app under Settings → Hub). `batonctl preflight` only reports them. See [Pre-start checks](operations/shared-agent-hub.md#pre-start-checks).
 
 Clients with a safe dynamic-header helper can connect over HTTP using `scripts/http_headers.ps1`. Other clients use the stdio bridge by passing `-Bridge -ClientName "<AI_CLIENT>"` to `scripts/start.ps1`. The existing stdio launcher remains available for development and per-client compatibility.
 
-The Hub starts in fast mode by default: tool calls are not tracked beyond the audit log. Turn on **Track AI clients** in the desktop app to keep activity tracking on for every start, or add `-Ui` to `start`, `restart`, or `install` to run it until the next start (see [Fast mode and activity tracking](operations/shared-agent-hub.md#fast-mode-and-activity-tracking)). The desktop app and `hubctl status` show connected AI clients when tracking is on. HTTP clients are labeled from MCP `clientInfo`; bridge entries can pass `-ClientName <AI_CLIENT>`.
+The Hub starts in fast mode by default: tool calls are not tracked beyond the audit log. Turn on **Track AI clients** in the desktop app to keep activity tracking on for every start, or add `-Ui` to `start`, `restart`, or `install` to run it until the next start (see [Fast mode and activity tracking](operations/shared-agent-hub.md#fast-mode-and-activity-tracking)). The desktop app and `batonctl status` show connected AI clients when tracking is on. HTTP clients are labeled from MCP `clientInfo`; bridge entries can pass `-ClientName <AI_CLIENT>`.
 
-If `uv` is missing, the launcher installs a pinned uv release under the ignored `.tools/` directory without changing the global `PATH`, after checking the installer's SHA-256 ([details](packaging-and-qc.md#pinned-uv-installer)). It then installs Python from `.python-version` when needed and runs `uv run --locked --no-default-groups`, which creates or synchronizes the project environment from `uv.lock` without the `dev`, `build` and `desktop` groups; the environment preparation (`start.ps1 -Prepare`, run by `hubctl` and by the sign-in launcher) is `uv sync --locked --no-default-groups --inexact`, so a developer's `ruff`, `coverage` and Qt stay installed. The first run needs internet access and write access to the repository and uv-managed data/cache directories. If download or installation fails, the launcher exits with a diagnostic on stderr before starting the Hub. Stdout stays reserved for MCP protocol traffic.
+If `uv` is missing, the launcher installs a pinned uv release under the ignored `.tools/` directory without changing the global `PATH`, after checking the installer's SHA-256 ([details](packaging-and-qc.md#pinned-uv-installer)). It then installs Python from `.python-version` when needed and runs `uv run --locked --no-default-groups`, which creates or synchronizes the project environment from `uv.lock` without the `dev`, `build` and `desktop` groups; the environment preparation (`start.ps1 -Prepare`, run by `batonctl` and by the sign-in launcher) is `uv sync --locked --no-default-groups --inexact`, so a developer's `ruff`, `coverage` and Qt stay installed. The first run needs internet access and write access to the repository and uv-managed data/cache directories. If download or installation fails, the launcher exits with a diagnostic on stderr before starting the Hub. Stdout stays reserved for MCP protocol traffic.
 
-To connect an AI client, paste this into the agent (replace `<MCP_HUB_PATH>` with this repo's absolute path). Other prompts (instructions only, rule refresh, daily use) are in [docs/connecting-a-client.md §0](connecting-a-client.md#0-for-the-human-the-prompts).
+To connect an AI client, paste this into the agent (replace `<BATONWORKS_PATH>` with this repo's absolute path). Other prompts (instructions only, rule refresh, daily use) are in [docs/connecting-a-client.md §0](connecting-a-client.md#0-for-the-human-the-prompts).
 
 ```text
-Read <MCP_HUB_PATH>/docs/connecting-a-client.md and follow every step to connect yourself to mcp-hub,
-using the file for this client in <MCP_HUB_PATH>/docs/clients/: register one MCP server named mcp-hub,
-replace any old entries for its child MCPs, install the always-on rule and the /mcp-hub command.
+Read <BATONWORKS_PATH>/docs/connecting-a-client.md and follow every step to connect yourself to batonworks,
+using the file for this client in <BATONWORKS_PATH>/docs/clients/: register one MCP server named batonworks,
+replace any old entries for its child MCPs, install the always-on rule and the /batonworks command.
 Ask me before writing global config or removing entries, and report what you changed at the end.
 ```
 
-Daily use after that: `/mcp-hub <server-id> <task>` (Codex: `$mcp-hub …`), e.g. `/mcp-hub mcp-server-logs show the prod logs for service orders-api`. For a cross-system issue, use `/mcp-hub investigate <project-alias> <task>`; the Hub routes a bounded asynchronous job (shared service only, see [docs/operations/shared-agent-hub.md](operations/shared-agent-hub.md)). Without the command installed, type `mcp-hub:<server-id> <task>` or ask for the investigation in plain language.
+Daily use after that: `/batonworks <server-id> <task>` (Codex: `$batonworks …`), e.g. `/batonworks mcp-server-logs show the prod logs for service orders-api`. For a cross-system issue, use `/batonworks investigate <project-alias> <task>`; the Hub routes a bounded asynchronous job (shared service only, see [docs/operations/shared-agent-hub.md](operations/shared-agent-hub.md)). Without the command installed, type `batonworks:<server-id> <task>` or ask for the investigation in plain language.
 
-The Hub discovers the supported child repositories (the servers in `config/hub.example.json`) next to this repo at startup. Paths in Hub configuration are relative to this repo, such as `../mcp-server-logs`; they are resolved only in memory. Optional `config/private/hub.json` and per-child private configs override defaults. `MCP_HUB_CONFIG` still selects an explicit private manifest.
+The Hub discovers the supported child repositories (the servers in `config/hub.example.json`) next to this repo at startup. Paths in Hub configuration are relative to this repo, such as `../mcp-server-logs`; they are resolved only in memory. Optional `config/private/hub.json` and per-child private configs override defaults. `BATONWORKS_CONFIG` still selects an explicit private manifest.
 
 ## Default setup
 
@@ -85,7 +106,7 @@ The supported children and exposed tools are mapped in [config/hub.example.json]
 
 ```text
 <parent>/
-  mcp-hub/
+  batonworks/
   mcp-server-logs/
   mcp-jira-sync/
   mcp-pr-companion/
@@ -95,18 +116,18 @@ The supported children and exposed tools are mapped in [config/hub.example.json]
 
 ```powershell
 cd <parent>
-foreach ($repo in "mcp-hub", "mcp-server-logs", "mcp-jira-sync", "mcp-pr-companion", "mcp-read-source", "mcp-sqlserver") { git clone "<GIT_BASE>/$repo.git" }
+foreach ($repo in "batonworks", "mcp-server-logs", "mcp-jira-sync", "mcp-pr-companion", "mcp-read-source", "mcp-sqlserver") { git clone "<GIT_BASE>/$repo.git" }
 ```
 
-Connect your client to `mcp-hub` using [the client guide](connecting-a-client.md). No Hub config copy or enable step is needed for a fresh clone. Call `hub__status` to see how many child repos were detected and which are connected, disabled, or need credentials. A child without credentials may remain unavailable while the others work; the Hub does not expose a child's tools until it supplies their schemas. The client still needs a path to the Hub launcher because it can start from any working directory.
+Connect your client to `batonworks` using [the client guide](connecting-a-client.md). No Hub config copy or enable step is needed for a fresh clone. Call `hub__status` to see how many child repos were detected and which are connected, disabled, or need credentials. A child without credentials may remain unavailable while the others work; the Hub does not expose a child's tools until it supplies their schemas. The client still needs a path to the Hub launcher because it can start from any working directory.
 
 | Server ID | Repo | Exposed tools | Where the user fills credentials | Contract |
 |---|---|---|---|---|
-| `mcp-server-logs` | `../mcp-server-logs` | `logs__*` | `openobserve` / `seq` in `config/private/mcps/mcp-server-logs.json`, else the child's `config/openobserve.<env>.env` and `config/seq.env` | [docs/mcps/mcp-server-logs.md](mcps/mcp-server-logs.md) |
-| `mcp-jira-sync` | `../mcp-jira-sync` | `jira__*` | `jira` in `config/private/mcps/mcp-jira-sync.json`, else the child's `.env` | [docs/mcps/mcp-jira-sync.md](mcps/mcp-jira-sync.md) |
-| `mcp-pr-companion` | `../mcp-pr-companion` | `pr__*` | `bitbucket` in `config/private/mcps/mcp-pr-companion.json`, else the child's `.env` | [docs/mcps/mcp-pr-companion.md](mcps/mcp-pr-companion.md) |
-| `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [docs/mcps/mcp-read-source.md](mcps/mcp-read-source.md) |
-| `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [docs/mcps/mcp-sqlserver.md](mcps/mcp-sqlserver.md) |
+| `mcp-server-logs` | `../mcp-server-logs` | `logs__*` | `openobserve` / `seq` in `config/private/mcps/mcp-server-logs.json`, else the child's `config/openobserve.<env>.env` and `config/seq.env` | [contracts/mcp-server-logs.md](../contracts/mcp-server-logs.md) |
+| `mcp-jira-sync` | `../mcp-jira-sync` | `jira__*` | `jira` in `config/private/mcps/mcp-jira-sync.json`, else the child's `.env` | [contracts/mcp-jira-sync.md](../contracts/mcp-jira-sync.md) |
+| `mcp-pr-companion` | `../mcp-pr-companion` | `pr__*` | `bitbucket` in `config/private/mcps/mcp-pr-companion.json`, else the child's `.env` | [contracts/mcp-pr-companion.md](../contracts/mcp-pr-companion.md) |
+| `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [contracts/mcp-read-source.md](../contracts/mcp-read-source.md) |
+| `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [contracts/mcp-sqlserver.md](../contracts/mcp-sqlserver.md) |
 
 For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the child's own files, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand; it applies only where the child's own files leave a value unset). Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials. A value left in the child's own files wins over the same value in the Hub file.
 
@@ -118,7 +139,7 @@ Prepare each child once:
 - `mcp-read-source`: no upstream account or build step; register local roots by alias in its private config as described in its contract.
 - `mcp-sqlserver`: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare.ps1` in the child repo (.NET 10 SDK; publishes `publish/McpSqlServer.exe` when it is missing or older than `src/`).
 
-Then fill each child's credentials and run `uv run python scripts/smoke.py`. `hubctl install` creates every private file from its template with `private_config.py init` (after it prepared the environment, before it starts the Hub), and Setup step 6 runs `init` again to list the files to fill (see [Private files](#private-files)); an `init` failure only warns; a child's own files still win over the Hub file, so a child that already has its account in its own files needs nothing here, and Jira falls back to those files while its Hub file is empty. In automatic mode, the Hub selects this repo's `.venv` Python for Jira on each platform. To disable a detected child, create a minimal `config/private/hub.json` such as `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}},"features":{}}`. Private fields override defaults; `enabled: false` wins over discovery. `servers` and `features` may be left out, and a missing or `null` key then means none, so the same file can be `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}}}`; `version` is still required. The only private files created automatically are the template copies that `init` makes (empty values, never overwritten); `hub.json` is created only by the desktop app or by hand.
+Then fill each child's credentials and run `uv run python scripts/smoke.py`. `batonctl install` creates every private file from its template with `private_config.py init` (after it prepared the environment, before it starts the Hub), and Setup step 6 runs `init` again to list the files to fill (see [Private files](#private-files)); an `init` failure only warns; a child's own files still win over the Hub file, so a child that already has its account in its own files needs nothing here, and Jira falls back to those files while its Hub file is empty. In automatic mode, the Hub selects this repo's `.venv` Python for Jira on each platform. To disable a detected child, create a minimal `config/private/hub.json` such as `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}},"features":{}}`. Private fields override defaults; `enabled: false` wins over discovery. `servers` and `features` may be left out, and a missing or `null` key then means none, so the same file can be `{"version":1,"servers":{"mcp-jira-sync":{"enabled":false}}}`; `version` is still required. The only private files created automatically are the template copies that `init` makes (empty values, never overwritten); `hub.json` is created only by the desktop app or by hand.
 
 ## Private files
 
@@ -145,7 +166,7 @@ It starts the Hub as an MCP host would and prints one line per enabled child MCP
 mcp-jira-sync     PASS  5 tools, jira__check_connection ok
 mcp-server-logs   PASS  12 tools, logs__list_openobserve_organizations dev=ok stg=ok prod=ok
 mcp-read-source   WARN  8 tools, source__check_connection unset
-mcp-hub           PASS  hub__status ok, 3/3 children connected
+batonworks           PASS  hub__status ok, 3/3 children connected
 ```
 
 `WARN` means that child's account or project folders are not filled in yet; fill them in the child's own repository, restart the Hub, and run it again. It does not fail the run. A `FAIL` line names the cause:
@@ -159,15 +180,15 @@ mcp-hub           PASS  hub__status ok, 3/3 children connected
 | `<tool> <env>=failed` | The child is up but can't reach that upstream environment; check its local account file. |
 | `smoke=FAIL (<type>: Hub config is invalid …)` | `hub.json` or a child config is invalid; see `config.load.failed` in the log. |
 
-A child without a `CHECKS` entry gets `PASS  N tools, connected (no read-only check in CHECKS)`. With no enabled children, smoke exits successfully and the Hub still exposes `hub__status`; enabled children that fail to connect or fail their check, or a Hub that does not answer `hub__status`, make it exit 1. Exit code 0 means nothing failed (warnings are allowed); a failed upstream check means that child is not ready, not that sibling discovery failed. Tool responses and error texts are never printed. Full details are in `logs/mcp-hub.jsonl`.
+A child without a `CHECKS` entry gets `PASS  N tools, connected (no read-only check in CHECKS)`. With no enabled children, smoke exits successfully and the Hub still exposes `hub__status`; enabled children that fail to connect or fail their check, or a Hub that does not answer `hub__status`, make it exit 1. Exit code 0 means nothing failed (warnings are allowed); a failed upstream check means that child is not ready, not that sibling discovery failed. Tool responses and error texts are never printed. Full details are in `logs/batonworks.jsonl`.
 
 ## Layout
 
-- `src/mcp_hub/`: the Hub package; [docs/architecture.md → Module layout](architecture.md#module-layout) lists every module and the dependency direction. `desktop/` is the desktop status app (installer files in `packaging/desktop/`) and `control.py` the shared background `hubctl` launcher.
+- `src/batonworks/`: the Hub package; [docs/architecture.md → Module layout](architecture.md#module-layout) lists every module and the dependency direction. `desktop/` is the desktop status app (installer files in `packaging/desktop/`) and `hub/admin/control.py` the shared background `batonctl` launcher.
 - `config/`: tracked templates (`hub.example.json`, `projects.example.json`, `projects.full.example.json`, `agents.example.json`, `client_profiles.example.json`, `mcps/*.example.json`, and [config/README.md](../config/README.md)); `config/private/` holds the user's ignored files (see [AGENTS.md → Private files](../AGENTS.md#private-files)).
 - `docs/batch.md`: `hub__batch`, independent read-only calls in parallel in one request, with test prompts to see the speed difference.
 - `docs/reference.md`: every environment variable and HTTP route, with who may call each route.
 - `docs/settings.md`: the optional `settings` block in `hub.json` (port, log rotation, cache, job and batch limits), with every default.
-- `scripts/`: launchers (`start.ps1`, `start.sh`), service control (`hubctl.ps1`, `service_launcher.pyw`, `http_headers.ps1`), `smoke.py`, `package_qc.py`, `check_leaks.py`, `check_code_standards.py`, `check_docs.py`, `private_config.py` (create private files from templates, and inspect them without printing secrets), `build_desktop.py` (the desktop app's installer), `bench_call_path.py` (tool-call latency with the activity UI off and on), and `call_report.py` (where a client's task time goes, from the audit log: tool time, thinking gaps, `hub__batch` use, repeated tool sequences).
-- `tests/`: offline unit tests, run by `package_qc.py` (or `uv run python -m unittest discover tests`).
-- `logs/`: the redacted audit log `mcp-hub.jsonl`, child stderr under `children/`, and service stderr; all ignored.
+- `scripts/`: launchers (`start.ps1`, `start.sh`), service control (`batonctl.ps1`, `service_launcher.pyw`, `http_headers.ps1`), `smoke.py`, `package_qc.py`, `check_leaks.py`, `check_code_standards.py`, `check_docs.py`, `private_config.py` (create private files from templates, and inspect them without printing secrets), `build_desktop.py` (the desktop app's installer), `bench_call_path.py` (tool-call latency with the activity UI off and on), and `call_report.py` (where a client's task time goes, from the audit log: tool time, thinking gaps, `hub__batch` use, repeated tool sequences).
+- `tests/`: offline unit tests, run by `package_qc.py` (or `uv run python -m unittest discover -s tests -t .`).
+- `logs/`: the redacted audit log `batonworks.jsonl`, child stderr under `children/`, and service stderr; all ignored.

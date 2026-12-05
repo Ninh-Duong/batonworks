@@ -1,6 +1,6 @@
 # Configuration templates
 
-This folder holds tracked templates for `mcp-hub`. Real local configurations live in the ignored `config/private/` directory and are never committed.
+This folder holds tracked templates for `batonworks`. Real local configurations live in the ignored `config/private/` directory and are never committed.
 
 ## Files in `config/`
 
@@ -17,11 +17,11 @@ This folder holds tracked templates for `mcp-hub`. Real local configurations liv
 
 ## Provisioning the private files
 
-`uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `hubctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 6 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
+`uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `batonctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 6 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
 
 ## Important: `config/private/hub.json` overlay rules
 
-In default mode (when `MCP_HUB_CONFIG` is not set), `src/mcp_hub/config.py` merges `config/private/hub.json` over `config/hub.example.json` by top-level server and feature key:
+In default mode (when `BATONWORKS_CONFIG` is not set), `src/batonworks/core/config.py` merges `config/private/hub.json` over `config/hub.example.json` by top-level server and feature key:
 
 - Keep `config/private/hub.json` minimal (for example `servers.<id>.enabled`, `extensions`, and optional `settings`).
 - **Avoid copying `features.<name>.tools` into `config/private/hub.json`** unless you intentionally want a custom tool list: overriding `tools` replaces the entire default list from `hub.example.json`, which drops `cacheSeconds` TTLs and hides newly added child tools.
@@ -47,7 +47,7 @@ Minimal `config/private/hub.json` example:
 
 Both repositories use a private `projects.json`, with **different value shapes**:
 
-- **Hub (`mcp-hub/config/private/projects.json`)** maps each project alias to an **object** (`default_env`, `allowed_envs`, `logs`, `sql` — never local paths); see [projects.full.example.json](projects.full.example.json).
+- **Hub (`batonworks/config/private/projects.json`)** maps each project alias to an **object** (`default_env`, `allowed_envs`, `logs`, `sql` — never local paths); see [projects.full.example.json](projects.full.example.json).
 - **Source child (`../mcp-read-source/config/private/projects.json`)** maps the same alias to a **local folder path string**:
 
   ```json
@@ -59,7 +59,7 @@ Both repositories use a private `projects.json`, with **different value shapes**
   }
   ```
 
-Putting a plain path string inside `mcp-hub/config/private/projects.json` causes Hub startup to fail with `ProjectConfigError: Project '<alias>' must be an object`.
+Putting a plain path string inside `batonworks/config/private/projects.json` causes Hub startup to fail with `ProjectConfigError: Project '<alias>' must be an object`.
 
 ## Inspecting private configs safely
 

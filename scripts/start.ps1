@@ -31,7 +31,7 @@ if (Test-Path -LiteralPath $localUv -PathType Leaf) {
     if ($uvCommand -and (Test-UvAtLeast -UvPath $uvCommand.Source -Minimum ([version]$uvVersion))) {
         $uvPath = $uvCommand.Source
     } elseif ($uvCommand) {
-        [Console]::Error.WriteLine("[mcp-hub] The uv on PATH is older than $uvVersion; using the pinned copy in the repository-local .tools directory.")
+        [Console]::Error.WriteLine("[batonworks] The uv on PATH is older than $uvVersion; using the pinned copy in the repository-local .tools directory.")
     }
 }
 
@@ -73,7 +73,7 @@ try {
         $env:UV_NO_MODIFY_PATH = "1"
         $installerPath = Join-Path $uvDirectory "uv-installer.ps1"
         try {
-            [Console]::Error.WriteLine("[mcp-hub] Installing uv $uvVersion into the repository-local .tools directory.")
+            [Console]::Error.WriteLine("[batonworks] Installing uv $uvVersion into the repository-local .tools directory.")
             Invoke-Download -Uri "https://astral.sh/uv/$uvVersion/install.ps1" -OutFile $installerPath
             $installerHash = Get-Sha256Hex -Path $installerPath
             if ($installerHash -ne $uvInstallerSha256) {
@@ -94,7 +94,7 @@ try {
     }
 
     if (-not (Test-PythonVersion -Version $pythonVersion -UvPath $uvPath -CheckCode $versionCheck)) {
-        [Console]::Error.WriteLine("[mcp-hub] Installing Python $pythonVersion through uv.")
+        [Console]::Error.WriteLine("[batonworks] Installing Python $pythonVersion through uv.")
         $output = & $uvPath python install $pythonVersion 2>&1
         $installExitCode = $LASTEXITCODE
         foreach ($line in $output) { [Console]::Error.WriteLine([string]$line) }
@@ -111,34 +111,34 @@ Set-Location -LiteralPath $repoRoot
 if ($Prepare) {
     # No default groups: an end user's environment has neither the QC tools nor Qt (the status app has its own copy).
     # --inexact: packages that are already installed but not locked for this sync (a developer's ruff, coverage, or Qt) stay;
-    # an exact sync would remove them on every hubctl install, start, and restart.
+    # an exact sync would remove them on every batonctl install, start, and restart.
     & $uvPath sync --locked --no-default-groups --inexact --python $pythonVersion
     if ($LASTEXITCODE -eq 0) {
         # The service launcher compares this with uv.lock to see whether the environment is current.
         $lockFile = Join-Path $repoRoot "uv.lock"
         if (Test-Path -LiteralPath $lockFile -PathType Leaf) {
             $lockHash = Get-Sha256Hex -Path $lockFile
-            [IO.File]::WriteAllText((Join-Path $repoRoot ".venv\.mcp-hub-lock.sha256"), $lockHash, [Text.Encoding]::ASCII)
+            [IO.File]::WriteAllText((Join-Path $repoRoot ".venv\.batonworks-lock.sha256"), $lockHash, [Text.Encoding]::ASCII)
         }
     }
     exit $LASTEXITCODE
 }
-$previousClientName = [Environment]::GetEnvironmentVariable("MCP_HUB_CLIENT_NAME", "Process")
+$previousClientName = [Environment]::GetEnvironmentVariable("BATONWORKS_CLIENT_NAME", "Process")
 if ($ClientName -and -not $Bridge) {
     [Console]::Error.WriteLine("-ClientName can only be used with -Bridge.")
     exit 2
 }
-$entrypoint = if ($Bridge) { "mcp-hub-bridge" } else { "mcp-hub" }
+$entrypoint = if ($Bridge) { "batonworks-bridge" } else { "batonworks" }
 if ($Bridge) {
     $clientLabel = if ($ClientName) { $ClientName } else { "unknown" }
-    [Environment]::SetEnvironmentVariable("MCP_HUB_CLIENT_NAME", $clientLabel, "Process")
+    [Environment]::SetEnvironmentVariable("BATONWORKS_CLIENT_NAME", $clientLabel, "Process")
 }
 try {
     & $uvPath run --locked --no-default-groups --python $pythonVersion $entrypoint
     $entrypointExitCode = $LASTEXITCODE
 } finally {
     if ($Bridge) {
-        [Environment]::SetEnvironmentVariable("MCP_HUB_CLIENT_NAME", $previousClientName, "Process")
+        [Environment]::SetEnvironmentVariable("BATONWORKS_CLIENT_NAME", $previousClientName, "Process")
     }
 }
 exit $entrypointExitCode

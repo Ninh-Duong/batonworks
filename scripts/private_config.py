@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mcp_hub import private_templates
-from mcp_hub.config import HUB_ROOT, PRIVATE_ROOT, SECRET_PLACEHOLDER, is_sensitive_key
+from batonworks.core import private_templates
+from batonworks.core.config import HUB_ROOT, PRIVATE_ROOT, SECRET_PLACEHOLDER, is_sensitive_key
 
 SHOWN = {"transport", "command", "cwd", "inheritEnv", "timeoutSeconds"}
 
@@ -29,7 +29,7 @@ def _walk(value: Any, prefix: str = ""):
 
 
 def _print_agent_status() -> None:
-    from mcp_hub.agents.config import load_agent_configs
+    from batonworks.llm.config import load_agent_configs
 
     configs = load_agent_configs(path=PRIVATE_ROOT / "agents.json", private_root=PRIVATE_ROOT)
     for role, config in configs.items():
@@ -39,7 +39,7 @@ def _print_agent_status() -> None:
 
 
 def _print_project_status() -> None:
-    from mcp_hub.projects import load_projects
+    from batonworks.core.projects import load_projects
 
     projects = load_projects(path=PRIVATE_ROOT / "projects.json", private_root=PRIVATE_ROOT)
     if not projects:
@@ -53,7 +53,7 @@ def _print_project_status() -> None:
 
 
 def _print_client_status() -> None:
-    from mcp_hub.client_profiles import load_client_profiles
+    from batonworks.core.client_profiles import load_client_profiles
 
     catalog = load_client_profiles(private_root=PRIVATE_ROOT)
     for key, profile in [("default", catalog.default), *sorted(catalog.profiles.items())]:

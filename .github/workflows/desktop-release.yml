@@ -90,7 +90,7 @@ jobs:
       - name: Write its SHA-256
         shell: pwsh
         run: |
-          foreach ($installer in Get-ChildItem dist -Filter "mcp-hub-status-setup-*.exe") {
+          foreach ($installer in Get-ChildItem dist -Filter "batonworks-status-setup-*.exe") {
               $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
               Set-Content -LiteralPath "$($installer.FullName).sha256" -Value "$hash  $($installer.Name)" -Encoding ascii -NoNewline
           }
@@ -108,5 +108,5 @@ jobs:
         run: |
           # A tag push names an existing tag; a push to master creates it at the commit that was built.
           $target = if ($env:GITHUB_REF_TYPE -eq 'tag') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
-          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -like "mcp-hub-status-setup-*" -or $_.Name -like "bitnet-*" } | ForEach-Object FullName)
-          gh release create $env:TAG @files @target --generate-notes --title "mcp-hub Status $env:TAG"
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -like "batonworks-status-setup-*" -or $_.Name -like "bitnet-*" } | ForEach-Object FullName)
+          gh release create $env:TAG @files @target --generate-notes --title "batonworks Status $env:TAG"

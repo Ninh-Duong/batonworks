@@ -1,6 +1,6 @@
 # Hub settings
 
-The values an operator may want to change live in one optional `settings` object in the Hub config (`config/private/hub.json`, or the file `MCP_HUB_CONFIG` names). Every default is defined once, in `src/mcp_hub/settings.py`. The Hub reads the block at start and passes each value to the object that uses it, so a change applies at the next Hub start (`hubctl restart`).
+The values an operator may want to change live in one optional `settings` object in the Hub config (`config/private/hub.json`, or the file `BATONWORKS_CONFIG` names). Every default is defined once, in `src/batonworks/core/settings.py`. The Hub reads the block at start and passes each value to the object that uses it, so a change applies at the next Hub start (`batonctl restart`).
 
 ```json
 {
@@ -14,7 +14,7 @@ The values an operator may want to change live in one optional `settings` object
 ```
 
 - **Every group and key is optional.** A missing one keeps its default.
-- **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/mcp-hub.jsonl` names the key, so a typo never silently keeps a default.
+- **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/batonworks.jsonl` names the key, so a typo never silently keeps a default.
 - A legacy top-level `dashboard` settings object is ignored; the browser website and its pairing sessions have been removed.
 - Keys are camelCase, like the rest of the Hub config.
 - **Whole numbers:** a key whose default is a whole number takes only whole numbers.
@@ -25,7 +25,7 @@ The values an operator may want to change live in one optional `settings` object
 
 | Group | Key | Default | What it changes |
 |---|---|---|---|
-| `http` | `port` | `8765` | The shared service's port on `127.0.0.1` (1024 to 65535; the host is always `127.0.0.1`). The service writes it to `service.json` and the connection file, so the bridge, `hubctl`, and the desktop app follow it. **HTTP clients configured with `http://127.0.0.1:8765/mcp` must be updated by hand.** |
+| `http` | `port` | `8765` | The shared service's port on `127.0.0.1` (1024 to 65535; the host is always `127.0.0.1`). The service writes it to `service.json` and the connection file, so the bridge, `batonctl`, and the desktop app follow it. **HTTP clients configured with `http://127.0.0.1:8765/mcp` must be updated by hand.** |
 | `http` | `shutdownDrainSeconds` | `20` | How long a stopping Hub waits for open requests before it closes them. |
 | `bridge` | `presenceRetrySeconds` | `5` | Seconds the stdio bridge waits before it opens the presence stream again. |
 | `bridge` | `connectTimeoutSeconds` | `60` | Timeout of one request the stdio bridge forwards to the shared service. |
@@ -40,7 +40,7 @@ The values an operator may want to change live in one optional `settings` object
 | `children` | `reconnectMaxSeconds` | `60` | The longest delay between reconnect attempts. A session that stayed up this long resets the delay. |
 | `children` | `startupWaitSeconds` | `10` | Longest the Hub waits for children at start; a child that has not answered by then joins later, and the Hub serves without it. |
 | `children` | `configStatusTimeoutSeconds` | `5` | Longest the Hub waits for a child's `config_status` answer after the child connects (at most `60`). Without an answer, the Config tab keeps the gaps it reads from the Hub file ([child-mcp-compatibility.md](child-mcp-compatibility.md#reporting-configuration-sources)). |
-| `logs` | `maxBytes` | `5242880` (5 MiB) | Size at which `logs/mcp-hub.jsonl` rotates, and the cap of each child's stderr log. |
+| `logs` | `maxBytes` | `5242880` (5 MiB) | Size at which `logs/batonworks.jsonl` rotates, and the cap of each child's stderr log. |
 | `logs` | `backups` | `3` | Rotated audit logs kept (`.1` to `.3`); `0` or more. |
 | `cache` | `maxEntries` | `256` | Read-only results the Hub keeps in memory for their `cacheSeconds`. |
 | `cache` | `maxBytes` | `4194304` (4 MiB) | Total size of those cached results. |
@@ -95,7 +95,7 @@ The values an operator may want to change live in one optional `settings` object
 | `bitnet` | `fullResultTtlSeconds` | `1800` | Lifetime in seconds of a stored original result. |
 | `bitnet` | `fullResultMaxEntries` | `50` | Maximum number of original results kept in memory (LRU). |
 | `bitnet` | `fullResultMaxBytes` | `33554432` | Total bytes of original results kept in memory; the oldest are dropped first (32 MiB). |
-| `bitnet` | `releaseRepository` | `"Ninh-Duong/mcp-hub"` | GitHub repository (`owner/name`) whose Release carries the prebuilt BitNet runtime and model manifest that the desktop app installs. |
+| `bitnet` | `releaseRepository` | `"Ninh-Duong/batonworks"` | GitHub repository (`owner/name`) whose Release carries the prebuilt BitNet runtime and model manifest that the desktop app installs. |
 | `bitnet` | `downloadTimeoutSeconds` | `60` | Seconds without data before a BitNet download fails. |
 | `bitnet` | `minFreeBytes` | `3221225472` | Free disk space in bytes needed under `vendor/` before a BitNet install starts (3 GiB). |
 | `bitnet` | `sidecarContextTokens` | `4096` | Context window, in tokens, that llama-server starts with. |
@@ -115,6 +115,6 @@ Values that are part of a contract, not a preference, stay as named constants ne
 - The local API's page sizes.
 - The activity UI's internal queue sizes.
 
-The desktop app has its own preferences (`%APPDATA%\mcp-hub-status\desktop.json`, see [desktop-app.md](desktop-app.md)). It never reads the Hub config.
+The desktop app has its own preferences (`%APPDATA%\batonworks-status\desktop.json`, see [desktop-app.md](desktop-app.md)). It never reads the Hub config.
 
-`scripts/service_launcher.pyw` runs before the Hub environment is loaded, so it keeps its own 5 MiB cap for `logs/mcp-hub-service.err`.
+`scripts/service_launcher.pyw` runs before the Hub environment is loaded, so it keeps its own 5 MiB cap for `logs/batonworks-service.err`.

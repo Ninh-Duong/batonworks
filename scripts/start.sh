@@ -78,7 +78,7 @@ download_uv_installer() {
 if (( need_uv )); then
     mkdir -p "$uv_directory"
     uv_installer="$uv_directory/uv-installer.sh"
-    printf '%s\n' "[mcp-hub] Installing uv $uv_version into the repository-local .tools directory." >&2
+    printf '%s\n' "[batonworks] Installing uv $uv_version into the repository-local .tools directory." >&2
     if ! download_uv_installer "$uv_installer"; then
         rm -f "$uv_installer"
         printf '%s\n' "Bootstrap failed: could not download the uv installer." >&2
@@ -106,7 +106,7 @@ if (( need_uv )); then
 fi
 
 if ! python_version_available; then
-    printf '[mcp-hub] Installing Python %s through uv.\n' "$python_version" >&2
+    printf '[batonworks] Installing Python %s through uv.\n' "$python_version" >&2
     if ! "$uv_bin" python install "$python_version" >&2; then
         printf 'Bootstrap failed: could not install Python %s.\n' "$python_version" >&2
         exit 1
@@ -114,6 +114,6 @@ if ! python_version_available; then
 fi
 
 set +e
-"$uv_bin" run --locked --python "$python_version" mcp-hub
+"$uv_bin" run --locked --python "$python_version" batonworks
 status=$?
 exit "$status"

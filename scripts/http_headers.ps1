@@ -16,6 +16,6 @@ try {
     }
     @{ Authorization = "Bearer $($serviceConfig.token)" } | ConvertTo-Json -Compress
 } catch {
-    [Console]::Error.WriteLine("Could not load the local mcp-hub HTTP header.")
+    [Console]::Error.WriteLine("Could not load the local batonworks HTTP header.")
     exit 1
 }

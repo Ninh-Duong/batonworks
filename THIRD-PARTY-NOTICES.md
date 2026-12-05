@@ -1,7 +1,7 @@
 # Third-party notices
 
-The mcp-hub Hub is MIT (see [LICENSE](LICENSE)). The desktop status app (`src/mcp_hub/desktop`) and its installer are
-licensed under the GNU General Public License version 3 only (see [src/mcp_hub/desktop/LICENSE](src/mcp_hub/desktop/LICENSE)),
+The batonworks Hub is MIT (see [LICENSE](LICENSE)). The desktop status app (`src/batonworks/desktop`) and its installer are
+licensed under the GNU General Public License version 3 only (see [src/batonworks/desktop/LICENSE](src/batonworks/desktop/LICENSE)),
 because the app uses the libraries below, which are GPL-3.0.
 
 The complete corresponding source code of the desktop app and its installer is this repository.

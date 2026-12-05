@@ -18,7 +18,7 @@ _VIETNAMESE_RE = re.compile(
     "\u1ea0-\u1ef9]"
 )
 _JS_FUNCTION_RE = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)")
-LANGUAGE_ALLOWLIST = {"src/mcp_hub/desktop/locales/vi.json"}
+LANGUAGE_ALLOWLIST = {"src/batonworks/desktop/locales/vi.json"}
 FUNCTION_ROOTS = ("src/", "scripts/")
 MODULE_ROOT = PurePosixPath("src")
 UNTESTABLE_MODULES = {"__init__", "__main__"}
@@ -113,7 +113,7 @@ def _test_coverage_problems(files: list[str]) -> list[str]:
     for path in files:
         if path.startswith("tests/") and path.endswith(".py"):
             imported |= imported_modules("\n".join(_read_lines(path) or []))
-    modules = [path for path in files if path.startswith("src/mcp_hub/") and path.endswith(".py")]
+    modules = [path for path in files if path.startswith("src/batonworks/") and path.endswith(".py")]
     return [
         f"{path}: no unit test imports {name}"
         for path in modules

@@ -17,30 +17,30 @@
   #define OutputDir "..\..\dist"
 #endif
 
-#define AppExe "mcp-hub-status.exe"
+#define AppExe "batonworks-status.exe"
 #define AppGuid "10E2C381-6C43-42AD-B74C-5A98EC2AA2E8"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 
 [Setup]
 AppId={{{#AppGuid}}
-AppName=mcp-hub Status
+AppName=batonworks Status
 AppVersion={#AppVersion}
-AppPublisher=mcp-hub
-DefaultDirName={localappdata}\Programs\mcp-hub Status
+AppPublisher=batonworks
+DefaultDirName={localappdata}\Programs\batonworks Status
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir={#OutputDir}
-OutputBaseFilename=mcp-hub-status-setup-{#AppVersion}
+OutputBaseFilename=batonworks-status-setup-{#AppVersion}
 SetupIconFile={#IconFile}
 ; GPL-3.0-only: setup shows the license before installing (see THIRD-PARTY-NOTICES.md for the libraries).
-LicenseFile=..\..\src\mcp_hub\desktop\LICENSE
+LicenseFile=..\..\src\batonworks\desktop\LICENSE
 UninstallDisplayIcon={app}\{#AppExe}
-UninstallDisplayName=mcp-hub Status
+UninstallDisplayName=batonworks Status
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ; The running app holds this mutex: setup and uninstall ask to close it first.
-AppMutex=Local\mcp-hub-status
+AppMutex=Local\batonworks-status
 CloseApplications=yes
 ; Windows 10 1809 or later (it ships the Universal C runtime the bundled Python needs), 64-bit only.
 MinVersion=10.0.17763
@@ -49,12 +49,17 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "startup"; Description: "Open mcp-hub Status when I sign in"; GroupDescription: "Sign-in:"
+Name: "startup"; Description: "Open batonworks Status when I sign in"; GroupDescription: "Sign-in:"
 
 [InstallDelete]
-; An update replaces the whole bundle: files of the previous version (an old mcp_hub-<version>.dist-info
+; An update replaces the whole bundle: files of the previous version (an old batonworks-<version>.dist-info
 ; above all, which made the app read its old version and offer the same update again) must not survive.
 Type: filesandordirs; Name: "{app}\_internal"
+; The build of this app under its old name (mcp-hub) shares this AppId, so an update replaces it in place: its
+; program and shortcuts must not stay behind.
+Type: files; Name: "{app}\mcp-hub-status.exe"
+Type: files; Name: "{autoprograms}\mcp-hub Status.lnk"
+Type: files; Name: "{autodesktop}\mcp-hub Status.lnk"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -62,21 +67,24 @@ Source: "..\..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The same AppUserModelID as the running app (win32.APP_USER_MODEL_ID), so the taskbar groups them.
-Name: "{autoprograms}\mcp-hub Status"; Filename: "{app}\{#AppExe}"; AppUserModelID: "mcp-hub.status"
-Name: "{autodesktop}\mcp-hub Status"; Filename: "{app}\{#AppExe}"; AppUserModelID: "mcp-hub.status"; Tasks: desktopicon
+Name: "{autoprograms}\batonworks Status"; Filename: "{app}\{#AppExe}"; AppUserModelID: "batonworks.status"
+Name: "{autodesktop}\batonworks Status"; Filename: "{app}\{#AppExe}"; AppUserModelID: "batonworks.status"; Tasks: desktopicon
 
 [Registry]
-; hubctl app opens the installed exe from here.
-Root: HKCU; Subkey: "Software\mcp-hub-status"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
+; batonctl app opens the installed exe from here.
+Root: HKCU; Subkey: "Software\batonworks-status"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
 ; The app's Settings switch "Open this app at sign-in" changes the same value (desktop/system.py).
-Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "mcp-hub-status"; ValueData: """{app}\{#AppExe}"""; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "batonworks-status"; ValueData: """{app}\{#AppExe}"""; Flags: uninsdeletevalue; Tasks: startup
+; What the old name (mcp-hub) left: its install path key and its sign-in entry (the "startup" task above restores the choice).
+Root: HKCU; Subkey: "Software\mcp-hub-status"; ValueType: none; Flags: deletekey
+Root: HKCU; Subkey: "{#RunKey}"; ValueType: none; ValueName: "mcp-hub-status"; Flags: deletevalue
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,mcp-hub Status}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,batonworks Status}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; The app's own remembered look and mini-bar place; nothing of the Hub.
-Type: filesandordirs; Name: "{userappdata}\mcp-hub-status"
+Type: filesandordirs; Name: "{userappdata}\batonworks-status"
 
 [Code]
 const
@@ -106,7 +114,7 @@ var
 begin
   if not RegQueryStringValue(HKEY_CURRENT_USER, UninstallKey, 'UninstallString', Uninstaller) or
      not Exec(RemoveQuotes(Uninstaller), '', '', SW_SHOWNORMAL, ewNoWait, Code) then
-    MsgBox('The uninstaller could not start. Remove mcp-hub Status from Settings > Apps instead.', mbError, MB_OK);
+    MsgBox('The uninstaller could not start. Remove batonworks Status from Settings > Apps instead.', mbError, MB_OK);
 end;
 
 { The same or a newer version is installed: never install again; offer to uninstall it instead. }
@@ -114,7 +122,7 @@ procedure ReportInstalled(const Installed: String);
 begin
   if WizardSilent then
     Exit;
-  if TaskDialogMsgBox('mcp-hub Status ' + Installed + ' is already installed on this PC.',
+  if TaskDialogMsgBox('batonworks Status ' + Installed + ' is already installed on this PC.',
        'Setup does not install it again. Uninstall it first if you want a fresh install.',
        mbInformation, MB_YESNO, ['Uninstall', 'Close'], 0) = IDYES then
     RunUninstaller();
@@ -124,7 +132,7 @@ end;
 function ConfirmUpdate(const Installed: String): Boolean;
 begin
   Result := WizardSilent or (TaskDialogMsgBox(
-    'Update mcp-hub Status from ' + Installed + ' to {#AppVersion}?',
+    'Update batonworks Status from ' + Installed + ' to {#AppVersion}?',
     'The app keeps its folder and your appearance settings. Your Hub and its MCPs are not touched.',
     mbConfirmation, MB_YESNO, ['Update', 'Close'], 0) = IDYES);
 end;
@@ -159,12 +167,12 @@ end;
 { Only whether the Hub's connection file exists; its content (the token) is never read. }
 function HubLine(): String;
 begin
-  if FileExists(ExpandConstant('{localappdata}\mcp-hub\connection.json')) then
-    Result := '[OK]  mcp-hub was found on this PC.'
+  if FileExists(ExpandConstant('{localappdata}\batonworks\connection.json')) then
+    Result := '[OK]  batonworks was found on this PC.'
   else
-    Result := '[!]   mcp-hub was not found. The app installs, but shows "Not installed" until you run' + #13#10 +
-      '      Setup.cmd, or in your mcp-hub folder:' + #13#10 +
-      '      powershell -ExecutionPolicy Bypass -File scripts\hubctl.ps1 install';
+    Result := '[!]   batonworks was not found. The app installs, but shows "Not installed" until you run' + #13#10 +
+      '      Setup.cmd, or in your batonworks folder:' + #13#10 +
+      '      powershell -ExecutionPolicy Bypass -File scripts\batonctl.ps1 install';
 end;
 
 function SystemReport(): String;
@@ -180,7 +188,7 @@ end;
 procedure InitializeWizard();
 begin
   CheckPage := CreateOutputMsgMemoPage(wpWelcome, 'System check',
-    'Setup checked that this PC can run mcp-hub Status.', 'Results:', SystemReport());
+    'Setup checked that this PC can run batonworks Status.', 'Results:', SystemReport());
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -195,5 +203,5 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   { The sign-in entry may have been added from the app's Settings rather than by setup. }
   if CurUninstallStep = usPostUninstall then
-    RegDeleteValue(HKEY_CURRENT_USER, '{#RunKey}', 'mcp-hub-status');
+    RegDeleteValue(HKEY_CURRENT_USER, '{#RunKey}', 'batonworks-status');
 end;

@@ -22,12 +22,12 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import CallToolResult, TextContent
 
-from mcp_hub.audit import default_audit_path
-from mcp_hub.config import HUB_ROOT, load_config
+from batonworks.core.audit import default_audit_path
+from batonworks.core.config import HUB_ROOT, load_config
 
 LOG = default_audit_path()
 _STATUS = {True: "ok", False: "failed", None: "unset"}
-HUB_ID = "mcp-hub"
+HUB_ID = "batonworks"
 
 
 def _texts(result: CallToolResult) -> list[str]:
@@ -169,7 +169,7 @@ async def _probe(server_ids: list[str]) -> tuple[set[str], dict[str, dict[str, b
 
     The Hub's own `hub__status` outcome is grouped under HUB_ID.
     """
-    params = StdioServerParameters(command=sys.executable, args=["-m", "mcp_hub"], cwd=str(HUB_ROOT), env=dict(os.environ))
+    params = StdioServerParameters(command=sys.executable, args=["-m", "batonworks"], cwd=str(HUB_ROOT), env=dict(os.environ))
     with open(os.devnull, "w", encoding="utf-8") as hub_stderr:
         async with Client(stdio_client(params, errlog=hub_stderr)) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
@@ -243,7 +243,7 @@ def _report(
 def _hub_report(connected: set[str], calls: dict[str, dict[str, bool | None]], enabled: list[str]) -> tuple[str, str]:
     """The Hub's own verdict: it started, answers `hub__status`, and reports its children."""
     if not calls.get(HUB_ID, {}).get("status"):
-        return "FAIL", "hub__status is missing or malformed (see logs/mcp-hub.jsonl)"
+        return "FAIL", "hub__status is missing or malformed (see logs/batonworks.jsonl)"
     return "PASS", f"hub__status ok, {len(connected & set(enabled))}/{len(enabled)} children connected"
 
 
@@ -253,18 +253,18 @@ def _print_summary(lines: list[tuple[str, str, str]], enabled: list[str]) -> Non
         print(f"{name:<{width}}  {state}  {reason}")
     warned = [name for name, state, _ in lines if state == "WARN"]
     for name in warned:
-        print(f"WARN {name}: fill in its account or project folders in ../{name} (see docs/mcps/{name}.md).")
+        print(f"WARN {name}: fill in its account or project folders in ../{name} (see contracts/{name}.md).")
     if warned:
         print("Account values are typed only in each child's own repository, never into an AI chat.")
     if any(state == "FAIL" for _, state, _ in lines):
-        print("Details: logs/mcp-hub.jsonl and the child's own logs.")
+        print("Details: logs/batonworks.jsonl and the child's own logs.")
 
 
 def main() -> None:
     try:
         enabled = list(load_config().servers)
     except Exception as exc:
-        print(f"smoke=FAIL ({type(exc).__name__}: Hub config is invalid; see logs/mcp-hub.jsonl)")
+        print(f"smoke=FAIL ({type(exc).__name__}: Hub config is invalid; see logs/batonworks.jsonl)")
         raise SystemExit(1) from exc
 
     if not enabled:

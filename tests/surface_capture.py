@@ -25,13 +25,13 @@ from mcp import Client
 from mcp.server import Server
 from mcp.types import CallToolRequestParams, CallToolResult, ListToolsResult, TextContent, Tool
 
-from mcp_hub import audit_events
-from mcp_hub import config as hub_config
-from mcp_hub.audit import AuditLog
-from mcp_hub.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
-from mcp_hub.http import create_http_app
-from mcp_hub.server import HubRuntime, create_mcp_server
-from mcp_hub.settings import PolicySettings, ProtocolSettings, Settings
+from batonworks.core import audit_events
+from batonworks.core import config as hub_config
+from batonworks.core.audit import AuditLog
+from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
+from batonworks.hub.http import create_http_app
+from batonworks.hub.server import HubRuntime, create_mcp_server
+from batonworks.core.settings import PolicySettings, ProtocolSettings, Settings
 
 BASELINE_DIR = HUB_ROOT / "tests" / "contract_baseline"
 ALPHA = "alpha-server"
@@ -42,8 +42,8 @@ COUNT_SCHEMA = {
     "required": ["count"],
 }
 COUNT_TOOL = Tool(name="count", input_schema=COUNT_SCHEMA, annotations={"readOnlyHint": True, "openWorldHint": False})
-# The modules that scripts/hubctl.ps1 and the desktop launcher start with `python -m`.
-MODULE_ENTRY_POINTS = ("mcp_hub.desktop", "mcp_hub.preflight", "mcp_hub.service", "mcp_hub.update_runner")
+# The modules that scripts/batonctl.ps1 and the desktop launcher start with `python -m`.
+MODULE_ENTRY_POINTS = ("batonworks.desktop", "batonworks.ops.preflight", "batonworks.app.service", "batonworks.ops.update_runner")
 
 
 class SurfaceFakeChild:
@@ -108,11 +108,11 @@ def _route_rows(routes: list[Any]) -> list[dict[str, Any]]:
 
 def capture_routes() -> list[dict[str, Any]]:
     """Every route the service serves: the MCP app, the dashboard, the activity UI, and the BitNet setup routes."""
-    from mcp_hub.activity_ui.routes import ActivityRoutes
-    from mcp_hub.bitnet.processing import ProcessingFeed
-    from mcp_hub.bitnet.setup import BitnetSetup
-    from mcp_hub.dashboard.api import create_dashboard_routes
-    from mcp_hub.settings import BitnetSettings
+    from batonworks.hub.ext.activity_ui.routes import ActivityRoutes
+    from batonworks.hub.ext.bitnet.processing import ProcessingFeed
+    from batonworks.hub.ext.bitnet.setup import BitnetSetup
+    from batonworks.hub.admin.api import create_dashboard_routes
+    from batonworks.core.settings import BitnetSettings
 
     app = create_http_app(Server("route-probe"), token="t" * 32, admin_token="a" * 32)
     runtime = SimpleNamespace(audit=None)

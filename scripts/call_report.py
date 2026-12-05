@@ -1,6 +1,6 @@
-"""Where the time of a client's task goes, from the redacted audit log (logs/mcp-hub.jsonl).
+"""Where the time of a client's task goes, from the redacted audit log (logs/batonworks.jsonl).
 
-    uv run python scripts/call_report.py [--log logs/mcp-hub.jsonl] [--top 10]
+    uv run python scripts/call_report.py [--log logs/batonworks.jsonl] [--top 10]
 
 It reads only event names, timestamps, tool names, and durations: never arguments or results. It reports
 tool time against the gaps between calls (the client's own thinking), how many calls went through
@@ -109,7 +109,7 @@ def report(calls: list[Call], top: int = 10) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Report where a client's task time goes, from the audit log.")
-    parser.add_argument("--log", type=Path, default=ROOT / "logs" / "mcp-hub.jsonl")
+    parser.add_argument("--log", type=Path, default=ROOT / "logs" / "batonworks.jsonl")
     parser.add_argument("--top", type=int, default=10)
     args = parser.parse_args(argv)
     try:

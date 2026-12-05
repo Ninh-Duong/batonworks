@@ -1,4 +1,4 @@
-"""Run the repeatable offline QC checks for a locked mcp-hub source checkout."""
+"""Run the repeatable offline QC checks for a locked batonworks source checkout."""
 from __future__ import annotations
 
 import argparse
@@ -8,11 +8,11 @@ from pathlib import Path
 
 
 HUB_ROOT = Path(__file__).resolve().parents[1]
-# Measured line+branch coverage of src/mcp_hub was 88%; the gate is that baseline rounded down to a multiple of 5.
+# Measured line+branch coverage of src/batonworks was 88%; the gate is that baseline rounded down to a multiple of 5.
 COVERAGE_FAIL_UNDER = 85
 OFFLINE_CHECKS = (
     ("lint", ("-m", "ruff", "check", ".")),
-    ("unit tests", ("-m", "coverage", "run", "-m", "unittest", "discover", "tests")),
+    ("unit tests", ("-m", "coverage", "run", "-m", "unittest", "discover", "-s", "tests", "-t", ".")),
     ("coverage", ("-m", "coverage", "report", f"--fail-under={COVERAGE_FAIL_UNDER}")),
     ("leak check", ("scripts/check_leaks.py",)),
     ("code standards", ("scripts/check_code_standards.py",)),

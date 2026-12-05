@@ -19,7 +19,7 @@
   "bitnet.model": "BitNet-b1.58-2B-4T",
   "bitnet.plan_timeout_seconds": 3.0,
   "bitnet.port": 8766,
-  "bitnet.release_repository": "Ninh-Duong/mcp-hub",
+  "bitnet.release_repository": "Ninh-Duong/batonworks",
   "bitnet.setup_wait_seconds": 5.0,
   "bitnet.sidecar_context_tokens": 4096,
   "bitnet.sidecar_health_seconds": 0.5,

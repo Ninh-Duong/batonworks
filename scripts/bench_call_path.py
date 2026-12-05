@@ -25,11 +25,11 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import Implementation
 
-from mcp_hub.audit import AuditLog
-from mcp_hub.config import HubConfig, ServerConfig, ToolRoute
-from mcp_hub.http import create_http_app
-from mcp_hub.jobs.store import JobStore
-from mcp_hub.server import HubRuntime, create_mcp_server
+from batonworks.core.audit import AuditLog
+from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
+from batonworks.hub.http import create_http_app
+from batonworks.flow.store import JobStore
+from batonworks.hub.server import HubRuntime, create_mcp_server
 
 HUB_ROOT = Path(__file__).resolve().parents[1]
 FAKE_CHILD = HUB_ROOT / "tests" / "fake_stdio_child.py"
@@ -109,7 +109,7 @@ async def run_mode(root: Path, ui_on: bool, calls: int) -> list[float]:
             server = create_mcp_server(runtime)
             ui = None
             if ui_on:
-                from mcp_hub.activity_ui import install  # the extension, as service.py installs it with -Ui
+                from batonworks.hub.ext.activity_ui import install  # the extension, as service.py installs it with -Ui
 
                 ui = install(runtime, store=store, audit=audit)
                 ui.attach_server(server)

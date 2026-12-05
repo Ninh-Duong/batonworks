@@ -1,16 +1,16 @@
 # Desktop status app
 
-A small frosted-glass window (Qt), installed on its own with `mcp-hub-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/mcp_hub/desktop/LICENSE](../src/mcp_hub/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings card holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
+A small frosted-glass window (Qt), installed on its own with `batonworks-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/batonworks/desktop/LICENSE](../src/batonworks/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings card holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
 
 ## Purpose and scope
 
 - **Status.** The window shows the Hub state, the Hub mode (fast or activity UI), one row per child MCP, and, with the activity UI, the live AI clients plus those active in the last 30 minutes. With the activity UI, a child in use gets a short line saying which AI client is using it now, or used it in the last 2 minutes, and each AI client row shows the children it uses (see [Child usage line](#child-usage-line)).
-- **Main action.** **Start Hub** runs `hubctl start` in the background, without a window. The ⟳ button beside the Child MCPs count polls at once.
+- **Main action.** **Start Hub** runs `batonctl start` in the background, without a window. The ⟳ button beside the Child MCPs count polls at once.
 - **Mini bar (⤡).** The ⤡ button in the Hub card shrinks the app to a one-line bar that stays above other windows: one dot per child (blue `◉` while an AI client calls it), the connected count, and the AI-client count; while the Hub is not running, the Hub's dot and state word instead. Drag it anywhere; ⤢ brings the full window back. The app reopens in the mode and at the place it was left (see [Design keywords](#design-keywords)).
 - **Settings (⚙).** The ⚙ button in the Hub card opens the Settings card. It has four tabs:
-  - **Appearance:** theme (Light/Dark), language (EN/VI), frosted glass on or off, card opacity (20–100 %), and background tint (0–90 %). These are remembered in the app's own `%APPDATA%\mcp-hub-status\desktop.json`. **Reset to defaults** turns glass on and restores the theme's tuned opacity and tint, keeping the theme and language. Without a saved choice, the app follows the Windows app theme and display language.
+  - **Appearance:** theme (Light/Dark), language (EN/VI), frosted glass on or off, card opacity (20–100 %), and background tint (0–90 %). These are remembered in the app's own `%APPDATA%\batonworks-status\desktop.json`. **Reset to defaults** turns glass on and restores the theme's tuned opacity and tint, keeping the theme and language. Without a saved choice, the app follows the Windows app theme and display language.
   - **Hub:**
-    - Start, Restart, and Stop the Hub (`hubctl start`, `restart`, `stop`).
+    - Start, Restart, and Stop the Hub (`batonctl start`, `restart`, `stop`).
     - **Track AI clients**, the activity UI saved for every start (see [Hub settings](#hub-settings)).
     - **BitNet (local AI)**, plan requests and condense large results on this PC. While it is not installed the tab shows **Install BitNet**; see [BitNet install](#bitnet-install).
     - **Start Hub at sign-in** (the Hub's task, changed through the Hub's API) and **Open this app at sign-in** (the app's own entry in the user's Run key; only in the installed app).
@@ -26,33 +26,33 @@ A small frosted-glass window (Qt), installed on its own with `mcp-hub-status-set
 
 | Action | How |
 |---|---|
-| Get or refresh the app | Double-click `Setup.cmd` in the mcp-hub checkout, or run `.\scripts\hubctl.ps1 app -Install`. Both use the latest stable GitHub Release and verify the installer SHA-256. Setup installs the app if missing and refreshes it when the Release is newer; if it is open, Setup closes and reopens it while preserving its sign-in choice. An existing app is kept if the check, download, checksum, or installer fails. For a first install only, `hubctl app -Install` may fall back to a build in `dist/` (which may be older), then to running from source. A private repository's release needs a signed-in download. |
-| Install the app | Run `mcp-hub-status-setup-<version>.exe` (per user, no admin). Choose a desktop icon and **Open at sign-in**. |
-| Open the app | Start Menu or desktop → **mcp-hub Status**, or `.\scripts\hubctl.ps1 app` |
-| Run it from source (development) | `uv run python -m mcp_hub.desktop` |
+| Get or refresh the app | Double-click `Setup.cmd` in the batonworks checkout, or run `.\scripts\batonctl.ps1 app -Install`. Both use the latest stable GitHub Release and verify the installer SHA-256. Setup installs the app if missing and refreshes it when the Release is newer; if it is open, Setup closes and reopens it while preserving its sign-in choice. An existing app is kept if the check, download, checksum, or installer fails. For a first install only, `batonctl app -Install` may fall back to a build in `dist/` (which may be older), then to running from source. A private repository's release needs a signed-in download. |
+| Install the app | Run `batonworks-status-setup-<version>.exe` (per user, no admin). Choose a desktop icon and **Open at sign-in**. |
+| Open the app | Start Menu or desktop → **batonworks Status**, or `.\scripts\batonctl.ps1 app` |
+| Run it from source (development) | `uv run python -m batonworks.desktop` |
 | Turn opening at sign-in off / on | Settings → Hub → **Open this app at sign-in** (installed app only) |
-| Turn the Hub's start at sign-in off / on | Settings → Hub → **Start Hub at sign-in**, or `.\scripts\hubctl.ps1 autostart -Target hub -State off` / `on` |
+| Turn the Hub's start at sign-in off / on | Settings → Hub → **Start Hub at sign-in**, or `.\scripts\batonctl.ps1 autostart -Target hub -State off` / `on` |
 | Update | Use **Check updates** or **Update** in the installed app. It updates enabled child MCPs, the Hub, and the app release when available. How versions and upgrades work: [versioning.md](versioning.md). |
 | Run the downloaded installer again (same or older version) | It does not downgrade or reinstall the app; use `Setup.cmd` to refresh to a newer stable Release. |
-| Uninstall | Run the setup again and choose **Uninstall**, or Windows Settings → Apps → **mcp-hub Status**. It removes the app, its shortcuts, its sign-in entry, and its remembered look; the Hub and its MCPs are not touched. |
-| Save review screenshots of every state | `uv run python -m mcp_hub.desktop --screenshot <folder>` (see [Screenshot review](#screenshot-review)) |
+| Uninstall | Run the setup again and choose **Uninstall**, or Windows Settings → Apps → **batonworks Status**. It removes the app, its shortcuts, its sign-in entry, and its remembered look; the Hub and its MCPs are not touched. |
+| Save review screenshots of every state | `uv run python -m batonworks.desktop --screenshot <folder>` (see [Screenshot review](#screenshot-review)) |
 
-- The installer puts the app in `%LOCALAPPDATA%\Programs\mcp-hub Status` and writes `HKCU\Software\mcp-hub-status\InstallPath`, which `hubctl app` uses. Without an installed app, `hubctl app` runs the source copy with the venv's `pythonw.exe`.
-- The Hub no longer registers a task for the app. `hubctl install` removes the `mcp-hub-status` task that older versions registered.
-- Only one copy runs. A second start finds the `Local\mcp-hub-status` mutex taken and exits; the installer and uninstaller use the same mutex to ask the user to close the app.
+- The installer puts the app in `%LOCALAPPDATA%\Programs\batonworks Status` and writes `HKCU\Software\batonworks-status\InstallPath`, which `batonctl app` uses. Without an installed app, `batonctl app` runs the source copy with the venv's `pythonw.exe`.
+- The Hub no longer registers a task for the app. `batonctl install` removes the `batonworks-status` task that older versions registered.
+- Only one copy runs. A second start finds the `Local\batonworks-status` mutex taken and exits; the installer and uninstaller use the same mutex to ask the user to close the app.
 - Closing the window exits the app. It comes back at the next sign-in (when that is on) or from the Start Menu.
 - The window has a fixed size that fits its content; it cannot be resized or maximized.
-- The installed app never uses `.venv`, so `hubctl` never stops it. A copy run from source keeps Qt libraries in `.venv` open, so `hubctl` stops that copy before an environment sync (`Stop-StatusApp`) and reopens it afterwards (`Restore-StatusApp`).
+- The installed app never uses `.venv`, so `batonctl` never stops it. A copy run from source keeps Qt libraries in `.venv` open, so `batonctl` stops that copy before an environment sync (`Stop-StatusApp`) and reopens it afterwards (`Restore-StatusApp`).
 - At sign-in the app can open before the Hub has started. It shows **Not running**, then **Running** at the next poll.
 
 ### Build the installer
 
 ```powershell
 winget install JRSoftware.InnoSetup                  # once per build machine
-uv run --isolated --group build python scripts/build_desktop.py # -> dist\mcp-hub-status-setup-<version>.exe
+uv run --isolated --group build python scripts/build_desktop.py # -> dist\batonworks-status-setup-<version>.exe
 ```
 
-`scripts/build_desktop.py` draws the icon with Qt, bundles the app with PyInstaller (`packaging/desktop/mcp-hub-status.spec`, one folder, no console), checks that the bundle carries the Microsoft Visual C++ runtime (`BUNDLED_RUNTIME`) and package metadata version, starts the bundled exe once in `--screenshot` mode as a self-check (a failure that happens only in the frozen app stops the build), and compiles `packaging/desktop/installer.iss` with Inno Setup. `--isolated` builds in a temporary environment, so it never syncs the shared `.venv`, whose entry-point exes the running Hub and AI-client bridges keep locked. The version is the one in `pyproject.toml`. Everything goes to `build/` and `dist/`, which git ignores; never commit them. The `build` dependency group holds PyInstaller and is synced only on request.
+`scripts/build_desktop.py` draws the icon with Qt, bundles the app with PyInstaller (`packaging/desktop/batonworks-status.spec`, one folder, no console), checks that the bundle carries the Microsoft Visual C++ runtime (`BUNDLED_RUNTIME`) and package metadata version, starts the bundled exe once in `--screenshot` mode as a self-check (a failure that happens only in the frozen app stops the build), and compiles `packaging/desktop/installer.iss` with Inno Setup. `--isolated` builds in a temporary environment, so it never syncs the shared `.venv`, whose entry-point exes the running Hub and AI-client bridges keep locked. The version is the one in `pyproject.toml`. Everything goes to `build/` and `dist/`, which git ignores; never commit them. The `build` dependency group holds PyInstaller and is synced only on request.
 
 Before anything is installed, the setup:
 
@@ -63,26 +63,26 @@ Before anything is installed, the setup:
   - **Disk space:** at least 300 MB free, or setup stops.
   - **The Hub:** whether its connection file exists. A missing file is only a warning; setup checks existence only and never reads the token.
 
-The installer is not code-signed, so Windows SmartScreen may show "Unknown publisher" the first time (More info → Run anyway); antivirus software or an AppLocker policy can also warn or block an unsigned installer or app. This is a known limitation. Setup runs the installer silently (`/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=...`), waits for its exit code, and does not wait for the app; if the installer fails, Setup warns and continues, and its log is `logs/status-app-installer.log`. The installer's output and a heartbeat are shown while it runs, with a line before and after it. The app from source (no installer) runs with the `desktop` dependency group: `hubctl app` uses `uv run --locked --inexact --no-default-groups --group desktop pythonw -m mcp_hub.desktop`, started with no console window of its own (Windows Terminal ignores a hidden `Start-Process` for a console program such as `uv.exe`) and without waiting for it; `hubctl` stops that copy before an environment sync and reopens it afterwards. `hubctl install`, `start` and `restart` sync the Hub environment with `uv sync --locked --no-default-groups --inexact`, so a development checkout keeps the `ruff`, `coverage` and Qt it already has (run a plain `uv sync` to refresh the `dev` group after `uv.lock` changes).
+The installer is not code-signed, so Windows SmartScreen may show "Unknown publisher" the first time (More info → Run anyway); antivirus software or an AppLocker policy can also warn or block an unsigned installer or app. This is a known limitation. Setup runs the installer silently (`/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=...`), waits for its exit code, and does not wait for the app; if the installer fails, Setup warns and continues, and its log is `logs/status-app-installer.log`. The installer's output and a heartbeat are shown while it runs, with a line before and after it. The app from source (no installer) runs with the `desktop` dependency group: `batonctl app` uses `uv run --locked --inexact --no-default-groups --group desktop pythonw -m batonworks.desktop`, started with no console window of its own (Windows Terminal ignores a hidden `Start-Process` for a console program such as `uv.exe`) and without waiting for it; `batonctl` stops that copy before an environment sync and reopens it afterwards. `batonctl install`, `start` and `restart` sync the Hub environment with `uv sync --locked --no-default-groups --inexact`, so a development checkout keeps the `ruff`, `coverage` and Qt it already has (run a plain `uv sync` to refresh the `dev` group after `uv.lock` changes).
 
 ## Updates
 
 How releases, numbering, and upgrades of the other parts work is in [versioning.md](versioning.md); this section is what the app does.
 
 - **Check.** On a worker thread at app launch and every hour while open; the user can check manually. It checks the latest stable Release and asks the local Hub to check its checkout and enabled installed child repositories. An app run from source never offers installation.
-- **Version.** The app reports the `mcp-hub` version it was built from (`importlib.metadata`; the spec bundles the metadata, and `build_desktop.py` checks the bundled metadata against `pyproject.toml`). `python -m mcp_hub.desktop --version` prints it. When more than one `mcp-hub` metadata folder is found, the highest version wins; the installer also deletes the previous `_internal` folder before copying, so an upgrade leaves no stale metadata.
+- **Version.** The app reports the `batonworks` version it was built from (`importlib.metadata`; the spec bundles the metadata, and `build_desktop.py` checks the bundled metadata against `pyproject.toml`). `python -m batonworks.desktop --version` prints it. When more than one `batonworks` metadata folder is found, the highest version wins; the installer also deletes the previous `_internal` folder before copying, so an upgrade leaves no stale metadata.
 - **Install.** The updater starts the Hub's scheduled task when needed. It stops the Hub, updates enabled child checkouts concurrently, updates the Hub, prepares dependencies, restarts and smoke-checks. Local edits, local-only commits, diverged branches, and branches without an upstream are skipped safely. The app installer runs last after SHA-256 verification, and only after a run the user started with **Update** or **Retry**; a startup, hourly, or manual check never installs the app or closes it.
-- **Progress and retry.** A bounded sanitized status file under `%LOCALAPPDATA%\mcp-hub-status\update.json` lets the app show progress while the Hub restarts and after app restart. It contains component IDs, phases, timestamps, and error categories, never raw process output or credentials. Retry reruns failed components and dependent preparation/checks.
+- **Progress and retry.** A bounded sanitized status file under `%LOCALAPPDATA%\batonworks-status\update.json` lets the app show progress while the Hub restarts and after app restart. It contains component IDs, phases, timestamps, and error categories, never raw process output or credentials. Retry reruns failed components and dependent preparation/checks.
 - **Trust.** The SHA-256 comes from the same Release, so it catches damage, not a changed Release; the installer is not code-signed (see [versioning.md](versioning.md#what-update-does)).
 
 ## Hub settings
 
-The Hub and MCPs tabs call the Hub's settings API (`dashboard/settings_api.py`, see [Architecture](#architecture)). The Hub then changes `config/private/hub.json` through `src/mcp_hub/hub_settings.py`, the only writer of these values:
+The Hub and MCPs tabs call the Hub's settings API (`hub/admin/settings_api.py`, see [Architecture](#architecture)). The Hub then changes `config/private/hub.json` through `src/batonworks/hub/hub_settings.py`, the only writer of these values:
 
 - **`servers.<id>.enabled`.** The MCPs tab lists the children found next to the Hub (`../<id>`) or listed in `hub.json`. It never offers a missing repository, which would stop the Hub from starting. A child whose private config still holds `<SET_BY_USER>` shows "needs credentials". Toggling a child saves `hub.json` and live-reloads that child (`HubRuntime.reload_server`, returning `reloaded` in the API response).
-- **Top-level `extensions`.** `["activity-ui"]` and/or `["bitnet"]` keep those extensions on for every start, logon starts included, until turned off. The service starts the union of this list and the one-shot `launch.json` that `hubctl ... -Ui` writes. `load_config` ignores the key.
+- **Top-level `extensions`.** `["activity-ui"]` and/or `["bitnet"]` keep those extensions on for every start, logon starts included, until turned off. The service starts the union of this list and the one-shot `launch.json` that `batonctl ... -Ui` writes. `load_config` ignores the key.
 
-Writes are atomic and keep every other key as it is. Only booleans and the extension list are written, so `hub.json` stays free of secrets. With `MCP_HUB_CONFIG` set, the file belongs to the user: the API refuses changes (409) and the Hub, MCPs, and Config tabs show the values read-only.
+Writes are atomic and keep every other key as it is. Only booleans and the extension list are written, so `hub.json` stays free of secrets. With `BATONWORKS_CONFIG` set, the file belongs to the user: the API refuses changes (409) and the Hub, MCPs, and Config tabs show the values read-only.
 
 Restart and Stop disconnect AI clients for a moment, so they need a second click within `CONFIRM_MS` (4 s); the armed button turns `red` and reads `desktop.settings.confirm`.
 
@@ -93,7 +93,7 @@ A child MCP can declare the settings it needs in `hub-requirements.json` in its 
 - **Child MCPs card.** A child that started with a gap shows the warning tone and **Config incomplete**, unless the child's own `config_status` reports the group as set from another source, such as its local files ([Reporting configuration sources](child-mcp-compatibility.md#reporting-configuration-sources)); then the row looks like any connected child. It still runs; its tools work from its own local files. Clicking that row opens Settings on the Config tab with the child's edit button focused.
 - **Settings → Config.** Two rows for `projects.json` and `agents.json` (always shown), then one row per child with its state: **Ready** (also when the child reports a group as set from its own files), **Missing: <key paths>** (names only), **Ready. Restart the Hub to apply.** (the file is complete but the running Hub started with the gap), **No requirements declared**, or **Requirements file is invalid**, or **Cannot be checked here** (an enabled child with gaps in its Hub file that never reports through `config_status`: it keeps its values in its own files, which the Hub cannot read; while the Hub is stopped every child row says this). The tab notes that a value in a child's own files takes priority over its Hub file.
 
-The edit button asks the Hub to create the child's private file from its template when it is missing (`POST /dashboard/api/settings/servers/{id}/config-file`), then opens that file in the default editor. The Hub returns only the path. The app never reads the file and never shows its path or values. `projects.json` and `agents.json` use `POST /dashboard/api/settings/files/{name}` the same way. While the Hub is stopped the buttons still work for a file that already exists (Setup creates them): the app takes the checkout folder from the `root` in the connection file and opens `config/private/<file>` itself; a file that does not exist yet says to start the Hub once, or run Setup. Child rows appear only once the Hub has been read in this session, since the app cannot list children itself. With `MCP_HUB_CONFIG` set, a running Hub's child buttons are disabled and the tooltip says why. A press that fails shows the reason on that row.
+The edit button asks the Hub to create the child's private file from its template when it is missing (`POST /dashboard/api/settings/servers/{id}/config-file`), then opens that file in the default editor. The Hub returns only the path. The app never reads the file and never shows its path or values. `projects.json` and `agents.json` use `POST /dashboard/api/settings/files/{name}` the same way. While the Hub is stopped the buttons still work for a file that already exists (Setup creates them): the app takes the checkout folder from the `root` in the connection file and opens `config/private/<file>` itself; a file that does not exist yet says to start the Hub once, or run Setup. Child rows appear only once the Hub has been read in this session, since the app cannot list children itself. With `BATONWORKS_CONFIG` set, a running Hub's child buttons are disabled and the tooltip says why. A press that fails shows the reason on that row.
 
 ### BitNet install
 
@@ -109,11 +109,11 @@ The app never builds or downloads anything itself: it asks the Hub (`POST /dashb
 
 The On/Off switch shows only once BitNet is installed. While the install runs or BitNet starts, the app reads the Hub every `BUSY_POLL_INTERVAL_MS` (1 s) instead of every 5 s, so the percent and the dot move. A Hub older than this feature sends no install block; the line then shows only the sidecar state, as before.
 
-The sign-in switches run on a worker thread. **Start Hub at sign-in** calls `GET|POST /dashboard/api/settings/autostart`; the Hub runs `hubctl autostart`, which owns the scheduled task. **Open this app at sign-in** is the `mcp-hub-status` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, written by the app (`desktop/system.py`) and by the installer; running from source the switch is disabled with `desktop.settings.hub.autostartAppSource`.
+The sign-in switches run on a worker thread. **Start Hub at sign-in** calls `GET|POST /dashboard/api/settings/autostart`; the Hub runs `batonctl autostart`, which owns the scheduled task. **Open this app at sign-in** is the `batonworks-status` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, written by the app (`desktop/system.py`) and by the installer; running from source the switch is disabled with `desktop.settings.hub.autostartAppSource`.
 
 ## Architecture
 
-The app is a client of the shared HTTP service. **It imports nothing from `mcp_hub` outside `mcp_hub.desktop`** (`tests/test_desktop_client.py` checks every import), so the installed bundle holds only the app and Qt, and the app cannot reach a Hub module or file. Core modules never import it. The view uses Qt (`PySide6-Essentials`: QtCore, QtGui, QtWidgets only).
+The app is a client of the shared HTTP service. **It imports nothing from `batonworks` outside `batonworks.desktop`** (`tests/desktop/test_desktop_client.py` checks every import), so the installed bundle holds only the app and Qt, and the app cannot reach a Hub module or file. Core modules never import it. The view uses Qt (`PySide6-Essentials`: QtCore, QtGui, QtWidgets only).
 
 What the app may touch:
 
@@ -121,11 +121,11 @@ What the app may touch:
 |---|---|
 | Where the Hub listens | The connection file the Hub writes at every start (below). Read only. |
 | Status, activity, settings, restart, stop | The Hub's HTTP API on `127.0.0.1`, with the admin token from the connection file. |
-| Start Hub | `Start-ScheduledTask mcp-hub` (`system.start_hub`): the Hub's own task, exactly as at sign-in. A stopping Hub closes its port at once but its task runs on while it drains, and the task ignores a new run until then; so the start first waits up to `DRAIN_WAIT_SECONDS` for that instance to end. |
-| Its sign-in entry, its remembered look | The user's Run key value `mcp-hub-status`, and `%APPDATA%\mcp-hub-status\desktop.json`. |
-| A newer version of itself | Only the installed app, only `https://api.github.com` and this repository's Releases on `https://github.com`, with a connection of its own that never carries the Hub's token (`update.py`, see [Updates](#updates)). The installer is kept in `%TEMP%\mcp-hub-status-update` until it has run. |
+| Start Hub | `Start-ScheduledTask batonworks` (`system.start_hub`): the Hub's own task, exactly as at sign-in. A stopping Hub closes its port at once but its task runs on while it drains, and the task ignores a new run until then; so the start first waits up to `DRAIN_WAIT_SECONDS` for that instance to end. |
+| Its sign-in entry, its remembered look | The user's Run key value `batonworks-status`, and `%APPDATA%\batonworks-status\desktop.json`. |
+| A newer version of itself | Only the installed app, only `https://api.github.com` and this repository's Releases on `https://github.com`, with a connection of its own that never carries the Hub's token (`update.py`, see [Updates](#updates)). The installer is kept in `%TEMP%\batonworks-status-update` until it has run. |
 
-The **connection file** is `%LOCALAPPDATA%\mcp-hub\connection.json`: `{"version": 1, "url": "http://127.0.0.1:8765", "token": …, "root": …}`. The service writes it at every start (`service_config.write_connection_file`). Its `token` is the Hub's **admin token**, new at every start and stored nowhere else; the AI clients' token in `service.json` cannot reach the desktop API (see [security-and-logging.md](security-and-logging.md)). The file lives in the user's private app-data folder and is restricted to the user and SYSTEM. `MCP_HUB_CONNECTION_FILE` overrides the path; with `MCP_HUB_PRIVATE_DIR` set (tests) it is `connection.json` in that folder, so tests never replace the real one. Never open, print, or copy it.
+The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"version": 1, "url": "http://127.0.0.1:8765", "token": …, "root": …}`. The service writes it at every start (`service_config.write_connection_file`). Its `token` is the Hub's **admin token**, new at every start and stored nowhere else; the AI clients' token in `service.json` cannot reach the desktop API (see [security-and-logging.md](security-and-logging.md)). The file lives in the user's private app-data folder and is restricted to the user and SYSTEM. `BATONWORKS_CONNECTION_FILE` overrides the path; with `BATONWORKS_PRIVATE_DIR` set (tests) it is `connection.json` in that folder, so tests never replace the real one. Never open, print, or copy it.
 
 | Module | Role |
 |---|---|
@@ -145,7 +145,7 @@ The **connection file** is `%LOCALAPPDATA%\mcp-hub\connection.json`: `{"version"
 | `desktop/update.py` | Logic, no Qt. `check_latest` (one request to the latest Release; any failure is `None`), `update_blocked` (the health gate), `download_verified` (the SHA-256 is compared before anything runs), `launch_update` (the hidden PowerShell that waits, installs silently, and reopens the app), `install`, and the `Updater` the window takes (a fake in tests). |
 | `desktop/update_card.py` | `UpdateCard`: the card above the actions, with its note line (version in use, the gate, progress, or the one fixed failure sentence). |
 | `desktop/win32.py` | Windows integration, each with a harmless fallback: the window style (title bar theme, rounded corners, acrylic accent), the single-instance mutex, the AppUserModelID shared with the installed shortcut (`set_app_id`), the Windows app theme, and screen capture. |
-| `desktop/prefs.py` | Load and save the remembered choices in `%APPDATA%\mcp-hub-status\desktop.json`: `theme`, `language`, `glass` (bool), `glass_style` (`frosted` or `clear`), `card_opacity` (0–100), `tint` (0–90), `compact` (bool), and `compact_pos` (two ints). One rule per key; unknown keys and invalid or out-of-range values are dropped. |
+| `desktop/prefs.py` | Load and save the remembered choices in `%APPDATA%\batonworks-status\desktop.json`: `theme`, `language`, `glass` (bool), `glass_style` (`frosted` or `clear`), `card_opacity` (0–100), `tint` (0–90), `compact` (bool), and `compact_pos` (two ints). One rule per key; unknown keys and invalid or out-of-range values are dropped. |
 | `desktop/screenshot.py` | The `--screenshot` review mode: sample snapshots and capture (the composed screen on Windows, `QWidget.grab` elsewhere). |
 | `desktop/app.py` | `StatusWindow(QWidget)`, the window: it assembles the mixins below, the layout, the Hub control buttons (`start_hub`, `restart_hub`, `stop_hub`), and the module helpers (`HUB`, `control_hub`, `autostart_state`, `set_autostart`) that tests patch. `application()` creates the `QApplication`. |
 | `desktop/appearance.py` | `AppearanceMixin`: theme, accent, language, and the flush of saved preferences. |
@@ -156,8 +156,8 @@ The **connection file** is `%LOCALAPPDATA%\mcp-hub\connection.json`: `{"version"
 | `desktop/update_controller.py` | `UpdateMixin`: the update flow (check, download, install, retry, release notes). |
 | `desktop/stream.py` | `StreamController`: the one reconnect loop with backoff for the usage and processing streams, plus `parse_sse`. |
 | `desktop/constants.py` | Names shared with the installer and the build (`APP_NAME`, `EXE_NAME`, ...), and the view constants `NOT_DRAWN`, `CAPTURE_POSITION`, `START_TIMEOUT_KEY`, `STICKY_ERROR_KEYS`. |
-| `desktop/cli.py` | The command line: `parse_args`, `run_screenshots` (the `--screenshot` mode), `appearance_from`, and `main`. The package entry points (`python -m mcp_hub.desktop` and `packaging/desktop/entry.py`) start it. |
-| Hub side: `dashboard/settings_api.py`, `dashboard/api.py`, `dashboard/update_api.py` | Admin-bearer local routes (see [reference.md](reference.md#http-routes)): settings (`GET /dashboard/api/settings`, `POST …/settings/tracking`, `POST …/settings/bitnet`, `POST …/settings/servers/{id}` with live reload, `POST …/settings/servers/{id}/config-file`, `POST …/settings/files/{name}`, `GET|POST …/settings/autostart`), pending approvals (`GET …/jobs/pending`, `POST …/jobs/{job_id}/decision`), security pins (`POST …/security/pins/accept`), and update coordination (`GET …/update`, `POST …/update/{check,retry}`, `POST …/update`). File and `hubctl` work runs in `asyncio.to_thread`. |
+| `desktop/cli.py` | The command line: `parse_args`, `run_screenshots` (the `--screenshot` mode), `appearance_from`, and `main`. The package entry points (`python -m batonworks.desktop` and `packaging/desktop/entry.py`) start it. |
+| Hub side: `hub/admin/settings_api.py`, `hub/admin/api.py`, `hub/admin/update_api.py` | Admin-bearer local routes (see [reference.md](reference.md#http-routes)): settings (`GET /dashboard/api/settings`, `POST …/settings/tracking`, `POST …/settings/bitnet`, `POST …/settings/servers/{id}` with live reload, `POST …/settings/servers/{id}/config-file`, `POST …/settings/files/{name}`, `GET|POST …/settings/autostart`), pending approvals (`GET …/jobs/pending`, `POST …/jobs/{job_id}/decision`), security pins (`POST …/security/pins/accept`), and update coordination (`GET …/update`, `POST …/update/{check,retry}`, `POST …/update`). File and `batonctl` work runs in `asyncio.to_thread`. |
 
 Data flow: every `POLL_INTERVAL_MS` (5 s), a `QTimer` starts a daemon thread that runs `fetch_snapshot`. That function never raises: each failure maps to a Hub state. The thread puts the result on a queue. A second `QTimer` drains the queue on the Qt thread every `QUEUE_CHECK_MS` (200 ms) and renders. The settings calls and sign-in switches also run on daemon threads (`StatusWindow.run_worker`) and report back through the same queue. So do Start, Restart, and Stop: the window shows the expected state at once, and a failed call (`control_failed`) drops it, shows `desktop.error.controlUnavailable`, and polls again. A start or restart that has not brought the Hub up within `START_GRACE_SECONDS` shows `desktop.error.startTimeout`. Both errors (`STICKY_ERROR_KEYS`) stay in the footer while the Hub is stopped, until it runs or another command is sent. When the Hub starts running while a settings tab is open, the tab loads its settings.
 
@@ -229,7 +229,7 @@ These are the rules for every UI change in the app. A change that breaks one upd
 - **Settings card.** The card is inline, right below the Hub card, never a second window, and the window grows to fit it.
   - The title is on the first line and the tab row (Appearance | Hub | MCPs | Config) on the second, full width, because four tabs do not fit beside the title. One tab shows at a time, so the card stays short.
   - Each row is a caption on the left and a control on the right. Theme, language, glass, glass style, and the tabs are a Fluent `SegmentedWidget` (one segment per value; its route key is `str(value)`; the selected one has Fluent's indicator). The four on/off choices (Track AI clients, BitNet, Start Hub at sign-in, Open this app at sign-in) and each child MCP's on/off row are Fluent `SwitchButton`s made by `Page.switch_row`, with the On/Off text from `desktop.settings.on` and `off`; `widgets.set_switch` shows the value, and an unknown value (the Hub is not running) shows off and disabled. Amounts are Fluent sliders with their value in percent.
-  - A control that cannot act is disabled: the sliders while glass is off, glass where it is unavailable (with a caption), values still loading (with `desktop.settings.loading`), and every Hub setting with `MCP_HUB_CONFIG` set.
+  - A control that cannot act is disabled: the sliders while glass is off, glass where it is unavailable (with a caption), values still loading (with `desktop.settings.loading`), and every Hub setting with `BATONWORKS_CONFIG` set.
   - Appearance changes apply live; a save follows `PREFS_SAVE_DELAY_MS` after the last change, or on close. Hub settings are saved at once and apply at the next start.
 - **Confirm before disconnecting clients.** Restart and Stop need a second click within `CONFIRM_MS`; the armed button is `red`. Nothing else in the app interrupts AI clients.
 - **Bilingual by data.** Every visible string, tooltip included, comes from a locale key. The only text glyph is the usage arrow (`↳`) in `theme.py`; every other symbol is an icon. The language codes (`EN`, `VI`) are text.
@@ -255,9 +255,9 @@ These are the rules for every UI change in the app. A change that breaks one upd
 |---|---|---|---|
 | `running` | `ok` | `desktop.hub.running`; the mode caption (`desktop.mode.fast` or `desktop.mode.activityUi`) is a line of its own | Nothing. |
 | `starting` | `wait` | `desktop.hub.starting` | Wait. Shown for up to `START_GRACE_SECONDS` (120 s) after Start Hub while `/health` does not answer yet. |
-| `stopped` | `error` | `desktop.hub.stopped` | Press Start Hub, or run `hubctl status`. |
-| `not_installed` | `off` | `desktop.hub.notInstalled` | There is no valid connection file: the Hub never started for this user. Run `hubctl install`. |
-| `unauthorized` | `error` | `desktop.hub.unauthorized` | The Hub refused the token (HTTP 401): run `hubctl restart`. |
+| `stopped` | `error` | `desktop.hub.stopped` | Press Start Hub, or run `batonctl status`. |
+| `not_installed` | `off` | `desktop.hub.notInstalled` | There is no valid connection file: the Hub never started for this user. Run `batonctl install`. |
+| `unauthorized` | `error` | `desktop.hub.unauthorized` | The Hub refused the token (HTTP 401): run `batonctl restart`. |
 
 Before the first poll the Hub row shows `desktop.checking` in the `wait` tone. While the Hub runs, the mode (`desktop.mode.*`) is a `muted` caption on its own line under the state word; the Hub row shows only the state word.
 
@@ -348,21 +348,21 @@ Rules:
 ## Screenshot review
 
 ```powershell
-uv run python -m mcp_hub.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,update-blocked,settings,settings-hub,settings-mcps,compact] [--lang en,vi] [--theme light,dark]
+uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,update-blocked,settings,settings-hub,settings-mcps,compact] [--lang en,vi] [--theme light,dark]
 ```
 
 The command opens the window on top of other windows and renders fixed sample data for each listed state, language, and theme. The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` and `update-blocked` states are the running sample with the update card, without and with a failing child. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `compact` state is the `ui` sample as the mini bar. It saves `<state>-<language>-<theme>.png` for each combination, prints the paths, and exits.
 
 - It never reads or changes the live Hub, `hub.json`, or the sign-in tasks, so a review never restarts anything.
 - Every list defaults to all values.
-- If `uv run` fails with `os error 32` on `mcp-hub-service.exe`, the environment needs a sync while the Hub runs. Run `hubctl install` once (it stops the Hub, syncs, and restarts it), or add `--no-sync` to `uv run`.
+- If `uv run` fails with `os error 32` on `batonworks-service.exe`, the environment needs a sync while the Hub runs. Run `batonctl install` once (it stops the Hub, syncs, and restarts it), or add `--no-sync` to `uv run`.
 - On Windows the capture reads the screen as DWM composes it, so the images include the real blur. Elsewhere the window renders itself, without a backdrop.
 - Keep the screenshot folder outside the repository, or in an ignored folder.
 - The single-instance rule does not apply to this mode.
 
 ## Testing and review checklist
 
-`tests/test_desktop.py` covers the logic, without Qt and with a mocked opener, browser, launcher, DWM, and `kernel32`:
+`tests/desktop/test_desktop.py` covers the logic, without Qt and with a mocked opener, browser, launcher, DWM, and `kernel32`:
 
 - **Snapshot mapping:** every Hub state, the child tones, client merging, and malformed status fields.
 - **Theme:**
@@ -373,9 +373,9 @@ The command opens the window on top of other windows and renders fixed sample da
 - **Remembered choices:** the round trip of every key, invalid or out-of-range values and unknown keys dropped, broken or unwritable files ignored.
 - **Appearance:** the user's opacity and tint in the stylesheet and the backdrop tint, the theme defaults, glass off giving the opaque stylesheet, and glass off sending `ACCENT_DISABLED`.
 - **Windows integration:** the mutex; the title bar, corner, and acrylic calls and their fallback; the app theme; a real screen capture (Windows only).
-- **`control`** (Hub side): the `launch_hubctl` and `run_hubctl` arguments, failures and timeouts as `OSError`, and the autostart JSON (the Hub's task only).
+- **`control`** (Hub side): the `launch_batonctl` and `run_batonctl` arguments, failures and timeouts as `OSError`, and the autostart JSON (the Hub's task only).
 
-`tests/test_desktop_window_status.py`, `test_desktop_settings_panel.py`, `test_desktop_update_window.py`, `test_desktop_screenshot.py`, and `test_desktop_cli.py` cover the window (their shared Qt setup is in `tests/helpers/window.py`) on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`), so no window opens and the tests run on every OS, CI included:
+`tests/desktop/test_desktop_window_status.py`, `test_desktop_settings_panel.py`, `test_desktop_update_window.py`, `test_desktop_screenshot.py`, and `test_desktop_cli.py` cover the window (their shared Qt setup is in `tests/helpers/window.py`) on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`), so no window opens and the tests run on every OS, CI included:
 
 - rows and counts, tone properties, and the primary buttons;
 - starting/stopped transitions and footer errors;
@@ -395,19 +395,19 @@ The command opens the window on top of other windows and renders fixed sample da
 
 The tests skip with a reason only if Qt cannot load; the CI Linux job installs the system libraries Qt needs.
 
-`tests/test_desktop_usage.py` covers the SSE parser, the usage board (running and recent calls, merging, expiry, minute steps, snapshots, bad events), opening the stream with the bearer without showing it, and the worker's forwarding, backoff, and stop. `tests/test_desktop_window_status.py` also covers the usage lines and the client details: live updates without rebuilding rows, a hidden line giving its space back, the stream following the mode, stale messages dropped, and closing.
+`tests/desktop/test_desktop_usage.py` covers the SSE parser, the usage board (running and recent calls, merging, expiry, minute steps, snapshots, bad events), opening the stream with the bearer without showing it, and the worker's forwarding, backoff, and stop. `tests/desktop/test_desktop_window_status.py` also covers the usage lines and the client details: live updates without rebuilding rows, a hidden line giving its space back, the stream following the mode, stale messages dropped, and closing.
 
-`tests/test_desktop_processing.py` covers typed snapshot/event/resync parsing, malformed and unknown records, content-bearing field projection, stream/sequence deduplication, restart, stop, authenticated loopback opening, bounded reconnect, and quiet older-Hub behavior. Window tests cover placement, newest-three order and opacity, locale changes, compact mode, unchanged child rows, tracking independence, generation cancellation, disable/restart/close, and clearing a missing route without a footer error.
+`tests/desktop/test_desktop_processing.py` covers typed snapshot/event/resync parsing, malformed and unknown records, content-bearing field projection, stream/sequence deduplication, restart, stop, authenticated loopback opening, bounded reconnect, and quiet older-Hub behavior. Window tests cover placement, newest-three order and opacity, locale changes, compact mode, unchanged child rows, tracking independence, generation cancellation, disable/restart/close, and clearing a missing route without a footer error.
 
-`tests/test_desktop_client.py` covers the client side: bad connection files (never showing the token), `HubClient` calls with the bearer and their failures, `start_hub`, the Run-key entry, `set_app_id`, and **the import boundary** (no `mcp_hub` module outside `desktop`).
+`tests/desktop/test_desktop_client.py` covers the client side: bad connection files (never showing the token), `HubClient` calls with the bearer and their failures, `start_hub`, the Run-key entry, `set_app_id`, and **the import boundary** (no `batonworks` module outside `desktop`).
 
-`tests/test_settings_api.py` covers the Hub's settings API: the payload, the bearer requirement, changes, bad bodies, unknown children, a custom config, unreadable settings, and the Hub's sign-in task. `tests/test_service_config.py` covers the connection file: written once, read back by the app, its path overrides, and the service logging only the error type.
+`tests/hub/test_settings_api.py` covers the Hub's settings API: the payload, the bearer requirement, changes, bad bodies, unknown children, a custom config, unreadable settings, and the Hub's sign-in task. `tests/hub/test_service_config.py` covers the connection file: written once, read back by the app, its path overrides, and the service logging only the error type.
 
-`tests/test_hub_settings.py` covers the `hub.json` writes: kept keys, a missing file, refused children, the saved mode, credentials, the read-only explicit config, and failed writes.
+`tests/hub/test_hub_settings.py` covers the `hub.json` writes: kept keys, a missing file, refused children, the saved mode, credentials, the read-only explicit config, and failed writes.
 
-`tests/test_bootstrap_scripts.py` covers:
-- that `hubctl install` removes the old `mcp-hub-status` task, and `hubctl app` opens the installed exe or else runs from source;
-- `hubctl autostart`, which switches only the Hub's logon trigger and is kept by `hubctl install`;
+`tests/repo/test_bootstrap_scripts.py` covers:
+- that `batonctl install` removes the old `batonworks-status` task, and `batonctl app` opens the installed exe or else runs from source;
+- `batonctl autostart`, which switches only the Hub's logon trigger and is kept by `batonctl install`;
 - that an environment sync stops a copy run from this checkout first and reopens it afterwards;
 - the packaging: the spec's relative paths and locales, the per-user installer and its sign-in cleanup, the build script's commands and icon, and that `build/` and `dist/` are ignored.
 
@@ -416,6 +416,6 @@ Before you finish a change to the app:
 1. Run `uv run python scripts/package_qc.py`. It covers English-only text, functions of at most 50 lines, and a test for every module.
 2. Make sure the code uses no color, size, or spacing literal outside `theme.py`, and no visible string outside the locales.
 3. Run the screenshot review for every state, both languages, and both themes. Check each image for alignment, clipping, contrast, and exactly one primary button. Put a colorful window behind the capture spot to judge the glass.
-4. Run the real app (`uv run python -m mcp_hub.desktop`) for a minute against the running Hub. Check that it stays still between polls, and that it stays frosted while another window has focus.
+4. Run the real app (`uv run python -m batonworks.desktop`) for a minute against the running Hub. Check that it stays still between polls, and that it stays frosted while another window has focus.
 5. When the change touches the app's files, its imports, or `packaging/desktop/`, build and install the installer (see [Build the installer](#build-the-installer)) and open the installed app once.
 6. Update this doc when you add a state, key, tone, token, or action.

@@ -1,13 +1,13 @@
 {
   "console_scripts": {
-    "mcp-hub": "mcp_hub.server:main",
-    "mcp-hub-bridge": "mcp_hub.bridge:main",
-    "mcp-hub-service": "mcp_hub.service:main"
+    "batonworks": "batonworks.app.stdio:main",
+    "batonworks-bridge": "batonworks.hub.bridge:main",
+    "batonworks-service": "batonworks.app.service:main"
   },
   "modules": [
-    "mcp_hub.desktop",
-    "mcp_hub.preflight",
-    "mcp_hub.service",
-    "mcp_hub.update_runner"
+    "batonworks.desktop",
+    "batonworks.ops.preflight",
+    "batonworks.app.service",
+    "batonworks.ops.update_runner"
   ]
 }

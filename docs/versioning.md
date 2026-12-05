@@ -1,15 +1,15 @@
 # Versions and upgrades
 
-This page owns how mcp-hub is versioned, how a release is made, how each part is upgraded, and how the desktop status app finds and installs a newer version. Other docs link here instead of repeating it.
+This page owns how batonworks is versioned, how a release is made, how each part is upgraded, and how the desktop status app finds and installs a newer version. Other docs link here instead of repeating it.
 
 ## What has a version
 
 | Part | Where its version lives | How it reaches a user |
 |---|---|---|
-| **mcp-hub** (the Hub and the desktop status app) | `version` in `pyproject.toml`, the only source. A release is the Git tag `v<version>`. | The Hub is a Git checkout. The status app is an installer attached to the GitHub Release of that tag. |
+| **batonworks** (the Hub and the desktop status app) | `version` in `pyproject.toml`, the only source. A release is the Git tag `v<version>`. | The Hub is a Git checkout. The status app is an installer attached to the GitHub Release of that tag. |
 | **Child MCPs** (`mcp-jira-sync`, `mcp-pr-companion`, `mcp-server-logs`, `mcp-read-source`, `mcp-sqlserver`) | Each child's own repository. The Hub follows the child's default branch; there is no pinned child version. | A Git checkout next to the Hub, cloned by `Setup.cmd` from the address in `config/hub.example.json`. |
 
-The desktop app never has a version of its own: it reports the `mcp-hub` version it was built from (the package metadata inside the bundle). `scripts/build_desktop.py` fails the build when the bundled package metadata differs from `pyproject.toml`.
+The desktop app never has a version of its own: it reports the `batonworks` version it was built from (the package metadata inside the bundle). `scripts/build_desktop.py` fails the build when the bundled package metadata differs from `pyproject.toml`.
 
 ## Numbering
 
@@ -24,7 +24,7 @@ The installer installs only over an **older** version (see [desktop-app.md](desk
 
 A release is made by merging a version change into `master`. Nobody pushes a tag by hand.
 
-1. Raise `version` in `pyproject.toml` and the `mcp-hub` entry of `uv.lock` (`uv lock` rewrites it). Only after the user agrees, see [After a finished change](#after-a-finished-change-ask-about-the-version).
+1. Raise `version` in `pyproject.toml` and the `batonworks` entry of `uv.lock` (`uv lock` rewrites it). Only after the user agrees, see [After a finished change](#after-a-finished-change-ask-about-the-version).
 2. Run `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py`. Both must pass; a `WARN` from a child whose account is not filled in is allowed.
 3. Commit and merge to `master`.
 4. `.github/workflows/desktop-release.yml` runs on the push to `master`. It reads the version and, when no Release `v<version>` exists yet, runs package QC, builds the installer, writes its SHA-256, builds and smoke-tests the BitNet runtime (`bitnet-runtime-win-x64.zip`, its `.sha256`, and `bitnet-manifest.json`, see [bitnet.md](bitnet.md#prebuilt-runtime)), creates the tag `v<version>` at the built commit, and publishes the GitHub Release with all these files and generated notes. The notes are what the app's **What's new** link shows. A push to `master` that does not raise the version publishes nothing.
@@ -45,7 +45,7 @@ Agents in this repository ask the user, once per finished change, whether to rai
 
 ## Upgrade each part
 
-On Windows, press **Update** in mcp-hub Status. It checks enabled child repositories, the Hub checkout, and the desktop release, then coordinates the upgrade and reports each result in the app. No terminal command is needed for routine updates.
+On Windows, press **Update** in batonworks Status. It checks enabled child repositories, the Hub checkout, and the desktop release, then coordinates the upgrade and reports each result in the app. No terminal command is needed for routine updates.
 
 | Part | How |
 |---|---|
@@ -60,7 +60,7 @@ Repositories with local edits, local-only commits, diverged history, or no upstr
 The installed status app checks for updates when it starts and every hour while open. The user can also check manually. There is no switch to turn checks off. Rerunning `Setup.cmd` checks for a newer stable desktop Release and refreshes the app in place after SHA-256 verification; it does not run the Hub and child update coordinator.
 
 - **The request.** The app checks the latest desktop Release and asks the local Hub to check its checkout and enabled child repositories. GitHub requests send no Hub token or user data. A failed check is shown in the app with a retry action.
-- **When a card appears.** The latest Release is neither a draft nor a pre-release, its tag is a version higher than the one the app runs, and it carries `mcp-hub-status-setup-<version>.exe` and its `.sha256` from this repository's Releases. The card says which version is available, shows the version in use, and has **Update** and **What's new** (the Release page).
+- **When a card appears.** The latest Release is neither a draft nor a pre-release, its tag is a version higher than the one the app runs, and it carries `batonworks-status-setup-<version>.exe` and its `.sha256` from this repository's Releases. The card says which version is available, shows the version in use, and has **Update** and **What's new** (the Release page).
 - **Only the installed app.** An app run from source has no installer to replace and never offers an update.
 
 ## What Update does
@@ -75,5 +75,5 @@ The installed status app checks for updates when it starts and every hour while 
 
 ## Go back to an earlier version
 
-- **Status app:** the installer never installs over a newer or the same version. Uninstall it (Windows Settings → Apps → **mcp-hub Status**, or run the setup again and choose **Uninstall**), then run the earlier `mcp-hub-status-setup-<version>.exe` from that Release.
-- **Hub or a child:** `git fetch --tags`, `git checkout v<version>` (for a child, the commit that worked), then `.\scripts\hubctl.ps1 restart`. Return to the branch with `git switch -` and `git pull --ff-only`.
+- **Status app:** the installer never installs over a newer or the same version. Uninstall it (Windows Settings → Apps → **batonworks Status**, or run the setup again and choose **Uninstall**), then run the earlier `batonworks-status-setup-<version>.exe` from that Release.
+- **Hub or a child:** `git fetch --tags`, `git checkout v<version>` (for a child, the commit that worked), then `.\scripts\batonctl.ps1 restart`. Return to the branch with `git switch -` and `git pull --ff-only`.
