@@ -107,7 +107,8 @@ class SearchTest(KbFixture):
             made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True, check=False)
             if made.returncode != 0:
                 self.skipTest("this account can create neither a symbolic link nor a junction")
-        self.addCleanup(lambda: os.rmdir(link) if link.is_dir() else None)
+        # A folder link is removed with rmdir on Windows (junction or symbolic link) and with unlink on POSIX; never follow it.
+        self.addCleanup(lambda: (os.rmdir if os.name == "nt" else os.unlink)(link) if link.is_dir() else None)
         self.assertEqual(payload(await kb.call(SEARCH_TOOL, {"query": "needle"}))["matches"], [])
         refused = await kb.call(READ_TOOL, {"path": "standards/linked/secret.md"})
         self.assertEqual((refused.is_error, payload(refused)["error_type"]), (True, "invalid_path"))

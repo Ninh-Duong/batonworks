@@ -17,6 +17,9 @@ try:
     QT_MISSING = None
 except ImportError as exc:  # Qt's system libraries are missing (for example a bare Linux host)
     QT_MISSING = f"Qt is unavailable: {exc}"
+    # The window tests import these names and skip on QT_MISSING: they must exist (as None) so the import itself does not fail.
+    Qt = QTest = QApplication = cli = app = hub_page = mini = screenshot = settings = system = update_card = widgets = None
+    HyperlinkButton = PrimaryPushButton = TransparentToolButton = None
 
 from batonworks.desktop.hub_api import HubSettings, ServerSwitch, UpdateStatus
 from batonworks.desktop.status import ChildRow, HubSnapshot
