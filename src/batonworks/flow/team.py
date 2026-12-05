@@ -13,6 +13,8 @@ from pathlib import Path
 
 from ..agents.analyst import AnalystInput, run_analyst
 from ..agents.code_reviewer import ReviewInput, ReviewInvalid, run_code_reviewer
+from ..agents.test_agent import TestAgentFailed, TestTask, run_test_agent
+from ..agents.writer import build_writer_request
 from ..agents.planner import PlannerContext, PlannerExhausted, PlannerRejected, request_hints, run_follow_up, run_planner
 from ..agents.readers import ReaderEvidence, ReaderTask, run_reader
 from ..agents.roster import READERS, AgentSpec
@@ -21,6 +23,7 @@ from ..core.projects import ProjectConfig
 from ..core.settings import JobSettings
 from ..llm.config import AGENT_NAMES
 from ..llm.providers import ModelProvider
+from ..runners.coding_cli import availability, run_writer
 from .budget import Budget, BudgetExceeded
 from .engine import AgentCall, AgentFn, AgentResult, Evidence, FollowUpRequest, PlanFailed, PlanRequest
 from .pipelines import DEFAULT_REPORT_STANDARD, Pipeline
@@ -29,6 +32,7 @@ from .planner_contract import Workflow, WorkflowInvalid, fill_hints, parse_workf
 SessionOpener = Callable[[str, str], AbstractAsyncContextManager[HubClient]]
 Redact = Callable[..., str]  # (text, limit=...) -> the text with the configured secrets and credentials masked
 _DEFAULT_LIMITS = JobSettings()
+REVIEW_INPUT_FACTOR = 4  # a diff is longer than the findings a report is made from: the reviewer reads four times as much
 NO_LIMIT = sys.maxsize  # redaction masks, and a masked text may be longer: the caller's own limit does the cutting
 DEFAULTS = Path(__file__).with_name("defaults")
 # What each reader is asked to do, before the scope lines of the task.
@@ -45,9 +49,11 @@ class Team:
     def __init__(
         self, roster: Mapping[str, AgentSpec], providers: Mapping[str, ModelProvider], open_session: SessionOpener,
         projects: Mapping[str, ProjectConfig], *, limits: JobSettings = _DEFAULT_LIMITS, redact: Redact | None = None,
+        writer_runner: str | None = None, writer_model: str | None = None,
     ) -> None:
         self.roster, self.providers, self.open_session, self.projects = roster, providers, open_session, projects
         self.limits, self.redact = limits, redact
+        self.writer_runner, self.writer_model = writer_runner, writer_model  # the Writer is a coding CLI, not a model provider
 
     def _redactor(self) -> Callable[[str], str] | None:
         """What an agent masks its model input with (it never cuts); None when nothing is configured."""
@@ -65,6 +71,10 @@ class Team:
             made["analyst"] = self._analyst
         if "code-reviewer" in self.providers:
             made["code-reviewer"] = self._code_reviewer
+        if "test" in self.providers:
+            made["test"] = self._test_agent
+        if self.writer_runner and availability(self.writer_runner) is None:
+            made["writer"] = self._writer
         return made
 
     # --- the Planner ---------------------------------------------------------------------------------------------
@@ -151,13 +161,46 @@ class Team:
         """No hub session: the reviewer has no tools and sees only the diff evidence (the engine hands it over)."""
         try:
             review = await run_code_reviewer(
-                self.roster["code-reviewer"], self.providers["code-reviewer"], ReviewInput(list(call.inputs.get("diff", []))),
-                output_tokens=self.limits.coordinator_output_tokens, input_chars=self.limits.coordinator_input_chars,
+                self.roster["code-reviewer"], self.providers["code-reviewer"],
+                ReviewInput(list(call.inputs.get("diff", [])), call.inputs.get("plan"), call.inputs.get("test-results")),
+                output_tokens=self.limits.coordinator_output_tokens, input_chars=self.limits.coordinator_input_chars * REVIEW_INPUT_FACTOR,
                 redactor=self._redactor(),
             )
         except ReviewInvalid:
             return AgentResult(failed="The code reviewer's answer was not the JSON it must give.")
-        return AgentResult({"summary": review.text(), "limitation": review.limitation})
+        findings = [{"severity": f.severity, "file": f.file, "line": f.line, "hunk": f.hunk, "source_id": f.source_id, "text": f.text}
+                    for f in review.findings]
+        return AgentResult({"summary": review.text(), "limitation": review.limitation, "findings": findings})
+
+    async def _test_agent(self, call: AgentCall) -> AgentResult:
+        """The tests, from the criteria and the signatures alone (FR-013): nothing else is passed to the agent."""
+        criteria = str(call.inputs.get("criteria") or "").strip()
+        if not criteria:
+            return AgentResult(failed="No acceptance criteria were found in the ticket, so no tests can be written first.")
+        task = TestTask(criteria, list(call.inputs.get("signatures", [])))
+        async with self.open_session(call.run_id, "test") as hub:
+            try:
+                written = await run_test_agent(
+                    self.roster["test"], self.providers["test"], hub, task, max_rounds=call.budget.max_rounds_per_agent,
+                    output_tokens=self.limits.provider_output_tokens, result_chars=self.limits.tool_result_chars, redactor=self._redactor(),
+                )
+            except TestAgentFailed as failed:
+                return AgentResult(failed=str(failed)[:300])
+        return AgentResult({"files": written.files, "summary": written.summary})
+
+    async def _writer(self, call: AgentCall) -> AgentResult:
+        """One Writer round: the coding CLI changes the files in the worktree. Its words are kept in the step, shown to nobody else."""
+        request = build_writer_request(
+            str(call.inputs.get("plan") or ""), "", list(call.inputs.get("tests", [])), round_number=int(call.inputs.get("round", 1)),
+            review=list(call.inputs.get("review", [])), check_failures=str(call.inputs.get("check_failures") or ""),
+        )
+        ran = await run_writer(self.writer_runner or "", request, Path(call.inputs["worktree"]), model=self.writer_model,
+                               timeout=max(1.0, call.budget.remaining_seconds))
+        if ran.unavailable:
+            return AgentResult(failed=f"The coding CLI is not available: {ran.unavailable}"[:300])
+        if not ran.ok:
+            return AgentResult(failed="The coding CLI timed out." if ran.timed_out else f"The coding CLI stopped with exit code {ran.exit_code}.")
+        return AgentResult({"summary": ran.output_tail[-500:]})
 
 
 def _taker(budget: Budget) -> Callable[[], str | None]:

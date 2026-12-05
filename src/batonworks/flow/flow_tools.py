@@ -94,7 +94,11 @@ class FlowTools:
         if part == "evidence":
             return await self._evidence(run_id, arguments.get("source_ids"), offset, limit)
         if part == "diff":
-            raise ValueError("The run has no diff: only a ticket-to-pr run makes one.")
+            try:
+                gate = await store_call(self.store.get_gate, run_id, "diff")
+            except KeyError:
+                raise ValueError("The run has no diff yet: only a ticket-to-pr run makes one, after its Writer finished.") from None
+            return _paged("diff", gate["subject"], offset, limit, "The run has no diff yet.")
         raise ValueError(f"'part' must be one of: {', '.join(PARTS)}.")
 
     async def _evidence(self, run_id: str, source_ids: Any, offset: int, limit: int) -> dict[str, Any]:

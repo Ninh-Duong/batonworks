@@ -10,9 +10,10 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote
 
-from . import status
+from . import gates, status
 from .constants import APP_NAME
 from .connection import load_connection
 
@@ -83,10 +84,34 @@ class HubClient:
     def __init__(self, *, opener: status.Opener = status.OPENER.open, connection_file: Path | None = None) -> None:
         self.opener, self.connection_file = opener, connection_file
 
-    def _call(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _call(self, path: str, body: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> dict[str, Any]:
         connection = load_connection(self.connection_file)
         method = "GET" if body is None else "POST"
-        return status.request_json(self.opener, f"{connection.url}{path}", connection.token, method=method, body=body)
+        return status.request_json(
+            self.opener, f"{connection.url}{path}", connection.token, method=method, body=body, extra_headers=headers,
+        )
+
+    def _gate_call(self, path: str, body: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        """A gate request; the Hub's refusal (400, 404, 409) comes back as a GateError with its plain sentence."""
+        try:
+            return self._call(path, body, headers)
+        except HTTPError as exc:
+            raise gates.GateError(gates.error_sentence(exc)) from exc
+
+    def read_gate_runs(self) -> tuple[gates.GateRun, ...]:
+        """The pipeline runs that wait at an approval gate."""
+        return gates.runs_from(self._gate_call(gates.RUNS_PATH))
+
+    def read_gate_page(self, run_id: str, gate: str, offset: int) -> gates.GatePage:
+        """One page of the plan or the diff, starting at `offset`."""
+        page = gates.page_from(self._gate_call(gates.page_path(run_id, gate, offset)))
+        gates.check_page(page, gate, offset)
+        return page
+
+    def decide_gate(self, run_id: str, gate: str, action: str, digest: str) -> str:
+        """Approve or reject a gate with the digest of the text that was read; returns the run's new state."""
+        body = gates.decision_body(action, digest)
+        return gates.state_from(self._gate_call(gates.gate_path(run_id, gate), body, gates.CHANNEL_HEADERS))
 
     def read_settings(self) -> HubSettings:
         return settings_from(self._call("/dashboard/api/settings"))

@@ -410,20 +410,28 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: An isolated Test agent, one Writer in a guarded worktree, an independent Code reviewer, two gates approved only by the user, then a push and a prefilled pull request link.
 
+**Status (2026-12-05)**: T086 to T100 are built and checked together. Gate E ran at version 0.15.0 (the user's decision): `package_qc.py` passed (2227 tests, 4 skipped, coverage 94%) and `smoke.py` gave the same result as at Gate A to D (Hub, `jira`, `pr`, `source` pass; `logs` dev and prod and `sqlserver` fail their upstream checks). T101 stays unticked until the user confirms those two upstream failures, as for T077 and T085.
+
+- Built by parallel agents with disjoint files (runners, Test agent and signatures, gates and CLI, Status card, docs) and integrated by the owner; two review agents then checked the result and every confirmed defect was fixed with a test.
+- Differences from the plan: the gate routes live under `/dashboard/api/runs...` (the admin token is enforced only for `/dashboard/` paths, so a client token can never decide a gate); a project without `repo` and `test_command` ends in the question "what next" with a plain explanation instead of `awaiting_input`, because a command typed in a chat would run on the machine (the keys come only from `config/private/projects.json`); the write phase is `flow/write_run.py`, a mixin of `FlowEngine`; the report standard of the plan is `implementation-plan`; the Test agent's criteria are the Ticket reader's summary; the budget restarts after each gate and the wait for the single Writer session costs the run nothing; the "Write test cases only" choice still starts the whole `ticket-to-pr`.
+- Defects found by the independent review and fixed: `baton approve` needed a terminal (a piped `y` decided), the pushed branch had to be exactly the approved diff, hooks of the repository ran at commit and push (now skipped), the Code reviewer saw too little of a long diff and did not say so, a deciding call on a cancelled run, the Test agent's path rule (new test files only, no device names, no overwrite), `.gitignore` dropping locked tests, a local branch of a run that never pushed blocking the next run, control characters in the subject and in the link, the repository's own `.claude` settings.
+- Not verified here: the `codex` runner (not installed; its constant is marked `verified=False`) and a real `claude -p` run (no run was made on purpose). A process the project's own tests leave running could still edit the worktree before the push; the digest check refuses such a push.
+- Left for later, not applied: the process runners of `worktree.py` and `checks.py` still repeat a bounded subprocess helper; `CliResult` repeats `ProcessOutcome`; the `executable`, `limit`, `tail_chars` and `remote` parameters are used only by tests; the Go reader of `signatures.py`; the `AdminClient` of the CLI re-implements the desktop `request_json`.
+
 ### Foundation: runners
 
-- [ ] T086 [US3] Check the headless flags of the installed `claude` and `codex` CLIs. Record them as one constant per runner, and note the versions in research.md R3. A CLI that is missing marks its runner as unavailable. — `src/batonworks/runners/coding_cli.py` — verify: the `--help` output contains each flag that is used
-- [ ] T087 [US3] Test: worktree handling on temporary git repositories:
+- [x] T086 [US3] Check the headless flags of the installed `claude` and `codex` CLIs. Record them as one constant per runner, and note the versions in research.md R3. A CLI that is missing marks its runner as unavailable. — `src/batonworks/runners/coding_cli.py` — verify: the `--help` output contains each flag that is used
+- [x] T087 [US3] Test: worktree handling on temporary git repositories:
   - create, branch `baton/<key>`, lock tests, remove;
   - the guard reverts a change to a locked test and fails the round;
   - a write outside the worktree is detected;
   - a change to the main tree is detected.
 
   — `tests/runners/test_worktree.py` — fails before T088
-- [ ] T088 [US3] Implement `runners/worktree.py` (R5) — verify: T087 passes
-- [ ] T089 [P] [US3] Test and implement `runners/checks.py`: project test and lint commands from `projects.json`, `asyncio` subprocess, timeout, output tail — `tests/runners/test_checks.py`
-- [ ] T090 [P] [US3] Test and implement `runners/coding_cli.py`: fake CLI executable, working directory = worktree, timeout, captured result — `tests/runners/test_coding_cli.py`
-- [ ] T091 [P] [US3] Test and implement `runners/remote.py`:
+- [x] T088 [US3] Implement `runners/worktree.py` (R5) — verify: T087 passes
+- [x] T089 [P] [US3] Test and implement `runners/checks.py`: project test and lint commands from `projects.json`, `asyncio` subprocess, timeout, output tail — `tests/runners/test_checks.py`
+- [x] T090 [P] [US3] Test and implement `runners/coding_cli.py`: fake CLI executable, working directory = worktree, timeout, captured result — `tests/runners/test_coding_cli.py`
+- [x] T091 [P] [US3] Test and implement `runners/remote.py`:
   - push to a local bare remote;
   - parse the PR link from fake Bitbucket push output, with a fallback URL;
   - never force-push;
@@ -433,26 +441,26 @@ Nothing is committed or pushed until the user asks.
 
 ### Core logic: agents and gates
 
-- [ ] T092 [US3] Test: Test-agent isolation (AC-4):
+- [x] T092 [US3] Test: Test-agent isolation (AC-4):
   - its recorded inputs hold only the criteria, signatures and kb content (checked through `input_digest` and the stored input);
   - a `source__read` call is refused;
   - its output is structured test files.
 
   — `tests/agents/test_test_agent.py` — fails before T093
-- [ ] T093 [US3] Implement `agents/test_agent.py` and extract public signatures from Source evidence (`flow/signatures.py`) — verify: T092 passes
-- [ ] T094 [US3] Test and implement `agents/writer.py`, which builds the request from the plan, the report and the locked test names, and never includes the Test agent's inputs — `tests/agents/test_writer.py`
-- [ ] T095 [US3] Test: gates:
+- [x] T093 [US3] Implement `agents/test_agent.py` and extract public signatures from Source evidence (`flow/signatures.py`) — verify: T092 passes
+- [x] T094 [US3] Test and implement `agents/writer.py`, which builds the request from the plan, the report and the locked test names, and never includes the Test agent's inputs — `tests/agents/test_writer.py`
+- [x] T095 [US3] Test: gates:
   - approve and reject through the admin API are digest-checked, and the channel is recorded;
   - `flow__answer` cannot approve;
   - an expired gate leads to `awaiting_choice`.
 
   — `tests/flow/test_gates.py`, `tests/hub/test_runs_api.py` — fails before T096
-- [ ] T096 [US3] Implement `flow/gates.py`, `hub/admin/runs_api.py` (a `GateController` injected by `app`) and the CLI commands `baton approve|reject|worktree remove`. Regenerate `routes.json` on purpose. — verify: T095 passes
-- [ ] T097 [US3] Add a "Waiting for you" card to the status app: it lists pending gates, shows the plan or diff in pages, and offers approve and reject. Add `en` and `vi` locale keys. — `src/batonworks/desktop/…`, `tests/desktop/test_desktop_gates.py`
+- [x] T096 [US3] Implement `flow/gates.py`, `hub/admin/runs_api.py` (a `GateController` injected by `app`) and the CLI commands `baton approve|reject|worktree remove`. Regenerate `routes.json` on purpose. — verify: T095 passes
+- [x] T097 [US3] Add a "Waiting for you" card to the status app: it lists pending gates, shows the plan or diff in pages, and offers approve and reject. Add `en` and `vi` locale keys. — `src/batonworks/desktop/…`, `tests/desktop/test_desktop_gates.py`
 
 ### Integration and gate
 
-- [ ] T098 [US3] Test: `ticket-to-pr` end to end (AC-5, AC-6):
+- [x] T098 [US3] Test: `ticket-to-pr` end to end (AC-5, AC-6):
   - a rejected plan gate writes nothing;
   - after approval, tests are locked, the Writer rounds run, and the review loop stops at 2;
   - the diff gate, the push to a bare remote and the PR link follow, with no merge;
@@ -460,13 +468,13 @@ Nothing is committed or pushed until the user asks.
   - a Writer model equal to the reviewer model is refused.
 
   — `tests/flow/test_ticket_to_pr_e2e.py` — fails before T099
-- [ ] T099 [US3] Implement:
+- [x] T099 [US3] Implement:
   - `pipelines/ticket-to-pr.json` and the engine loop wiring;
   - the project command keys (`repo`, `test_command`, `lint_command`, `base_branch`) in `core/projects.py` and `config/projects.example.json`;
   - `awaiting_input` when those keys are missing.
 
   — verify: T098 passes
-- [ ] T100 [US3] Docs:
+- [x] T100 [US3] Docs:
   - the write path in `docs/agents-and-pipelines.md`;
   - the gates card in `docs/desktop-app.md`;
   - `docs/settings.md`;

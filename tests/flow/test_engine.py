@@ -461,11 +461,16 @@ class StatusTest(EngineTestCase):
 
     async def test_a_pending_gate_is_shown_with_how_to_approve_it(self) -> None:
         status = await self.run_to_end()
-        digest = self.store.create_gate(status["run_id"], "plan", "the plan")
-        gate = (await self.engine.status(status["run_id"]))["gate"]
+        run_id = self.store.create_run("ticket-to-pr", "implement AB-1")  # a run that waits at a gate
+        self.store.set_run_state(run_id, "running")
+        self.store.set_run_state(run_id, "awaiting_gate")
+        digest = self.store.create_gate(run_id, "plan", "the plan")
+        gate = (await self.engine.status(run_id))["gate"]
         self.assertEqual((gate["gate"], gate["digest"]), ("plan", digest))
-        self.assertIn(f"baton approve {status['run_id']} plan", gate["how_to_approve"])
+        self.assertIn(f"baton approve {run_id} plan", gate["how_to_approve"])
         self.assertIn("batonworks Status", gate["how_to_approve"])
+        self.store.create_gate(status["run_id"], "diff", "an old gate row of a run that is not waiting")
+        self.assertNotIn("gate", await self.engine.status(status["run_id"]))  # only a run that waits at a gate shows one
 
 
 if __name__ == "__main__":

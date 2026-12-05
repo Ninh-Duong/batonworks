@@ -4,6 +4,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -11,7 +12,7 @@ from batonworks.agents.roster import RosterError
 from batonworks.app import flow_wiring
 from batonworks.app.flow_wiring import build_flow
 from batonworks.core.projects import ProjectConfig
-from batonworks.core.settings import JobSettings, Settings
+from batonworks.core.settings import FlowSettings, JobSettings, Settings
 from batonworks.flow.pipelines import PipelineError
 from batonworks.flow.store import JobStore
 from batonworks.llm import providers
@@ -92,6 +93,22 @@ class FlowWiringTest(unittest.TestCase):
         self.assertIs(made.prompt_cache, False)
         self.assertEqual(made.timeout_seconds, 7.5)
         self.assertEqual(wiring.engine.closing_seconds, 33.0)
+
+    def test_the_gate_controller_waits_as_long_as_the_settings_say_and_decides_through_the_engine(self) -> None:
+        settings = Settings(flow=FlowSettings(gate_wait_minutes=12.0))
+        wiring = build_flow(self.runtime, self.store, {}, PROJECTS, settings, provider_factory=self.factory)
+        self.assertEqual(wiring.gates.wait, timedelta(minutes=12))
+        self.assertIs(wiring.gates.engine, wiring.engine)
+
+    def test_the_writer_is_an_agent_of_the_engine_only_with_a_runner_whose_cli_is_installed(self) -> None:
+        from batonworks.flow import team as team_module
+
+        agents = {"writer": AgentConfig("writer", None, None, runner="claude-code")}
+        for reason, expected in ((None, ["writer"]), ("not installed", [])):
+            with self.subTest(reason=reason), patch.object(team_module, "availability", return_value=reason):
+                wiring = build_flow(self.runtime, self.store, agents, PROJECTS, Settings(), provider_factory=self.factory)
+                self.assertEqual(sorted(wiring.engine.agents), expected)
+        self.assertEqual(self.made, [])  # the writer never gets a model provider
 
     def test_the_planner_follow_up_is_wired_into_the_engine(self) -> None:
         self.assertIsNotNone(self.build().engine.follow_up)

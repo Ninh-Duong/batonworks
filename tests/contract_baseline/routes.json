@@ -54,6 +54,36 @@
   },
   {
     "methods": [
+      "GET",
+      "HEAD"
+    ],
+    "name": "list_runs",
+    "path": "/dashboard/api/runs"
+  },
+  {
+    "methods": [
+      "GET",
+      "HEAD"
+    ],
+    "name": "read_gate",
+    "path": "/dashboard/api/runs/{run_id:str}/gates/{gate:str}"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
+    "name": "decide_gate",
+    "path": "/dashboard/api/runs/{run_id:str}/gates/{gate:str}"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
+    "name": "remove_worktree",
+    "path": "/dashboard/api/runs/{run_id:str}/worktree/remove"
+  },
+  {
+    "methods": [
       "POST"
     ],
     "name": "accept_pins",

@@ -209,8 +209,10 @@ def snapshot_from_status(status: dict[str, Any]) -> HubSnapshot:
 
 def request_json(
     opener: Opener, url: str, token: str | None = None, method: str = "GET", body: dict[str, Any] | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
+    headers.update(extra_headers or {})
     data = None
     if method == "POST":
         data = json.dumps(body or {}).encode("utf-8")

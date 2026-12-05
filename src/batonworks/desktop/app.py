@@ -23,8 +23,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon
-from . import hub_api, status, system, theme, update, usage, win32, processing
+from . import gates, hub_api, status, system, theme, update, usage, win32, processing
 from .config_page import ConfigPage, Feedback
+from .gate_dialog import GateDialog
 from .hub_page import ChildrenPage, HubPage
 from .i18n import Translator
 from .mini import MiniBar
@@ -35,6 +36,7 @@ from .widgets import Card, ProcessingLog, Row, UsageRow, button, icon_button, la
 
 from .appearance import AppearanceMixin
 from .actions import ActionsMixin
+from .gates_controller import GatesMixin
 from .live_feeds import LiveFeedsMixin
 from .polling import PollingMixin
 from .constants import CAPTURE_POSITION
@@ -85,7 +87,7 @@ def set_autostart(target: str, enabled: bool) -> dict[str, bool | None]:
     return autostart_state()
 
 
-class StatusWindow(AppearanceMixin, ActionsMixin, LiveFeedsMixin, PollingMixin, RenderMixin, UpdateMixin, MiniMixin, QWidget):
+class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin, UpdateMixin, MiniMixin, QWidget):
     def __init__(
         self,
         translator: Translator,
@@ -139,6 +141,10 @@ class StatusWindow(AppearanceMixin, ActionsMixin, LiveFeedsMixin, PollingMixin, 
         self._update_started_at = 0.0
         self.autostart: dict[str, bool | None] | None = None
         self.restart_needed = False
+        # Pipeline runs that wait at an approval gate, the open review dialog, and a read in flight.
+        self.gate_runs: tuple[gates.GateRun, ...] = ()
+        self._gate_dialog: GateDialog | None = None
+        self._gates_polling = False
         # Config tab: children whose file is being opened, and the outcome of the last press for each.
         self.config_busy: set[str] = set()
         self.config_feedback: dict[str, Feedback] = {}
@@ -196,6 +202,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, LiveFeedsMixin, PollingMixin, 
         self.settings.hide()
         outer.addWidget(self.settings)
         self.children_count, self.children_list = self._list_card(outer, "desktop.section.children", refresh=True)
+        self.gates_card, self.gates_count, self.gates_list = self._build_gates_card(outer)
         self.approvals_card, self.approvals_count, self.approvals_list = self._build_approvals_card(outer)
         self.clients_count, self.clients_list = self._list_card(outer, "desktop.section.clients")
         # Always present in the full window so the user can check Hub/child updates too.

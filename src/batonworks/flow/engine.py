@@ -13,19 +13,23 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any
 
 from ..agents.roster import READERS
+from ..core.config import HUB_ROOT
 from ..core.audit_events import FLOW_RUN_STATE
 from ..core.projects import ProjectConfig, validate_project_env
 from ..core.settings import JobSettings
 from ..core.textnorm import parse_iso, parse_window
 from .budget import Budget
 from .common import store_call
+from .signatures import extract_signatures
 from .pipelines import Pipeline, Step
 from .planner_contract import REQUEST_INPUTS, Workflow
 from .store import JobStore
+from .write_run import WRITE_PHASE_AGENTS, WriteMixin
 
 PLANNER_AGENT = "planner"
 REPORT_AGENT = "analyst"
@@ -139,17 +143,19 @@ class _Run:
         return self.run["run_id"]
 
 
-class FlowEngine:
+class FlowEngine(WriteMixin):
     def __init__(
         self, store: JobStore, pipelines: Mapping[str, Pipeline], agents: Mapping[str, AgentFn], planner: PlannerFn, *,
         projects: Mapping[str, ProjectConfig] | None = None, audit: Any = None, clock: Callable[[], float] = time.monotonic,
         closing_seconds: float = JobSettings().coordinator_seconds, max_window_hours: int = JobSettings().max_window_hours,
-        max_active: int = JobSettings().max_active, follow_up: FollowUpFn | None = None,
+        max_active: int = JobSettings().max_active, follow_up: FollowUpFn | None = None, workspace: Path | None = None,
     ) -> None:
         self.store, self.pipelines, self.agents, self.planner = store, pipelines, agents, planner
         self.projects, self.audit, self.clock = projects, audit, clock
         self.closing_seconds, self.max_window_hours, self.max_active = closing_seconds, max_window_hours, max_active
         self.follow_up = follow_up
+        self.workspace = workspace or HUB_ROOT  # the worktrees of write runs live under `<workspace>/.batonworks/worktrees`
+        self._writer_lock = asyncio.Lock()  # one Writer session at a time, across runs
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._planning: set[object] = set()  # a start that has not spawned its run yet
 
@@ -232,9 +238,11 @@ class FlowEngine:
         for key in ("workflow", "question"):
             if run[key] is not None:
                 status[key] = run[key]
-        gate = await self._pending_gate(run_id)
+        gate = await self._pending_gate(run_id) if run["state"] == "awaiting_gate" else None  # a cancelled run keeps its old gate row
         if gate is not None:
             status["gate"] = gate
+        if run["pr_link"]:
+            status["pr_link"] = run["pr_link"]
         return status
 
     async def wait(self, run_id: str) -> None:
@@ -290,6 +298,8 @@ class FlowEngine:
             asked = {q.field: q.text for q in workflow.questions}
             text = " ".join(dict.fromkeys(asked.get(name) or QUESTIONS[name] for name in fields))
             return await self._set_state(run_id, "awaiting_input", question={"text": text, "fields": fields})
+        if pipeline.writes and (problem := self._write_problem(workflow)):
+            return await self._ask_choice(run_id, problem, ("stop",))  # never asked in chat: a command typed there would run on the machine
         await self._set_state(run_id, "running")
         self._spawn(run_id)
 
@@ -356,33 +366,42 @@ class FlowEngine:
 
     # --- the run ----------------------------------------------------------------------------------------------------
 
-    def _spawn(self, run_id: str) -> None:
-        task = asyncio.create_task(self._execute(run_id))
+    def _spawn(self, run_id: str, work: Callable[[str], Awaitable[None]] | None = None) -> None:
+        task = asyncio.create_task(self._execute(run_id, work or self._run))
         self._tasks[run_id] = task
         task.add_done_callback(lambda done: self._tasks.pop(run_id, None) if self._tasks.get(run_id) is done else None)
 
-    async def _execute(self, run_id: str) -> None:
+    async def _execute(self, run_id: str, work: Callable[[str], Awaitable[None]]) -> None:
         try:
-            await self._run(run_id)
+            await work(run_id)
         except Exception as error:  # a cancelled run raises CancelledError, which is not an Exception
             _LOG.warning("run %s stopped on %s", run_id, type(error).__name__)
             await self._ask_choice(run_id, "The run stopped on an unexpected error. What would you like to do next?",
                                    CHOICES_AFTER_A_PARTIAL_RUN, failed=True)
 
-    async def _run(self, run_id: str) -> None:
+    async def _context(self, run_id: str) -> _Run:
+        """The run as it is stored, with a budget that starts now (a wait for a person costs nothing)."""
         run = await store_call(self.store.get_run, run_id)
         workflow = Workflow.from_json(run["workflow"])
         pipeline = self.pipelines[run["pipeline"]].with_optional(o.agent for o in workflow.optional_agents)
         budget = Budget(pipeline.budget, clock=self.clock)
         budget.start()
-        ctx = _Run(run, workflow, pipeline, budget, _Progress())
+        return _Run(run, workflow, pipeline, budget, _Progress())
+
+    async def _run(self, run_id: str) -> None:
+        ctx = await self._context(run_id)
+        pipeline = ctx.pipeline
         for wave in pipeline.waves():
-            steps = tuple(step for step in wave if step.agent != PLANNER_AGENT)
+            steps = tuple(step for step in wave if step.agent != PLANNER_AGENT and not _in_write_phase(pipeline, step))
             if steps and not ctx.progress.stopped:
                 await self._run_wave(ctx, steps)
                 await self._follow_up(ctx, tuple(s for s in steps if s.agent in READERS))
         if ctx.progress.partial and not ctx.progress.failed:
             await self._close_partial(ctx)
+        if pipeline.writes and not ctx.progress.stopped:
+            plan = (await store_call(self.store.get_run, run_id))["report"]
+            if plan:
+                return await self._open_gate(ctx, "plan", plan, "The plan is ready. Read it in batonworks Status or with `baton`, then approve or reject it.")
         await self._conclude(ctx)
 
     async def _run_wave(self, ctx: _Run, steps: tuple[Step, ...], round_number: int = 1, questions: Mapping[str, str] | None = None) -> None:
@@ -447,12 +466,16 @@ class FlowEngine:
         except TimeoutError:
             await self._skip_in_flight(ctx)
 
-    async def _run_step(self, ctx: _Run, step: Step, round_number: int = 1, question: str | None = None) -> None:
+    async def _run_step(
+        self, ctx: _Run, step: Step, round_number: int = 1, question: str | None = None, extra: Mapping[str, Any] | None = None,
+    ) -> AgentResult | None:
+        """Run one agent step (retried once) and store it; None when no agent is configured for it. `extra` adds inputs."""
         agent = self.agents.get(step.agent or "")
         if agent is None:
             await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent or "", state="skipped", round=round_number)
-            return
+            return None
         inputs = await self._inputs(ctx, step)
+        inputs.update(extra or {})
         if question is not None:
             inputs["follow_up"] = question
         input_text = json.dumps({"step": step.id, "agent": step.agent, "workflow": ctx.workflow.to_json(), "inputs": inputs},
@@ -470,6 +493,7 @@ class FlowEngine:
             duration_ms=int((self.clock() - started) * 1000), round=round_number,
         )
         await self._after_step(ctx, step, result, round_number)
+        return result
 
     def _call(self, ctx: _Run, step: Step, inputs: dict[str, Any]) -> AgentCall:
         async def add_evidence(item: Evidence) -> None:
@@ -507,9 +531,19 @@ class FlowEngine:
             inputs["evidence"] = await self._findings(ctx, step.needs)
         if "diff" in step.input:
             inputs["diff"] = await self._diff(ctx, step.needs)
+        if "criteria" in step.input:
+            inputs["criteria"] = await self._criteria(ctx)
+        if "signatures" in step.input:
+            pages = await store_call(self.store.list_evidence_texts, ctx.run_id, "source")
+            inputs["signatures"] = extract_signatures([page["text"] for page in pages])
         if step.agent == REPORT_AGENT:
             inputs["standard"] = ctx.pipeline.report_standard
         return inputs
+
+    async def _criteria(self, ctx: _Run) -> str:
+        """The acceptance criteria as the Ticket reader found them: the Test agent gets this and the signatures, nothing else."""
+        ids = tuple(step.id for step in ctx.pipeline.steps if step.agent == "ticket")
+        return "\n\n".join(finding["summary"] for finding in await self._findings(ctx, ids) if finding["summary"])
 
     async def _diff(self, ctx: _Run, step_ids: tuple[str, ...]) -> list[dict[str, str]]:
         """The text of the pull request reader's evidence (diffs, files, comments), when a needed step is that reader."""
@@ -577,3 +611,8 @@ class FlowEngine:
     def _announce(self, run_id: str, previous: str | None, state: str, **extra: Any) -> None:
         if self.audit is not None:
             self.audit.write(FLOW_RUN_STATE, run_id=run_id, from_state=previous, to_state=state, **extra)
+
+
+def _in_write_phase(pipeline: Pipeline, step: Step) -> bool:
+    """A step the write phase runs after the user approved the plan (`flow/write_run.py`), not the read waves."""
+    return pipeline.writes and (step.runner is not None or step.agent in WRITE_PHASE_AGENTS)

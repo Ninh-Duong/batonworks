@@ -16,7 +16,7 @@ from batonworks.flow.budget import Budget
 from batonworks.flow.engine import AgentCall, FollowUpRequest, PlanRequest
 from batonworks.flow.pipelines import BudgetLimits, Step
 from batonworks.flow.planner_contract import Workflow
-from batonworks.flow.team import Team
+from batonworks.flow.team import REVIEW_INPUT_FACTOR, Team
 
 LIMITS = JobSettings(context_chars=1234, provider_output_tokens=77, tool_result_chars=555, coordinator_output_tokens=88,
                      coordinator_input_chars=999)
@@ -68,7 +68,7 @@ class TeamLimitsTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(team_module, "run_code_reviewer", AsyncMock(return_value=Review((), "none", 0))) as run:
             await self.team().agents()["code-reviewer"](call("code-reviewer", diff=[]))
         options = run.call_args.kwargs
-        self.assertEqual((options["output_tokens"], options["input_chars"]), (88, 999))
+        self.assertEqual((options["output_tokens"], options["input_chars"]), (88, 999 * REVIEW_INPUT_FACTOR))  # a diff is read at four times the report budget
         self.assertMasks(options["redactor"])
 
     async def test_the_planner_gets_the_provider_limits_of_the_settings_for_a_plan_and_for_a_follow_up(self) -> None:

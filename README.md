@@ -41,6 +41,10 @@ Or `baton "read ticket AB-123 and analyze it for me"` in a terminal. A team of a
 
 `/batonworks` also investigates a failure (`/batonworks why did request <REQUEST_ID> fail in <PROJECT_ALIAS> stg`) and reviews a pull request (`/batonworks review <PR_URL>`): the Planner picks the `investigate` or the `review-pr` pipeline, and the report follows `kb/standards/investigation.md` or `kb/standards/pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
 
+### Implement a ticket
+
+`/batonworks implement ticket AB-123` (or the "Implement it" choice after an analysis) runs the `ticket-to-pr` pipeline. It writes a plan and stops at the first of two gates. You read and approve the plan in batonworks Status or with `baton approve <run_id> plan`. It then writes the tests first and changes the code in an isolated git worktree, and stops at the second gate with the diff. After you approve it, it pushes a branch and shows a pull request link; it never merges. No AI client can approve a gate. The project needs `repo` and `test_command` in `config/private/projects.json`: see [change code from a ticket](docs/operations/shared-agent-hub.md#change-code-from-a-ticket) and [the write path](docs/agents-and-pipelines.md#the-write-path).
+
 ### Investigate one request
 
 ```text

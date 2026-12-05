@@ -167,6 +167,14 @@ class RunStoreMixin:
     def save_run_report(self, run_id: str, report: str) -> None:
         self._update_run(run_id, "report", self._seal_text(report))
 
+    def set_run_worktree(self, run_id: str, path: str | None) -> None:
+        """The worktree of a write run, relative to the batonworks folder; None once it is removed."""
+        self._update_run(run_id, "worktree", path)
+
+    def set_run_pr_link(self, run_id: str, url: str) -> None:
+        """The prefilled pull request link after the branch was pushed."""
+        self._update_run(run_id, "pr_link", url)
+
     def save_step(
         self, run_id: str, step_id: str, *, agent: str, state: str, input_text: str | None = None, output: Any = None,
         round: int = 1, calls: int = 0, duration_ms: int = 0,
@@ -302,7 +310,7 @@ class RunStoreMixin:
     def _purge_runs(self, now: str) -> int:
         return self._connection.execute("DELETE FROM runs WHERE expires_at<=?", (now,)).rowcount
 
-    def _update_run(self, run_id: str, column: str, value: bytes) -> None:
+    def _update_run(self, run_id: str, column: str, value: bytes | str | None) -> None:
         with self._lock, self._connection:
             cursor = self._connection.execute(
                 f"UPDATE runs SET {column}=?, updated_at=? WHERE run_id=?", (value, self._timestamp(), run_id),

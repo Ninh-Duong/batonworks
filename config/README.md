@@ -8,7 +8,7 @@ This folder holds tracked templates for `batonworks`. Real local configurations 
 |---|---|---|
 | `hub.example.json` | `config/private/hub.json` (optional overrides) | Default curated child MCPs, `repository` URLs cloned by `Setup.cmd`, `prepare` prerequisites, tool allowlists, and `cacheSeconds` defaults. Loaded at runtime and merged with `config/private/hub.json`. |
 | `projects.example.json` | `config/private/projects.json` | Safe empty starter (`{"version": 1, "projects": {}}`) valid immediately after copying. |
-| `projects.full.example.json` | `config/private/projects.json` (reference) | Complete schema example showing `default_env`, `allowed_envs`, `logs` targets, and optional `sql` database hints. |
+| `projects.full.example.json` | `config/private/projects.json` (reference) | Complete schema example showing `default_env`, `allowed_envs`, `logs` targets, optional `sql` database hints, and the optional code-change keys of the `ticket-to-pr` pipeline: `repo` (local path of the git repository), `base_branch` (default `main`), `test_command`, and `lint_command`. See [the project keys](../docs/agents-and-pipelines.md#project-keys-for-code-changes). |
 | `agents.example.json` | `config/private/agents.json` | Model provider (`openai`, `gemini`, `anthropic`, `opencode`), model name, API key, and an optional `base_url` (`opencode` only) for each of the ten agents (`planner`, `ticket`, `source`, `data`, `runtime`, `pr`, `analyst`, `test`, `writer`, `code-reviewer`; the old names `coordinator`, `logs`, `sql`, `jira` are still read). The `writer` takes a `runner` (`claude-code` or `codex`) instead of a provider, and the `code-reviewer`'s model must differ from the writer's. An agent with an empty `api_key` stays unconfigured. See [agents and pipelines](../docs/agents-and-pipelines.md#configuration). |
 | `client_profiles.example.json` | `config/private/client_profiles.json` (optional override) | Per-AI-client execution modes (`multi_agent` / `single_agent`) and allowed orchestrate/execute models used by `hub__plan`. |
 | `mcps/mcp-*.example.json` | `config/private/mcps/<server-id>.json` (optional override) | Launch settings and empty credential sections (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`) for each default child MCP. A child's own files take priority over this file, per value. |
@@ -47,7 +47,7 @@ Minimal `config/private/hub.json` example:
 
 Both repositories use a private `projects.json`, with **different value shapes**:
 
-- **Hub (`batonworks/config/private/projects.json`)** maps each project alias to an **object** (`default_env`, `allowed_envs`, `logs`, `sql` — never local paths); see [projects.full.example.json](projects.full.example.json).
+- **Hub (`batonworks/config/private/projects.json`)** maps each project alias to an **object** (`default_env`, `allowed_envs`, `logs`, `sql`, and optionally `repo`, `base_branch`, `test_command`, `lint_command`); see [projects.full.example.json](projects.full.example.json). The only local path in it is `repo`, the git repository where `ticket-to-pr` makes its worktree. `repo` and the commands come only from this private file: they are never sent to an AI client or an agent, and `hub__list_projects` leaves them out.
 - **Source child (`../mcp-read-source/config/private/projects.json`)** maps the same alias to a **local folder path string**:
 
   ```json

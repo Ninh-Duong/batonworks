@@ -243,9 +243,31 @@ def _step_rules(steps: tuple[Step, ...], writes: bool) -> list[str]:
             problems += [f"step '{step.id}' (agent test) must not take '{kind}' as input" for kind in TEST_FORBIDDEN_INPUTS if kind in step.input]
         if not writes:
             problems += _write_only(step)
+    if writes:
+        problems += _write_rules(steps)
     problems += _group_problems(steps)
     if not problems and _has_cycle(steps):
         problems.append("the steps have a cycle in their needs")
+    return problems
+
+
+# What a pipeline that writes must contain, in order: the engine runs the write phase from these kinds (flow/write_run.py).
+WRITE_PHASE = (("analyst", None), (None, "worktree"), ("test", None), ("writer", None), (None, "checks"), ("code-reviewer", None), (None, "remote"))
+
+
+def _write_rules(steps: tuple[Step, ...]) -> list[str]:
+    """A pipeline that writes has the analysis, the worktree, the tests, the writer, the checks, the review and the push, once each, in order."""
+    positions: list[int] = []
+    problems: list[str] = []
+    for agent, runner in WRITE_PHASE:
+        found = [i for i, step in enumerate(steps) if (step.agent == agent if agent else step.runner == runner)]
+        label = f"the {agent} agent" if agent else f"the {runner} runner"
+        if len(found) != 1:
+            problems.append(f"a pipeline that writes needs exactly one step for {label}")
+        else:
+            positions.append(found[0])
+    if not problems and positions != sorted(positions):
+        problems.append("the steps of a pipeline that writes must be in this order: analyst, worktree, test, writer, checks, code-reviewer, remote")
     return problems
 
 

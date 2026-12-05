@@ -14,6 +14,7 @@ from ..core.config import HUB_ROOT
 from ..core.extensions import ACTIVITY_UI, BITNET, KNOWN_EXTENSIONS, read_launch_extensions, saved_extensions
 from ..hub.http import create_http_app
 from ..llm.config import load_agent_configs
+from ..flow.gates import expire_loop
 from ..hub.admin.api import create_dashboard_routes
 from ..flow.compat_jobs import CompatJobs
 from .flow_wiring import FlowWiring, build_flow
@@ -88,12 +89,15 @@ async def _serve(
             if asyncio.iscoroutine(res):
                 await res
     ui = ext_map.get(ACTIVITY_UI)
+    expiry = asyncio.create_task(expire_loop(flow.gates), name="batonworks-gate-expiry") if flow is not None else None
     try:
         await _serve_until_stopped(
             app, host, port, shutdown_event, job_store, ui.close_listeners if ui is not None else None,
             drain_seconds=runtime.settings.http.shutdown_drain_seconds,
         )
     finally:
+        if expiry is not None:
+            await _cancel(expiry)
         if flow is not None:
             await flow.engine.close()
         await job_runner.close()
@@ -169,7 +173,7 @@ def _build_http_app(
     )
     routes = create_dashboard_routes(
         runtime, shutdown_callback=shutdown_event.set,
-        extensions=dashboard_exts, job_runner=job_runner,
+        extensions=dashboard_exts, job_runner=job_runner, gates=flow.gates if flow is not None else None,
     )
     token, admin_token = tokens
     middleware = ui.middleware() if ui is not None else ()

@@ -34,6 +34,23 @@ GOOD = {
 }
 
 
+def _write_steps() -> list[dict]:
+    return [
+        {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
+        {"id": "ticket", "agent": "ticket", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+        {"id": "analyze", "agent": "analyst", "needs": ["ticket"], "input": ["evidence", "kb"]},
+        {"id": "worktree", "runner": "worktree", "needs": ["analyze"], "input": ["plan"]},
+        {"id": "tests", "agent": "test", "needs": ["worktree"], "input": ["criteria", "signatures", "kb"]},
+        {"id": "write", "agent": "writer", "needs": ["tests"], "input": ["plan", "tests"]},
+        {"id": "checks", "runner": "checks", "needs": ["write"], "input": ["tests"]},
+        {"id": "review", "agent": "code-reviewer", "needs": ["checks"], "input": ["diff", "plan", "test-results"]},
+        {"id": "push", "runner": "remote", "needs": ["review"], "input": ["diff"]},
+    ]
+
+
+WRITE_STEPS = _write_steps()
+
+
 def changed(**changes):
     data = copy.deepcopy(GOOD)
     data.update(changes)
@@ -74,21 +91,32 @@ class ParsePipelineTest(unittest.TestCase):
     def test_a_write_pipeline_has_both_gates_and_a_writer(self) -> None:
         data = {
             "id": "ticket-to-pr", "writes": True, "gates": ["plan", "diff"],
-            "steps": [
-                {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
-                {"id": "tests", "agent": "test", "needs": ["plan"], "input": ["criteria", "signatures", "kb"]},
-                {"id": "write", "agent": "writer", "needs": ["tests"], "input": ["plan", "tests"]},
-                {"id": "checks", "runner": "checks", "needs": ["write"], "input": ["tests"]},
-                {"id": "review", "agent": "code-reviewer", "needs": ["checks"], "input": ["diff", "plan", "test-results"]},
-                {"id": "push", "runner": "remote", "needs": ["review"], "input": ["diff"]},
-            ],
+            "steps": WRITE_STEPS,
             "optional_agents": [],
             "budget": {"max_seconds": 900, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 2},
             "final_choices": ["investigate-more", "stop"],
         }
         pipeline = parse_pipeline(data)
         self.assertEqual((pipeline.writes, pipeline.gates), (True, ("plan", "diff")))
-        self.assertEqual(pipeline.steps[3].runner, "checks")
+        self.assertEqual(pipeline.steps[6].runner, "checks")
+
+    def test_a_write_pipeline_needs_every_part_of_the_write_phase_once_and_in_order(self) -> None:
+        def write(steps: list[dict]) -> dict:
+            return {"id": "ticket-to-pr", "writes": True, "gates": ["plan", "diff"], "steps": steps, "optional_agents": [],
+                    "budget": {"max_seconds": 900, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 2}, "final_choices": ["stop"]}
+
+        for kind in ("analyze", "worktree", "tests", "write", "checks", "review", "push"):
+            kept = [dict(item) for item in WRITE_STEPS if item["id"] != kind]  # the needs that pointed at it are refused too
+            with self.subTest(missing=kind), self.assertRaisesRegex(PipelineError, "needs exactly one step for"):
+                parse_pipeline(write(kept))
+        twice = [*WRITE_STEPS, {"id": "again", "runner": "worktree", "needs": ["push"], "input": ["plan"]}]
+        with self.assertRaisesRegex(PipelineError, "exactly one step for the worktree runner"):
+            parse_pipeline(write(twice))
+        swapped = [*WRITE_STEPS[:5], WRITE_STEPS[6], WRITE_STEPS[5], *WRITE_STEPS[7:]]
+        swapped[5] = {**swapped[5], "needs": ["worktree"]}
+        swapped[6] = {**swapped[6], "needs": ["write"]}
+        with self.assertRaisesRegex(PipelineError, "must be in this order"):
+            parse_pipeline(write(swapped))
 
     def test_each_defect_is_refused_with_a_message_that_names_it(self) -> None:
         cases = {
@@ -267,11 +295,11 @@ class ShippedStandardsTest(unittest.TestCase):
                 default = DEFAULTS / f"{pipeline.report_standard}.md"
                 self.assertEqual(kb_file.read_text(encoding="utf-8"), default.read_text(encoding="utf-8"))
 
-    def test_the_three_read_only_pipelines_are_shipped_with_their_choices_and_budgets(self) -> None:
+    def test_the_four_pipelines_are_shipped_with_their_choices_and_budgets(self) -> None:
         from batonworks.core.config import PIPELINES_ROOT
 
         pipelines = load_pipelines(PIPELINES_ROOT)
-        self.assertEqual(sorted(pipelines), ["analyze-ticket", "investigate", "review-pr"])
+        self.assertEqual(sorted(pipelines), ["analyze-ticket", "investigate", "review-pr", "ticket-to-pr"])
         investigate, review = pipelines["investigate"], pipelines["review-pr"]
         self.assertEqual((investigate.requires, investigate.follow_ups, investigate.report_standard), (("project", "env"), 2, "investigation"))
         self.assertEqual((investigate.budget.max_seconds, investigate.budget.max_calls, investigate.budget.max_rounds_per_agent), (900, 30, 8))
@@ -280,6 +308,11 @@ class ShippedStandardsTest(unittest.TestCase):
         self.assertEqual([s.agent for s in review.steps], ["planner", "pr", "code-reviewer", "analyst"])
         for pipeline in (investigate, review):
             self.assertEqual((pipeline.writes, pipeline.gates, "stop" in pipeline.final_choices), (False, (), True))
+        write = pipelines["ticket-to-pr"]
+        self.assertEqual((write.writes, write.gates, write.requires, write.report_standard), (True, ("plan", "diff"), ("issue_key", "project"), "implementation-plan"))
+        self.assertEqual((write.budget.review_rounds, write.final_choices), (2, ("stop",)))
+        self.assertEqual([s.agent or s.runner for s in write.steps],
+                         ["planner", "ticket", "source", "analyst", "worktree", "test", "writer", "checks", "code-reviewer", "remote"])
 
 
 if __name__ == "__main__":

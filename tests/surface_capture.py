@@ -118,7 +118,8 @@ def capture_routes() -> list[dict[str, Any]]:
     app = create_http_app(Server("route-probe"), token="t" * 32, admin_token="a" * 32)
     runtime = SimpleNamespace(audit=None)
     bitnet = BitnetSetup(Path("."), BitnetSettings(), None, processing_feed=ProcessingFeed())
-    extra = [*create_dashboard_routes(runtime), *ActivityRoutes(runtime, None, None).routes(), *bitnet.routes()]
+    gates = SimpleNamespace()  # building the run routes calls nothing on the controller
+    extra = [*create_dashboard_routes(runtime, gates=gates), *ActivityRoutes(runtime, None, None).routes(), *bitnet.routes()]
     rows = _route_rows(list(app.routes)) + _route_rows(extra)
     return sorted(rows, key=lambda row: (row["path"], row["methods"], row["name"]))
 

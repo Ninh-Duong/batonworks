@@ -51,6 +51,15 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 
 The client token gets `403` on every `/dashboard` API route. Job inspection remains an MCP job feature; write approvals are admin-only (the routes above); no browser interface is provided.
 
+### Gate routes
+
+The approval gates of a `ticket-to-pr` run have four more admin routes (`hub/admin/runs_api.py`, behind `flow/gates.py`). They are served only when the flow is on, so they are not rows of the table above (`scripts/check_docs.py` compares that table with the routes of a Hub without a flow). Admin token only: the client token gets `403`, so an AI client can never approve a gate, and no MCP tool does.
+
+- `GET /dashboard/api/runs?state=awaiting_gate`: `{"runs": [{run_id, pipeline, gate, digest, summary}]}`, oldest first, each with a one-line `summary` (the first 200 characters of what is to be approved). Any other `state` is a `400`.
+- `GET /dashboard/api/runs/{run_id}/gates/{gate}?offset=&limit=`: one page of what the gate asks you to approve, `{gate, digest, state, subject, next_offset}`. `gate` is `plan` or `diff`; `limit` is 1 to 10000 characters (default 4000); `next_offset` is `null` on the last page. `digest` is the SHA-256 of the whole subject, and `state` is `pending`, `approved`, `rejected` or `expired`.
+- `POST /dashboard/api/runs/{run_id}/gates/{gate}` with `{"action": "approve" | "reject", "digest": "<the digest that was shown>"}`: decides a pending gate and answers `{"state": "approved" | "rejected"}`. The header `X-Batonworks-Channel` is required and names the channel of the decision: `status-app` (batonworks Status) or `cli` (`baton approve`, `baton reject`); any other value or none is a `400`. A digest that is not the current subject's is a `400`, a gate that is no longer pending is a `409`, and an unknown run or gate is a `404`. Each refusal is a JSON `{"error": "<sentence>"}`.
+- `POST /dashboard/api/runs/{run_id}/worktree/remove`: delete the worktree of a write run (`baton worktree remove`); answers `{"removed": bool, "path"}`, and a pushed branch stays. An unknown run is a `404`.
+
 
 ## MCP tools
 
@@ -64,11 +73,11 @@ The client token gets `403` on every `/dashboard` API route. Job inspection rema
 | `kb__search` | client token | Search the shared knowledge base (`kb/`) for a word or phrase (case and diacritics ignored): `{matches: [{path, line, text}], truncated}`. Read-only, allowed in every plan, and takes a `hub_plan_id` like any call. Bounds: `settings.kb`. See [agents-and-pipelines.md](agents-and-pipelines.md#the-knowledge-base). |
 | `kb__read` | client token | Read one Markdown file of `kb/`, a page of lines at a time: `{path, offset, lines, next_offset}`. A path with `..`, an absolute path, a non-Markdown file or a link out of `kb/` is a tool error (`invalid_path`). |
 | `flow__start` | client token (shared service) | Start a run from a request typed as is; returns `{run_id, state, workflow}` after the Planner chose the pipeline. A read-only run then goes on by itself. |
-| `flow__status` | client token (shared service) | A run's state, `step_states`, `partial` and `failed` flags, the `question` it asks (`text`, `choices` or `fields`), and a waiting `gate` with how to approve it. |
-| `flow__detail` | client token (shared service) | One part of a run, paged with `offset` and `limit`: `report`, `evidence` (a list, or the pages of some `source_ids`), `workflow`, or `diff` (no run makes one yet). |
+| `flow__status` | client token (shared service) | A run's state, `step_states`, `partial` and `failed` flags, the `question` it asks (`text`, `choices` or `fields`), a waiting `gate` with how to approve it, and `pr_link` once a write run pushed its branch. |
+| `flow__detail` | client token (shared service) | One part of a run, paged with `offset` and `limit`: `report`, `evidence` (a list, or the pages of some `source_ids`), `workflow`, or `diff` (the diff of the diff gate of a `ticket-to-pr` run, a page at a time; an error until the Writer finished). |
 | `flow__answer` | client token (shared service) | Answer the run's question: a `choice` it offered, or the missing `input`. A choice that starts another pipeline returns its new `run_id`. It cannot approve a gate. |
 | `flow__cancel` | client token (shared service) | Cancel a run that has not finished. |
-| `hub__list_projects` | client token (shared service) | List registered project aliases, allowed environments, default environment, and optional SQL database hints without local roots. |
+| `hub__list_projects` | client token (shared service) | List registered project aliases, allowed environments, default environment, and optional SQL database hints, without local roots and without the code-change keys of a project (`repo`, the commands). |
 | `hub__submit_issue` | client token (shared service) | Start an asynchronous investigation: a run of the `investigate` pipeline, in which the Planner chooses the readers it needs (logs and source always; Jira, PR and SQL when the request needs them) and the Analyst writes the report. Returns the `job_id` (the run ID). At most `jobs.maxActive` investigations run at once; more are refused (`The investigation queue is full: ...`), and there is no queue. |
 | `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, and timeline events (and, for a job an earlier version stored, its pending approval metadata). |
 | `hub__get_job_detail` | client token (shared service) | Read one bounded page of an encrypted stored tool result by `job_id` and `source_id`. |

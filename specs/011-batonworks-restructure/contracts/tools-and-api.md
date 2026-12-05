@@ -28,11 +28,14 @@ These are the interfaces that AI clients, the status app and the `baton` CLI use
 
 ## Admin API (bearer admin token, local only; used by the status app and `baton`)
 
+The admin token is enforced only for paths under `/dashboard/` (`LocalBearerMiddleware`), so the run routes live there: a client token, which every MCP client holds, can never approve a gate (FR-047). Every decision names its channel in the header `X-Batonworks-Channel` (`status-app` or `cli`); a missing or unknown value is refused.
+
 | Method and route | Body / result |
 |---|---|
-| `GET /api/runs?state=awaiting_gate` | `{runs: [{run_id, pipeline, gate, digest, summary}]}` |
-| `GET /api/runs/{run_id}/gates/{gate}` | `{gate, digest, subject}`. `subject` is the plan text or the diff, paged. |
-| `POST /api/runs/{run_id}/gates/{gate}` | `{action: "approve" \| "reject", digest}` → `{state}`. It is refused if `digest` is not the pending subject's digest. |
+| `GET /dashboard/api/runs?state=awaiting_gate` | `{runs: [{run_id, pipeline, gate, digest, summary}]}` |
+| `GET /dashboard/api/runs/{run_id}/gates/{gate}?offset=&limit=` | `{gate, digest, state, subject, next_offset}`. `subject` is one page of the plan text or the diff. |
+| `POST /dashboard/api/runs/{run_id}/gates/{gate}` | `{action: "approve" \| "reject", digest}` → `{state}`. It is refused if `digest` is not the pending subject's digest (409 for a gate already decided or expired, 404 for an unknown gate, 400 for a bad action, digest or channel). |
+| `POST /dashboard/api/runs/{run_id}/worktree/remove` | `{removed, path}` |
 
 The existing pending-write approval routes stay unchanged.
 

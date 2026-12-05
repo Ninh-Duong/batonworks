@@ -100,5 +100,48 @@ class ProjectConfigTest(unittest.TestCase):
                 load(bad_sql)
 
 
+class WriteTargetTest(unittest.TestCase):
+    """The keys `ticket-to-pr` needs come only from the private project file (spec 011 T099)."""
+
+    def load(self, **keys: object):
+        from batonworks.core.projects import load_projects
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "projects.json"
+            path.write_text(json.dumps({"version": 1, "projects": {"orders": {"allowed_envs": ["dev"], **keys}}}), encoding="utf-8")
+            return load_projects(path=path, private_root=root)["orders"].write
+
+    def test_a_project_without_the_keys_has_no_write_target(self) -> None:
+        self.assertIsNone(self.load())
+
+    def test_the_keys_are_read_and_trimmed_with_main_as_the_default_branch(self) -> None:
+        from batonworks.core.projects import WriteTarget
+
+        self.assertEqual(self.load(repo=" work/orders ", test_command=" uv run pytest -q ", lint_command="ruff check ."),
+                         WriteTarget("work/orders", "main", "uv run pytest -q", "ruff check ."))
+        self.assertEqual(self.load(repo="work/orders", base_branch="release/2026.12"), WriteTarget("work/orders", "release/2026.12"))
+
+    def test_a_key_without_a_repo_and_a_bad_value_are_refused(self) -> None:
+        from batonworks.core.projects import ProjectConfigError
+
+        bad = [{"test_command": "pytest"}, {"repo": ""}, {"repo": 3}, {"repo": "r", "test_command": " "}, {"repo": "r", "lint_command": ["x"]},
+               {"repo": "r", "test_command": "x" * 501}, {"repo": "r", "base_branch": "a..b"}, {"repo": "r", "base_branch": "-rf"},
+               {"repo": "r", "base_branch": "x y"}, {"repo": "r", "base_branch": "topic/"}, {"repo": "r", "base_branch": "main.lock"}]
+        for keys in bad:
+            with self.subTest(keys=keys), self.assertRaises(ProjectConfigError):
+                self.load(**keys)
+
+    def test_the_full_example_names_the_keys(self) -> None:
+        from batonworks.core.config import HUB_ROOT
+        from batonworks.core.projects import load_projects
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy2(HUB_ROOT / "config" / "projects.full.example.json", root / "projects.json")
+            target = load_projects(path=root / "projects.json", private_root=root)["example-service"].write
+        self.assertEqual((target.base_branch, bool(target.repo), bool(target.test_command), bool(target.lint_command)), ("main", True, True, True))
+
+
 if __name__ == "__main__":
     unittest.main()

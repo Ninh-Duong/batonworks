@@ -58,6 +58,8 @@ class PollingMixin:
                 self._apply_processing(*value)
             elif kind in ("bitnet_install", "approval_done"):
                 self.refresh()
+            elif kind.startswith("gate_"):
+                self._gate_result(kind, value)
             else:
                 self.message_key = value
                 self._render_footer()
@@ -79,6 +81,8 @@ class PollingMixin:
         self._sync_processing_stream()
         self._pace_polling(snapshot)
         self.render()
+        if snapshot.hub == "running":
+            self.refresh_gates()  # on the same poll as the status
         if snapshot.hub == "running" and not was_running and not self.settings.isHidden():
             self.load_tab(self.settings.tab)  # the Hub can answer now
         elif snapshot.hub == "running" and self.settings.tab == "config" and not self.settings.isHidden():

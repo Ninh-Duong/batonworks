@@ -20,3 +20,7 @@ INTERNAL_SESSION_OPENED = "internal.session.opened"
 INTERNAL_SESSION_CLOSED = "internal.session.closed"
 # A pipeline run changed state (flow/engine.py): `run_id`, `from_state`, `to_state`, and `partial` or `failed` when it set them.
 FLOW_RUN_STATE = "flow.run.state"
+# The user decided a gate of a write run (through Status or the CLI): `run_id`, `gate` and `approved`.
+FLOW_GATE_DECIDED = "flow.gate.decided"
+# The branch of a write run was pushed, or the push failed (the only write to an outside system): `run_id`, `ok`, `conflict`.
+FLOW_BRANCH_PUSHED = "flow.branch.pushed"

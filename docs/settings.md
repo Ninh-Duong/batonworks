@@ -76,8 +76,8 @@ The values an operator may want to change live in one optional `settings` object
 | `flow` | `maxSeconds` | `900` | The longest one pipeline run may take; a run that reaches it stops with a partial result. A pipeline file may set a lower value, never a higher one. Replaces `jobs.maxJobSeconds`, which is still read when this key is not set (for one release). |
 | `flow` | `maxCalls` | `30` | Child tool calls one pipeline run may make. Replaces `jobs.maxChildCalls` the same way. |
 | `flow` | `maxRoundsPerAgent` | `8` | Model rounds one agent may take in a run. Replaces `jobs.specialistMaxRounds` the same way. |
-| `flow` | `reviewRounds` | `2` | Writer and Code reviewer rounds in `ticket-to-pr` before the loop stops and asks the user (`0` or more). |
-| `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user; then the run ends with the "what next" question. |
+| `flow` | `reviewRounds` | `2` | The most rounds of Writer, checks and Code reviewer in `ticket-to-pr` (`0` or more; `0` still runs one round). A pipeline file may set `budget.review_rounds` lower, never higher. The loop ends early when the checks pass and the reviewer has no blocking finding; after the last round the diff gate shows what is left and the user decides. See [the write path](agents-and-pipelines.md#the-write-path). |
+| `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user. After that the gate expires and the run asks what next (`stop`); an expired diff gate leaves the worktree until `baton worktree remove`. A run that waits at a gate holds no active slot and costs no budget. |
 | `batch` | `maxCalls` | `8` | Most calls in one `hub__batch` (at least 2); the tool's schema follows it. |
 | `batch` | `maxPerChild` | `8` | Most calls of one batch that one child serves at the same time. |
 | `batch` | `timeoutSeconds` | `120` | Time the whole batch may take; a call still running is cancelled and reported. |

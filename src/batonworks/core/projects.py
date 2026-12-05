@@ -1,7 +1,9 @@
 """Project aliases from `config/private/projects.json`: allowed environments, and where each one's logs live.
 
 The `logs` block gives, per environment, the OpenObserve organization, stream, and request-ID field that the
-playbooks need, so an agent never has to discover them. The user fills it in; agents never open the file.
+playbooks need, so an agent never has to discover them. The `repo`, `base_branch`, `test_command` and `lint_command`
+keys let the `ticket-to-pr` pipeline change that project's code in a worktree and check it; they come only from this
+private file and are never sent to a client or an agent. The user fills the file in; agents never open it.
 """
 from __future__ import annotations
 
@@ -37,12 +39,22 @@ class SqlTarget:
 
 
 @dataclass(frozen=True)
+class WriteTarget:
+    """Where `ticket-to-pr` works: the local git repository, its base branch, and the commands that check a change."""
+    repo: str
+    base_branch: str = "main"
+    test_command: str | None = None
+    lint_command: str | None = None
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     alias: str
     allowed_envs: tuple[str, ...]
     default_env: str | None = None
     logs: dict[str, LogTarget] = field(default_factory=dict)
     sql: dict[str, SqlTarget] = field(default_factory=dict)
+    write: WriteTarget | None = None
 
 
 def validate_project_env(project: ProjectConfig, env: str) -> str:
@@ -93,9 +105,31 @@ def load_projects(
             raise ProjectConfigError(f"Project '{alias}' default_env must be one of its allowed_envs")
         result[alias] = ProjectConfig(
             alias, tuple(envs), default_env, _log_targets(alias, value.get("logs", {}), envs),
-            _sql_targets(alias, value.get("sql", {}), envs),
+            _sql_targets(alias, value.get("sql", {}), envs), _write_target(alias, value),
         )
     return result
+
+
+_BRANCH_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+
+
+def _write_target(alias: str, value: dict[str, Any]) -> WriteTarget | None:
+    """The optional write keys of a project: `repo` is required as soon as one of them is given."""
+    keys = ("repo", "base_branch", "test_command", "lint_command")
+    given = {key: value[key] for key in keys if key in value}
+    if not given:
+        return None
+    if "repo" not in given:
+        raise ProjectConfigError(f"Project '{alias}' sets {', '.join(given)} but no repo")
+    for key, item in given.items():
+        if not isinstance(item, str) or not item.strip() or len(item) > 500:
+            raise ProjectConfigError(f"Project '{alias}' {key} must be a non-empty string of at most 500 characters")
+    branch = given.get("base_branch", "main").strip()
+    if not _BRANCH_RE.fullmatch(branch) or ".." in branch or branch.endswith(("/", ".lock")):
+        raise ProjectConfigError(f"Project '{alias}' base_branch is not a plain branch name")
+    return WriteTarget(
+        given["repo"].strip(), branch, (given.get("test_command") or "").strip() or None, (given.get("lint_command") or "").strip() or None,
+    )
 
 
 def _log_targets(alias: str, raw: Any, envs: list[str]) -> dict[str, LogTarget]:

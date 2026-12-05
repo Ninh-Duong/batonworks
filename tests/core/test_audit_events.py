@@ -24,6 +24,8 @@ class AuditEventNamesTest(unittest.TestCase):
                 "internal.session.opened",
                 "internal.session.closed",
                 "flow.run.state",
+                "flow.gate.decided",
+                "flow.branch.pushed",
             },
         )
         for name in EVENT_NAMES:

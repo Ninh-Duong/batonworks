@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
 
 from ..agents.roster import RosterError, load_roster
@@ -17,6 +18,7 @@ from ..core.projects import ProjectConfig
 from ..core.settings import Settings
 from ..flow.engine import FlowEngine
 from ..flow.flow_tools import FlowTools
+from ..flow.gates import GateController
 from ..flow.pipelines import PipelineError, load_pipelines
 from ..flow.store import JobStore
 from ..flow.team import Team
@@ -34,6 +36,7 @@ class FlowWiring:
     engine: FlowEngine
     tools: FlowTools
     sessions: HubSessions
+    gates: GateController  # decided only through batonworks Status or `baton`: it is reachable with the admin token alone
 
 
 def build_flow(
@@ -52,10 +55,12 @@ def build_flow(
         _LOG.warning("flow tools are off: %s", str(problem)[:300])
         return None
     sessions = HubSessions(runtime)
+    writer = agent_configs.get("writer")
     team = Team(roster, create_team_providers(dict(agent_configs), factory), sessions.open, projects, limits=jobs,
-                redact=audit.redact_content)
+                redact=audit.redact_content, writer_runner=writer.runner if writer else None, writer_model=writer.model if writer else None)
     engine = FlowEngine(
         store, pipelines, team.agents(), team.plan, projects=projects, audit=audit, closing_seconds=jobs.coordinator_seconds,
         max_window_hours=jobs.max_window_hours, max_active=jobs.max_active, follow_up=team.follow_up,
     )
-    return FlowWiring(engine, FlowTools(engine, store), sessions)
+    gates = GateController(store, engine, wait=timedelta(minutes=settings.flow.gate_wait_minutes))
+    return FlowWiring(engine, FlowTools(engine, store), sessions, gates)

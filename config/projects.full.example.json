@@ -2,6 +2,10 @@
   "version": 1,
   "projects": {
     "example-service": {
+      "repo": "<SET_BY_USER: local path of the git repository>",
+      "base_branch": "main",
+      "test_command": "<SET_BY_USER: command that runs the tests>",
+      "lint_command": "<SET_BY_USER: command that runs the linter>",
       "default_env": "dev",
       "allowed_envs": ["dev", "stg", "prod"],
       "logs": {

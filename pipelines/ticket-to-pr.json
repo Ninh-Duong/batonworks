@@ -1,0 +1,25 @@
+{
+  "id": "ticket-to-pr",
+  "writes": true,
+  "steps": [
+    {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
+    {"id": "ticket", "agent": "ticket", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "source", "agent": "source", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "analyze", "agent": "analyst", "needs": ["ticket", "source"], "input": ["evidence", "kb"]},
+    {"id": "worktree", "runner": "worktree", "needs": ["analyze"], "input": ["plan"]},
+    {"id": "tests", "agent": "test", "needs": ["worktree"], "input": ["criteria", "signatures", "kb"]},
+    {"id": "write", "agent": "writer", "needs": ["tests"], "input": ["plan", "tests", "kb"]},
+    {"id": "check", "runner": "checks", "needs": ["write"], "input": ["tests"]},
+    {"id": "review", "agent": "code-reviewer", "needs": ["check"], "input": ["diff", "plan", "test-results"]},
+    {"id": "publish", "runner": "remote", "needs": ["review"], "input": ["diff"]}
+  ],
+  "optional_agents": [
+    {"agent": "data", "when": "the ticket names a table, column, view or stored procedure", "requires": ["env"]}
+  ],
+  "description": "Implement a Jira ticket: read it and the code, write a plan for you to approve, write the tests first, change the code in an isolated worktree, review the diff, and push a branch with a prefilled pull request link. Nothing is merged.",
+  "requires": ["issue_key", "project"],
+  "report_standard": "implementation-plan",
+  "gates": ["plan", "diff"],
+  "budget": {"max_seconds": 900, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 2},
+  "final_choices": ["stop"]
+}

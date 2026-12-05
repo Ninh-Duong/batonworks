@@ -10,6 +10,7 @@ from starlette.routing import Route
 
 from .control import launch_batonctl
 from ...core.extensions import DashboardExtension, status_flags
+from .runs_api import GateAdmin, create_run_routes
 from .settings_api import SettingsHandlers
 from .update_api import UpdateHandlers
 
@@ -139,6 +140,7 @@ def create_dashboard_routes(
     settings: SettingsHandlers | None = None,
     updates: UpdateHandlers | None = None,
     job_runner: Any | None = None,
+    gates: GateAdmin | None = None,
 ) -> list[Route]:
     handlers = DashboardHandlers(
         runtime,
@@ -147,4 +149,4 @@ def create_dashboard_routes(
         updates=updates,
         job_runner=job_runner,
     )
-    return handlers.routes()
+    return [*handlers.routes(), *(create_run_routes(gates) if gates is not None else [])]

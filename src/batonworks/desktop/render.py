@@ -31,6 +31,7 @@ class RenderMixin:
             ("hub", (language, hub, activity_ui), self._render_hub),
             ("children", (language, hub, snapshot.children if snapshot else (), snapshot.bitnet if snapshot else None),
              self._render_children),
+            ("gates", (language, hub, self.compact, self.gate_runs), self._render_gates),
             ("approvals", (language, hub, self.compact, snapshot.pending_approvals if snapshot else ()),
              self._render_approvals),
             ("usage", (language, activity_ui, self._usage_lines(activity_ui)), self._render_usage),
