@@ -43,6 +43,11 @@ class PlanningMixin:
     def policy_mode(self) -> str:
         return self.settings.policy.mode
 
+    def _call_policy_mode(self) -> str:
+        """The mode for the call being handled. An agent of a run (a registered internal session) is always enforced, so a call
+        outside its plan never runs, whatever `policy.mode` is; every other client gets the configured mode."""
+        return "enforce" if self.internal_sessions.current() is not None else self.policy_mode
+
     async def _assist_plan(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], str]:
         task = arguments.get("task")
         # A playbook the user chose needs no guessing: the planner runs only without one.
@@ -310,12 +315,13 @@ class PlanningMixin:
         plan_id, arguments = policy.split_plan_id(arguments)
         plan = self.plans.get(plan_id)
         violation = None
-        if self.policy_mode != "off":
+        mode = self._call_policy_mode()
+        if mode != "off":
             violation = policy.check(
                 plan, CallFacts(name, "batonworks", True, False), arguments, self._health_tools, plan_id,
                 builtin_tools=frozenset({name}),
             )
-        if violation is not None and self.policy_mode == "enforce":
+        if violation is not None and mode == "enforce":
             return self._policy_denied(name, request_id, violation)
         policy.reserve(plan, name, arguments)
         result = await self._run_recorded(plan, name, arguments, lambda: run(arguments))

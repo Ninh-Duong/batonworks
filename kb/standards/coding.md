@@ -1,6 +1,6 @@
 # Coding standard
 
-A starter standard. Replace it with your own rules: the Test agent and the Writer read it through `kb__search` and `kb__read`.
+A starter standard. Replace it with your own rules: the Test agent can read it through `kb__search` and `kb__read`. The Writer has no knowledge base tools: it sees only the approved plan and the locked tests, so a rule reaches it through the plan you approve.
 
 - **Follow the project.** Match the naming, layout, formatting and error handling of the code around the change. Read its own contributor rules first.
 - **Small, single-purpose functions.** One reason to change. Split a function that needs a comment to explain its sections.

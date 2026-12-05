@@ -611,7 +611,7 @@ def emit(stream, text):
 
 emit(sys.stdout, "out1"); time.sleep(0.2)
 emit(sys.stderr, "err1"); time.sleep(0.2)
-emit(sys.stdout, "out2"); time.sleep(1.6)
+emit(sys.stdout, "out2"); time.sleep(2.9)
 emit(sys.stdout, "out3")
 sys.exit(3)
 """
@@ -633,7 +633,7 @@ class StreamedOutputTest(unittest.TestCase):
         output = run_batonctl(
             f"$log = Start-SetupLog -LogDirectory '{self.logs}'; "
             f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-u \"{fake}\"' "
-            "-Label 'Fake step' -HeartbeatSeconds 1; "
+            "-Label 'Fake step' -HeartbeatSeconds 2; "  # the one beat falls 2.4 s in, the process ends 3.3 s in, the next beat would be 4.4 s
             "'EXIT=' + $r.ExitCode; 'TAIL=' + ($r.Tail -join '|'); 'LOG=' + $log"
         )
         self.assertEqual(value_of(output, "EXIT"), "3")
@@ -1199,6 +1199,17 @@ $script:exit = 0
         self.assertRegex(log[0], r"^stophub:.*mcp-hub[\\/]connection\.json\|mcp-hub$")
         self.assertEqual(log[-1], "ENV=")  # the override of the connection file does not outlive the stop
         self.assertFalse(any(line.startswith("stophub:") for line in self.run_move(old_hub=False)))
+
+    def test_the_old_status_app_is_stopped_through_its_old_install_key_before_the_files_move(self) -> None:
+        stop = 'function Stop-InstalledStatusApp { param($Executable, $ProcessName) $script:log += "stopapp:$Executable|$ProcessName" }; '
+        installed = ('function Get-ItemProperty { param($Path, $Name) $script:log += "key:$Path|$Name"; '
+                     "[pscustomobject]@{ InstallPath = '\\fake\\old-app' } }; ")
+        log = self.run_move(stop + installed)
+        self.assertEqual([line for line in log if line.startswith("key:")], ["key:HKCU:\\Software\\mcp-hub-status|InstallPath"])
+        stopped = "stopapp:\\fake\\old-app\\mcp-hub-status.exe|mcp-hub-status.exe"
+        self.assertEqual([line for line in log if line.startswith("stopapp:")], [stopped])
+        self.assertLess(log.index(stopped), next(i for i, line in enumerate(log) if line.startswith("run:")))
+        self.assertFalse(any(line.startswith("stopapp:") for line in self.run_move(stop)))  # no old install key, nothing to stop
 
     def test_the_old_task_is_stopped_the_migration_runs_and_the_task_moves(self) -> None:
         log = self.run_move()

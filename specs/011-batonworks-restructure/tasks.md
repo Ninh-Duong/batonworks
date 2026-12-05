@@ -112,7 +112,7 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: Everything is named `batonworks`. Setup migrates an existing installation. The child repository docs follow the rename.
 
-**Status (2026-12-05)**: T024 to T039 are done and checked together; T040 to T043 (the child repositories) are done in each working tree and not committed, and T044 to T047 wait for Gate B and the user.
+**Status (2026-12-05)**: T024 to T039 are done and checked together; T040 to T043 (the child repositories) are done, committed and pushed in each child repository, and T044 to T047 wait for Gate B and the user.
 
 - T024 to T032 ran as one sweep (a byte-level rename of `mcp_hub`, `mcp-hub`, `MCP_HUB_*` and `hubctl`, outside `specs/` and `docs/history/`), then the path moves with `git mv`. The audit log is now `logs/batonworks.jsonl` and the service error log `logs/batonworks-service.err`. The `bitnet.release_repository` default follows the repository name, so `tests/contract_baseline/settings.json` was regenerated with `entry_points.json`; the other three baselines are unchanged.
 - T030: the update client already followed redirects (`urllib.request.build_opener`); the new test serves a real 301 from the old API address on loopback.
@@ -213,7 +213,7 @@ Nothing is committed or pushed until the user asks.
 - [x] T042 [P] [US7] `../mcp-server-logs`: update its docs (7 files) — verify as in T040
 - [x] T043 [P] [US7] `../mcp-sqlserver`: update its docs (17 files) — verify as in T040
 
-  Done 2026-12-05 for T040 to T043 with one script (`mcp-hub` to `batonworks`, `hubctl` to `batonctl`, `docs/mcps/` to `contracts/`), a one-line "Former name" note in each README, and a check of every changed line. Nothing is committed in the child repositories. Their own tests pass: `mcp-jira-sync` 50, `mcp-pr-companion` 26 files, `mcp-server-logs` (build and coverage gates), `mcp-sqlserver` 338 (4 skipped: they need a database).
+  Done 2026-12-05 for T040 to T043 with one script (`mcp-hub` to `batonworks`, `hubctl` to `batonctl`, `docs/mcps/` to `contracts/`), a one-line "Former name" note in each README, and a check of every changed line. The change is committed and pushed in each child repository (2026-12-05). Their own tests pass: `mcp-jira-sync` 50, `mcp-pr-companion` 26 files, `mcp-server-logs` (build and coverage gates), `mcp-sqlserver` 338 (4 skipped: they need a database).
   - The `mcp-sqlserver` docs tests find the hub by its sibling folder name, so they skip until the hub folder is named `batonworks`; they were run once through a temporary link and passed.
   - The tool descriptions of `mcp-server-logs` (`list_log_providers`, `config_status`) and `mcp-sqlserver` (`config_status`) changed, so the Hub flags those three definitions until the user runs `batonctl pins` (T047).
 
@@ -228,11 +228,13 @@ Nothing is committed or pushed until the user asks.
 - [ ] T045 User: merge to `master`. The release workflow publishes `batonworks-status-setup-<version>.exe`. — verify: the release exists
 - [ ] T046 User: rename the GitHub repository and update its About description, then run `git remote set-url origin https://github.com/<owner>/batonworks.git`. If `gh` is installed and the user asks, the agent may run `gh repo rename batonworks` instead. — verify: `git remote -v`
 - [ ] T047 User:
-  1. stop the service with the old `hubctl.ps1 stop`;
-  2. rename the folder `mcp-hub` → `batonworks`;
-  3. run `Setup.cmd`;
-  4. apply any `manual` items;
-  5. restart the AI clients.
+  1. stop the old Hub and the old Status app with the old `hubctl.ps1 stop` (before the pull, which removes that script);
+  2. `git pull`;
+  3. rename the GitHub repository and run `git remote set-url` (T046), then rename the folder `mcp-hub` → `batonworks`;
+  4. run `Setup.cmd` (step 1 moves the old installation; it holds the path rewrite of the client files as `manual` until the folder is named `batonworks`);
+  5. apply any `manual` items;
+  6. accept the reworded tool definitions of the child MCPs with `batonctl pins`;
+  7. restart the AI clients.
 
   — verify: quickstart §B checks (`batonctl.ps1 status`, `/mcp` lists `batonworks`)
 
@@ -488,8 +490,23 @@ Nothing is committed or pushed until the user asks.
 
 ## Phase Final: Convergence
 
-- [ ] T102 Run `/speckit-converge` against spec 011 and fix any drift between the spec, the plan, the docs and the code
+**Status (2026-12-05)**: five independent read-only audits ran against spec 011 (name and layout; agents, knowledge base and Planner; pipelines, gates and the write path; migration and the child repositories; documents against code). All five found drift and none found a blocking defect. There is no `checklist.md` in this folder, so the acceptance criteria of `spec.md` were the checklist.
+
+- Fixed in code, each with a test that fails without the fix:
+  - `flow` no longer calls the child path: the approved-write executor is injected by `app`; the model providers moved from `flow/tools.py` to `llm/providers.py`; the boundary test now checks that every module sits in a part and runs the real import check on a temporary tree; a gitignore test covers `.batonworks/` and `kb/private/`.
+  - Planner: an environment is asked for when the project has no default; a time window the Planner returns is kept only if it is absolute, has a time zone and its dates appear in the request; the shown workflow lists the agents, budget, gates and unavailable optional agents; the Analyst is told which optional readers were missing.
+  - Agents: a Test-agent call outside its allowlist reaches the hub, which denies and audits it, and agents of a run are enforced in every policy mode; every claim in a report (not only bullets) cites evidence or is labeled a hypothesis; a failed reader call and a ticket sync become limitations; skill texts, front matter and the Writer's pipeline inputs say what the code does.
+  - Write path: earlier rejection notes stay in the gate 2 subject; gate 2 says when there is no remote and approving then keeps the branch local; a budget stop in the write phase marks the run `partial`; new audit event `flow.worktree.guard`; "write test cases only" is a real tests-only mode (no Writer, no checks, no review loop) that needs only the Test agent.
+  - Migration: a data file is copied through `<name>.part` and checked before it takes its name; an unwritable or missing client file becomes a `manual` line; client paths are held as `manual` until the repository folder is named `batonworks`; the second run is proved to change nothing; the old Status app stop is tested.
+- Fixed in the spec, contracts and documents: FR-002 to FR-004, FR-010, FR-013, FR-016, FR-022, FR-034, FR-044, FR-046, FR-047, FR-064, US1 scenario 5, US5 scenario 4, US6, US7, the edge cases (base branch moved, no remote), AC-7, AC-10, SC-006, NFR-006; `contracts/files.md`, `tools-and-api.md`, `data-model.md`, `plan.md`; the Setup step numbers, stale code comments, README and the former-name wording, the order of the migration steps and the tool-pin step (T047).
+- Decided not to change (recorded in the spec): budgets are per pipeline and restart after each gate, not per agent; the Test agent's criteria are the Ticket reader's findings; the Code reviewer sees the diff only; the retired job runner's queue, coordinator and offline draft summary are gone; the admin token is a file readable by the same user, so the gate checks stop an AI client by accident, not a hostile process of that user; the migration keeps a file that already exists in the new data folder (it may be the new Hub's own `connection.json`).
+- Dead code that no caller reads, left for a later cleanup with the ponytail cuts above: `ObservedCondenser`, `DraftSummarizer` and `BitnetDraftSummarizer`, the `bitnet.summary*` settings, the `job_plan` and `local_summary` operation codes and their locale keys, the settings `jobs.maxQueued`, `jobs.approvalCodeMinutes` and `jobs.coordinatorSummaryChars`, the `JobStore` methods only tests call (`create_job`, `list_jobs`, `count_jobs_by_state`, `get_request`, `create_pending_call`), `RunnerSpec.verified`, the `report` parameter of `build_writer_request`. Also left: a worktree is not removed at retention (it stays until the user removes it).
+- [x] T102 Run `/speckit-converge` against spec 011 and fix any drift between the spec, the plan, the docs and the code — verify: `package_qc.py` passes at the end of this phase
+
+  Done at version 0.15.1 (the user's decision): `package_qc.py` passed (2318 tests, 4 skipped, coverage 94%); `smoke.py` gave the same result as at every gate (Hub, `jira`, `pr`, `source` pass; `logs` dev and prod and `sqlserver` fail their upstream checks).
 - [ ] T103 Tick AC-1 to AC-11 in `spec.md`, and set its status to `Implemented`
+
+  Status: AC-1 to AC-10 are ticked, each checked against code and tests by the audits. AC-11 stays unticked and the spec status says so: `smoke.py` still fails the two upstream checks (`logs` dev and prod, `sqlserver`) that wait for the user, as for T077, T085 and T101.
 
 ---
 

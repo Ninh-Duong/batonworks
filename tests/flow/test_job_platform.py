@@ -6,16 +6,16 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from batonworks.core.projects import ProjectConfig
 from batonworks.core.security import dpapi
 from batonworks.core.security.dpapi import WINDOWS_ONLY_MESSAGE, DPAPIProtector
 from batonworks.flow.compat_jobs import CompatJobs
 from batonworks.flow.store import JobStore
-from batonworks.flow.tools import create_provider
 from batonworks.llm import providers
 from batonworks.llm.config import AGENT_NAMES, AgentConfig
+from batonworks.llm.providers import create_provider
 
 
 class _PlainProtector:
@@ -41,7 +41,7 @@ class _JobsCase(unittest.TestCase):
     def jobs(self, protector, agents: dict[str, AgentConfig] | None = None) -> CompatJobs:
         store = JobStore(Path(self.tmp.name) / "jobs.sqlite3", protector=protector)
         self.addCleanup(store.close)
-        return CompatJobs(engine=None, store=store, runtime=SimpleNamespace(), agents=agents or _agents(),
+        return CompatJobs(engine=None, store=store, execute_write=AsyncMock(), agents=agents or _agents(),
                           projects={"orders": ProjectConfig("orders", ("dev",), default_env="dev")})
 
 

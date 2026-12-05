@@ -181,7 +181,7 @@ Every client file has the same sections: 1 MCP entry, 2 always-on rule, 3 `/bato
 
 ## Moving from mcp-hub
 
-The Hub was named `mcp-hub` before 2026-12-05. On Windows, Setup moves every client it finds (step 1, `batonctl migrate`; see [Moving from mcp-hub](manual-setup.md#moving-from-mcp-hub)). Do the same by hand, or for a client Setup does not know:
+The Hub was named `mcp-hub` before 2026-12-05. On Windows, Setup moves every client it finds (step 1, `batonctl migrate`; see [Moving from mcp-hub](manual-setup.md#moving-from-mcp-hub)), once the repository folder is named `batonworks`; it never edits a workspace `.mcp.json`. Do the same by hand, or for a client Setup does not know:
 
 - Rename the server entry `mcp-hub` to `batonworks`, and replace the old folder name in its paths (`<root>/mcp-hub/scripts/start.ps1` becomes `<root>/batonworks/scripts/start.ps1`). Rename `MCP_HUB_*` variables to `BATONWORKS_*`.
 - Replace the skill or command `mcp-hub` with the `batonworks` one (§3 of the client's file), and the always-on rule import or copy (§2).

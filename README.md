@@ -4,7 +4,7 @@ Use your AI client to review tickets, investigate bugs, review pull requests, in
 
 **Agents: read [AGENTS.md](AGENTS.md) before working in this repository.**
 
-**Former name: mcp-hub.** The repository, package, service, status app, and environment variables were renamed to batonworks on 2026-12-05 (the tool prefix `hub__` is unchanged). Setup moves an existing installation for you; see [moving from mcp-hub](docs/manual-setup.md#moving-from-mcp-hub) and the [rename record](docs/history/2026-12-05-rename-from-mcp-hub.md).
+**Former name: mcp-hub.** The package, service, status app, and environment variables are named batonworks since 2026-12-05 (the tool prefix `hub__` is unchanged). Renaming the GitHub repository and the local folder is a manual step. Setup moves an existing installation for you; see [moving from mcp-hub](docs/manual-setup.md#moving-from-mcp-hub) and the [rename record](docs/history/2026-12-05-rename-from-mcp-hub.md).
 
 ## Get started
 
@@ -141,7 +141,7 @@ Use **Check updates**, **Update** and **Retry** in batonworks Status for upgrade
 | Folder | What it holds |
 |---|---|
 | `src/batonworks/` | The code, in parts: `core`, `llm`, `hub` (the gateway), `agents`, `flow`, `runners`, `ops`, `app`, and `desktop`. See [architecture](docs/architecture.md) for what each part may import |
-| `skills/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, task recipes, and each child MCP's rules |
+| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules |
 | `config/` | Configuration templates; your own values go in `config/private/` (never committed) |
 | `scripts/` | Setup, `batonctl`, and the quality checks |
 | `tests/` | Offline unit tests, one folder per part |

@@ -19,7 +19,7 @@ SPECS: dict[str, tuple[str, str, str, str, str]] = {
     "pr": ("read-pull-requests", "[pr]", "none", "[task, kb]", "reader-evidence"),
     "analyst": ("write-report", "[kb]", "report", "[evidence, kb]", "report"),
     "test": ("write-tests", "[kb]", "tests", "[criteria, signatures, kb]", "test-files"),
-    "writer": ("write-code", "[]", "code", "[plan, tests, kb]", "change-summary"),
+    "writer": ("write-code", "[]", "code", "[plan, tests]", "change-summary"),
     "code-reviewer": ("review-diff", "[]", "none", "[diff, plan, test-results]", "findings"),
 }
 

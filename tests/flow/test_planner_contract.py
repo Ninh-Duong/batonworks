@@ -5,7 +5,9 @@ import json
 import unittest
 
 from batonworks.core.projects import ProjectConfig
-from batonworks.flow.planner_contract import OptionalChoice, Question, Workflow, WorkflowInvalid, fill_hints, parse_workflow
+from batonworks.flow.planner_contract import (
+    OptionalChoice, Question, Workflow, WorkflowInvalid, fill_hints, parse_workflow, supported_window,
+)
 from tests.helpers.runs import analyze_pipeline
 
 PIPELINES = {"analyze-ticket": analyze_pipeline()}
@@ -98,6 +100,35 @@ class HintsTest(unittest.TestCase):
     def test_no_hint_is_applied_when_there_is_no_pipeline(self) -> None:
         workflow = Workflow(pipeline=None, explanation="x")
         self.assertIs(fill_hints(workflow, {"issue_key": "AB-123"}), workflow)
+
+
+class SupportedWindowTest(unittest.TestCase):
+    START, END = "2026-12-04T09:00:00+07:00", "2026-12-04T10:00:00+07:00"
+
+    def planned(self, **window: str) -> Workflow:
+        return Workflow("analyze-ticket", "orders", "dev", {"issue_key": "AB-123", **window})
+
+    def test_a_window_with_a_time_zone_and_dates_in_the_request_stays(self) -> None:
+        workflow = self.planned(window_start=self.START, window_end=self.END)
+        self.assertIs(supported_window(workflow, "500 errors on 2026-12-04 around nine", 168), workflow)
+
+    def test_a_window_the_request_does_not_name_is_dropped_with_both_times_and_nothing_else(self) -> None:
+        kept = supported_window(self.planned(window_start=self.START, window_end=self.END), "500 errors yesterday", 168)
+        self.assertEqual(dict(kept.inputs), {"issue_key": "AB-123"})
+        one_day = supported_window(self.planned(window_start=self.START, window_end="2026-12-05T10:00:00+07:00"), "on 2026-12-04", 168)
+        self.assertEqual(dict(one_day.inputs), {"issue_key": "AB-123"})  # each time needs its own date in the request
+
+    def test_a_window_that_is_not_absolute_or_not_real_is_dropped_even_when_the_request_has_its_dates(self) -> None:
+        request = "errors on 2026-12-04, again on 2026-12-20"
+        for start, end in (("2026-12-04T09:00:00", self.END), (self.END, self.START), ("2026-12-04", self.END),
+                           (self.START, "2026-12-20T10:00:00+07:00")):  # no zone, backwards, no time, longer than 168 hours
+            with self.subTest(start=start, end=end):
+                workflow = supported_window(self.planned(window_start=start, window_end=end), request, 168)
+                self.assertEqual(dict(workflow.inputs), {"issue_key": "AB-123"})
+
+    def test_a_workflow_without_a_window_is_returned_as_it_is(self) -> None:
+        workflow = self.planned()
+        self.assertIs(supported_window(workflow, "nothing about time", 168), workflow)
 
 
 class WorkflowDataTest(unittest.TestCase):

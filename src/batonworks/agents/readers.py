@@ -8,6 +8,7 @@ imports `flow`.
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -26,6 +27,10 @@ PLAN_TASK_CHARS = 1500  # the hub refuses a plan task of more than 2000 characte
 _ERROR_NOTE = "Error: {error}. No result was produced; adjust the call or answer with the evidence you have."
 _TOOL_ERROR = "The tool returned an error result:\n{text}"
 _FORCED = "a full re-download needs the user's approval, so it is not allowed in a run; use the cached data or say what is missing"
+SYNC_TICKET = "jira__sync_ticket"
+_CACHE_WRITTEN = f"The ticket cache was written: {SYNC_TICKET} ran during this run."
+_SERVER = re.compile(r"^\[[^\]]* via ([^\]\s]+)\]")  # how the hub starts a child tool's description
+_REQUEST_ID = re.compile(r"request_id=([\w:.-]*\w)")  # the hub's "Child MCP call failed. See Hub log request_id=<n>."
 
 
 @dataclass(frozen=True)
@@ -81,21 +86,43 @@ async def run_reader(
                                     output_tokens=output_tokens)
     except Exception as error:
         return ReaderOutcome("", None, tuple(state.ids), state.calls, failed=f"The model request failed ({type(error).__name__}).")
-    limitation = (f"The {state.hit} budget of the run ran out, so this answer is partial." if state.hit
-                  else "The agent reached its response-round limit." if loop.exhausted else None)
-    return ReaderOutcome(loop.text, limitation, tuple(state.ids), state.calls, budget_hit=state.hit)
+    return ReaderOutcome(loop.text, _limitation(state, loop.exhausted), tuple(state.ids), state.calls, budget_hit=state.hit)
+
+
+def _limitation(state: _State, exhausted: bool) -> str | None:
+    """What the Analyst is told: the notes the run recorded (a failed call, a written cache), then why the answer may be partial."""
+    cut = (f"The {state.hit} budget of the run ran out, so this answer is partial." if state.hit
+           else "The agent reached its response-round limit." if exhausted else None)
+    return " ".join([*state.notes, *([cut] if cut else [])]) or None
+
+
+def _failure_note(tool: str, description: str | None, text: str) -> str:
+    """The sentence for a tool that returned an error: the tool, its server (from the hub's `[feature via server]` description
+    of the tool) and the hub's request ID (from `See Hub log request_id=<n>`), each when it is known."""
+    server, request = _SERVER.match(description or ""), _REQUEST_ID.search(text)
+    where = f" (server {server[1]})" if server else ""
+    ident = f" (hub request_id={request[1]})" if request else ""
+    return f"The tool {tool}{where} returned an error{ident}, so what it would have shown is missing."
 
 
 class _State:
-    """One reader run: the tool calls it makes, the evidence ids it saved, and whether the budget stopped it."""
+    """One reader run: the tool calls it makes, the evidence ids it saved, the notes for the Analyst, and whether the budget stopped it."""
 
     def __init__(self, spec: AgentSpec, hub: HubClient, tools: list[Any], take_call: Callable[[], str | None],
                  record: Callable[[ReaderEvidence], Awaitable[None]], result_chars: int, redactor: Callable[[str], str] | None) -> None:
         self.spec, self.hub, self.tools, self.take_call, self.record = spec, hub, tools, take_call, record
         self.result_chars, self.redactor = result_chars, redactor
         self.ids: list[str] = []
+        self.notes: list[str] = []
         self.calls = 0
         self.hit: str | None = None
+
+    def note(self, sentence: str) -> None:
+        if sentence not in self.notes:
+            self.notes.append(sentence)
+
+    def description_of(self, name: str) -> str | None:
+        return next((getattr(tool, "description", None) for tool in self.tools if tool.name == name), None)
 
     async def handle(self, call: ModelToolCall) -> tuple[Exchange, None]:
         try:
@@ -113,7 +140,10 @@ class _State:
         result = await self.hub.call(call.name, call.arguments)
         text = await asyncio.to_thread(minimize_model_content, result, limit=self.result_chars, redactor=self.redactor)  # off the loop
         if result.is_error:
+            self.note(_failure_note(call.name, self.description_of(call.name), text))
             return Exchange(call.call_id, "", _TOOL_ERROR.format(text=text)), None
+        if call.name == SYNC_TICKET:
+            self.note(_CACHE_WRITTEN)
         source_id = f"{self.spec.name}-{uuid.uuid4().hex[:8]}" if counted else ""
         if source_id:
             await self.record(ReaderEvidence(source_id, call.name, text))

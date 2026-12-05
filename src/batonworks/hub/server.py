@@ -389,9 +389,10 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         plan = self.plans.get(plan_id)
         facts = self._call_facts.get(name)
         violation = None
-        if facts is not None and self.policy_mode != "off":  # an unrouted tool is denied by the allowlist
+        mode = self._call_policy_mode()
+        if facts is not None and mode != "off":  # an unrouted tool is denied by the allowlist
             violation = policy.check(plan, facts, arguments, self._health_tools, plan_id)
-        if violation is not None and self.policy_mode == "enforce":
+        if violation is not None and mode == "enforce":
             return self._policy_denied(name, request_id, violation)
         policy.reserve(plan, name, arguments)
         result = await self._run_recorded(

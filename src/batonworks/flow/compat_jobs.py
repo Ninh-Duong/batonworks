@@ -21,7 +21,7 @@ from ..core.settings import JobSettings
 from ..core.textnorm import parse_window
 from ..llm.config import AGENT_NAMES, AgentConfig
 from ..llm.providers import PACKAGE_MISSING_MESSAGE, PROVIDER_PACKAGES, provider_package_installed
-from .approvals import ApprovalMixin
+from .approvals import ApprovalMixin, WriteExecutor
 from .common import store_call
 from .engine import FlowEngine, TooManyRuns
 from .store import TERMINAL_STATES, JobStore
@@ -87,10 +87,10 @@ class CompatJobs(ApprovalMixin):
     """The `hub__*` job tools. `engine` may be None (the flow part could not start); the tools then refuse to submit."""
 
     def __init__(
-        self, *, engine: FlowEngine | None, store: JobStore, runtime: Any, projects: Mapping[str, ProjectConfig],
+        self, *, engine: FlowEngine | None, store: JobStore, execute_write: WriteExecutor, projects: Mapping[str, ProjectConfig],
         agents: Mapping[str, AgentConfig], limits: JobSettings = _DEFAULT_LIMITS,
     ) -> None:
-        self.engine, self.store, self.runtime = engine, store, runtime
+        self.engine, self.store, self.execute_write = engine, store, execute_write
         self.projects, self.agents, self.limits = projects, agents, limits
         self._job_window = timedelta(seconds=limits.max_job_seconds)
         self._tasks: dict[str, asyncio.Task[None]] = {}

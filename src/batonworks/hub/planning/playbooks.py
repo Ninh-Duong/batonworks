@@ -1,8 +1,8 @@
 """Playbooks: task recipes in `playbooks/<id>.md` that `hub__plan` hands to an agent and enforces.
 
 A playbook says, for one kind of input (an rcid, a Jira key, a service, a PR), which tools to call in which
-order, how narrow each call must be, and when to stop. The same text serves every client and the job
-specialists. Its frontmatter is what the Hub enforces:
+order, how narrow each call must be, and when to stop. The same text serves every AI client; the agents of a
+run follow their own skill files and the plan the engine builds for them. Its frontmatter is what the Hub enforces:
 
     ---
     id: rcid-bug

@@ -8,7 +8,7 @@
     {"id": "analyze", "agent": "analyst", "needs": ["ticket", "source"], "input": ["evidence", "kb"]},
     {"id": "worktree", "runner": "worktree", "needs": ["analyze"], "input": ["plan"]},
     {"id": "tests", "agent": "test", "needs": ["worktree"], "input": ["criteria", "signatures", "kb"]},
-    {"id": "write", "agent": "writer", "needs": ["tests"], "input": ["plan", "tests", "kb"]},
+    {"id": "write", "agent": "writer", "needs": ["tests"], "input": ["plan", "tests"]},
     {"id": "check", "runner": "checks", "needs": ["write"], "input": ["tests"]},
     {"id": "review", "agent": "code-reviewer", "needs": ["check"], "input": ["diff", "plan", "test-results"]},
     {"id": "publish", "runner": "remote", "needs": ["review"], "input": ["diff"]}

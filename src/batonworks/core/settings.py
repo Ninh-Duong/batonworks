@@ -96,10 +96,10 @@ class JobSettings:
     max_job_seconds: float = 15 * 60
     max_child_calls: int = 30
     retention_days: int = 30
-    # Legacy name (jobs.approvalCodeMinutes, kept for compatibility): no code exists; it is the pending-write approval wait.
+    # Kept so an existing hub.json still loads (jobs.approvalCodeMinutes): nothing reads it any more.
     approval_code_minutes: float = 10.0
     max_window_hours: int = 168
-    # The coordinator's time after the window ends, and the specialists' round and context budgets.
+    # The time a run keeps after its budget ends to close with a report (the key keeps its old name), and the readers' rounds.
     coordinator_seconds: float = 90.0
     specialist_max_rounds: int = 8
     tool_result_chars: int = 6000
@@ -109,7 +109,8 @@ class JobSettings:
     # The model provider: the request timeout and the output budget of each call.
     provider_timeout_seconds: float = 60.0
     provider_output_tokens: int = 2048
-    # The coordinator's summary: input budget, output budget, and the length of the summary it returns.
+    # The input and output budget of the Analyst and the Code reviewer (the keys keep their old coordinator names);
+    # coordinator_summary_chars is read by nothing any more.
     coordinator_input_chars: int = 12000
     coordinator_output_tokens: int = 1200
     coordinator_summary_chars: int = 4000

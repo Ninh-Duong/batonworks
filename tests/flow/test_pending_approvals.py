@@ -12,9 +12,11 @@ import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from mcp.types import CallToolResult, TextContent
 
+from batonworks.app.flow_wiring import write_executor
 from batonworks.core.projects import ProjectConfig
 from batonworks.flow.approvals import ApprovalMixin
 from batonworks.flow.compat_jobs import CompatJobs
@@ -26,21 +28,37 @@ WRITE_ARGUMENTS = {"issue_key": "EX-1", "force": True}
 WAIT = 5
 
 
-class _Runtime:
+class _Writes:
+    """The executor `app` injects: it records the approved writes instead of reaching a hub."""
+
     def __init__(self) -> None:
-        self.calls: list[tuple[str, dict, str, dict]] = []
+        self.calls: list[tuple[str, dict, str, str | None]] = []
         self.hang = False
         self.fail = False
         self.started = asyncio.Event()
 
-    async def call_child_tool(self, name, arguments, request_id, **metadata):
-        self.calls.append((name, arguments, request_id, metadata))
+    async def __call__(self, name, arguments, *, request_id, agent_role):
+        self.calls.append((name, arguments, request_id, agent_role))
         self.started.set()
         if self.hang:
             await asyncio.sleep(30)
         if self.fail:
             raise RuntimeError("child down")
         return CallToolResult(content=[TextContent(type="text", text="written")])
+
+
+class WriteExecutorWiringTest(unittest.IsolatedAsyncioTestCase):
+    async def test_app_runs_an_approved_write_through_the_hub_call_path_as_the_investigation_client(self) -> None:
+        calls: list[tuple[str, dict, dict]] = []
+
+        async def call_child_tool(name, arguments, **metadata):
+            calls.append((name, arguments, metadata))
+            return CallToolResult(content=[TextContent(type="text", text="written")])
+
+        execute = write_executor(SimpleNamespace(call_child_tool=call_child_tool))
+        result = await execute(WRITE_TOOL, WRITE_ARGUMENTS, request_id="job:1", agent_role="ticket")
+        self.assertEqual(result.content[0].text, "written")
+        self.assertEqual(calls, [(WRITE_TOOL, WRITE_ARGUMENTS, {"request_id": "job:1", "client_name": "investigation", "agent_role": "ticket"})])
 
 
 class ApprovalTestCase(unittest.IsolatedAsyncioTestCase):
@@ -50,8 +68,8 @@ class ApprovalTestCase(unittest.IsolatedAsyncioTestCase):
         self.now = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
         self.store = JobStore(Path(folder.name) / "jobs.sqlite3", protector=FakeProtector(), clock=lambda: self.now)
         self.addCleanup(self.store.close)
-        self.runtime = _Runtime()
-        self.jobs = CompatJobs(engine=None, store=self.store, runtime=self.runtime, projects={"orders": ProjectConfig("orders", ("dev",))}, agents={})
+        self.writes = _Writes()
+        self.jobs = CompatJobs(engine=None, store=self.store, execute_write=self.writes, projects={"orders": ProjectConfig("orders", ("dev",))}, agents={})
         self.addAsyncCleanup(self.jobs.close)
 
     def pending_write(self, question: str = "sync the ticket") -> str:
@@ -78,10 +96,10 @@ class ApproveTest(ApprovalTestCase):
         job_id = self.pending_write()
         result = await self.decide(job_id, approve=True)
         self.assertEqual(result, {"job_id": job_id, "action": "approve", "applied": True})
-        self.assertEqual(self.runtime.calls, [(WRITE_TOOL, WRITE_ARGUMENTS, f"job:{job_id}", {"client_name": "investigation", "agent_role": "ticket"})])
+        self.assertEqual(self.writes.calls, [(WRITE_TOOL, WRITE_ARGUMENTS, f"job:{job_id}", "ticket")])
         self.assertIsNone(self.store.get_pending_call(job_id))
         self.assertFalse((await self.decide(job_id, approve=True))["applied"])
-        self.assertEqual(len(self.runtime.calls), 1)
+        self.assertEqual(len(self.writes.calls), 1)
         job = self.store.get_job(job_id)
         self.assertEqual(job["state"], "partial")
         self.assertIn("The approved write completed.", job["summary"])
@@ -91,15 +109,15 @@ class ApproveTest(ApprovalTestCase):
         job_id = self.pending_write()
         self.now += timedelta(minutes=11)  # the approval lives for 10 minutes
         self.assertFalse((await self.decide(job_id, approve=True))["applied"])
-        self.assertEqual(self.runtime.calls, [])
+        self.assertEqual(self.writes.calls, [])
 
     async def test_an_unknown_job_is_not_approved(self) -> None:
         result = await self.decide("job-does-not-exist", approve=True)
         self.assertEqual(result, {"job_id": "job-does-not-exist", "action": "approve", "applied": False})
-        self.assertEqual(self.runtime.calls, [])
+        self.assertEqual(self.writes.calls, [])
 
     async def test_a_write_that_fails_ends_the_job_partial_without_leaking_the_error(self) -> None:
-        self.runtime.fail = True
+        self.writes.fail = True
         job_id = self.pending_write()
         await self.decide(job_id, approve=True)
         job = self.store.get_job(job_id)
@@ -117,7 +135,7 @@ class ListAndRejectTest(ApprovalTestCase):
         self.assertEqual(pending[0]["argument_keys"], ["force", "issue_key"])
         self.assertNotIn("EX-1", repr(pending))  # never the values
         self.assertEqual(await self.decide(approve_id, approve=True), {"job_id": approve_id, "action": "approve", "applied": True})
-        self.assertEqual([(name, arguments) for name, arguments, *_ in self.runtime.calls], [(WRITE_TOOL, WRITE_ARGUMENTS)])
+        self.assertEqual([(name, arguments) for name, arguments, *_ in self.writes.calls], [(WRITE_TOOL, WRITE_ARGUMENTS)])
         self.assertEqual(await self.decide(reject_id, approve=False), {"job_id": reject_id, "action": "reject", "applied": True})
         self.assertEqual(self.store.get_job(reject_id)["state"], "partial")
         self.assertEqual(await self.jobs.list_pending_approvals(), [])
@@ -125,7 +143,7 @@ class ListAndRejectTest(ApprovalTestCase):
     async def test_a_rejection_runs_nothing_and_keeps_its_summary(self) -> None:
         job_id = self.pending_write()
         await self.decide(job_id, approve=False)
-        self.assertEqual(self.runtime.calls, [])
+        self.assertEqual(self.writes.calls, [])
         self.assertIn("rejected", self.store.get_job(job_id)["summary"].lower())
 
 
@@ -153,7 +171,7 @@ class RestartTest(ApprovalTestCase):
 
 class ShutdownTest(ApprovalTestCase):
     async def test_an_approved_write_cancelled_at_shutdown_ends_interrupted_off_the_event_loop(self) -> None:
-        self.runtime.hang = True
+        self.writes.hang = True
         seen: list[int] = []
         original = self.jobs._settle_interrupted
 
@@ -164,7 +182,7 @@ class ShutdownTest(ApprovalTestCase):
         self.jobs._settle_interrupted = record
         job_id = self.pending_write()
         self.assertTrue((await self.jobs.resolve_pending_approval(job_id, approve=True))["applied"])
-        await asyncio.wait_for(self.runtime.started.wait(), WAIT)
+        await asyncio.wait_for(self.writes.started.wait(), WAIT)
         task = self.jobs._tasks[job_id]
         task.cancel()  # what shutdown does
         await asyncio.gather(task, return_exceptions=True)
@@ -174,10 +192,10 @@ class ShutdownTest(ApprovalTestCase):
         self.assertNotEqual(seen[0], threading.get_ident())
 
     async def test_close_cancels_the_approved_writes_and_the_timers(self) -> None:
-        self.runtime.hang = True
+        self.writes.hang = True
         job_id = self.pending_write()
         await self.jobs.resolve_pending_approval(job_id, approve=True)
-        await asyncio.wait_for(self.runtime.started.wait(), WAIT)
+        await asyncio.wait_for(self.writes.started.wait(), WAIT)
         await asyncio.wait_for(self.jobs.close(), WAIT)
         self.assertEqual(self.store.get_job(job_id)["state"], "interrupted")
         self.assertEqual((self.jobs._tasks, self.jobs._timers), ({}, set()))

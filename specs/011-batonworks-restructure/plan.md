@@ -178,11 +178,11 @@ src/batonworks/
 ├── agents/        skill_file.py (parser), roster.py (10 AgentSpecs), readers.py
 │                  ← agents/specialists (role part), planner.py, analyst.py,
 │                  test_agent.py, code_reviewer.py, writer.py (prompt + CLI request)
-├── flow/          engine.py, pipelines.py, planner_contract.py, budget.py, gates.py,
-│                  tools.py ← jobs/tools, store.py ← jobs/store (+ runs tables),
-│                  activity_store.py, approvals.py, investigate.py ← jobs/investigation,
-│                  synthesis.py ← agents/coordinator, compat_jobs.py ← jobs/runner,
-│                  defaults/ticket-analysis.md
+├── flow/          engine.py, team.py, pipelines.py, planner_contract.py, budget.py, gates.py,
+│                  write_run.py (write phase), signatures.py, flow_tools.py, run_store.py,
+│                  store.py ← jobs/store, activity_store.py, approvals.py (pending writes),
+│                  compat_jobs.py ← jobs/runner (the `hub__*` job tools), common.py,
+│                  defaults/ (one built-in copy of each report standard)
 ├── runners/       worktree.py, checks.py, coding_cli.py, remote.py
 ├── ops/           preflight, update_runner, migrate.py (new)
 ├── app/           service ← service, bootstrap, stdio ← server.serve/main, hub_session.py, cli.py
@@ -246,7 +246,7 @@ Each phase ends with `package_qc.py` and `smoke.py` passing. A phase that change
 
 ### Phase D — `investigate` and `review-pr` — US6
 
-1. Port the investigation job onto the engine (`flow/investigate.py`, `compat_jobs.py`). The `hub__*` job tools map onto runs, and the old job tests run against the new path (AC-7).
+1. Port the investigation job onto the engine (`investigate` is a pipeline file; `flow/compat_jobs.py` serves the `hub__*` job tools). The job tools map onto runs, and behavior tests of what a client sees replace the tests of the retired runner's internals (AC-7).
 2. Planner follow-up questions within the budget (FR-035).
 3. `review-pr` pipeline: PR + Ticket → Code reviewer (on the PR diff from evidence) → Analyst. It posts nothing.
 4. Remove `roles_for` and the old `JobRunner` execution path once AC-7 passes.

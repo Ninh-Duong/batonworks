@@ -19,7 +19,7 @@ class ParseSkillTest(unittest.TestCase):
         self.assertTrue(skill.body.startswith("# source agent"))
 
     def test_lists_may_be_empty_and_have_spaces(self) -> None:
-        text = skill_text("writer").replace("tool_families: []", "tool_families: [ a ,  b ]").replace("inputs: [plan, tests, kb]", "inputs: []")
+        text = skill_text("writer").replace("tool_families: []", "tool_families: [ a ,  b ]").replace("inputs: [plan, tests]", "inputs: []")
         skill = parse_skill(text)
         self.assertEqual((skill.tool_families, skill.inputs), (("a", "b"), ()))
 

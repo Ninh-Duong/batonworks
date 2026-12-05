@@ -341,8 +341,17 @@ def _show_workflow(workflow: dict[str, Any] | None, out: Callable[[str], None]) 
     out(f"Workflow: {workflow.get('pipeline') or 'none'} (project {workflow.get('project') or '-'}, environment {workflow.get('env') or '-'})")
     for key, value in (workflow.get("inputs") or {}).items():
         out(f"  {key}: {value}")
+    if workflow.get("agents"):
+        out("  agents, in order: " + ", ".join(workflow["agents"]))
     for item in workflow.get("optional_agents") or []:
         out(f"  {item['agent']}: {item['reason']}")
+    for item in workflow.get("unavailable") or []:
+        out(f"  not available: {item['agent']} ({item['reason']})")
+    if workflow.get("budget"):
+        budget = workflow["budget"]
+        out(f"  budget: {budget['seconds']:g} seconds, {budget['calls']} calls, {budget['rounds']} rounds per agent")
+    if "gates" in workflow:
+        out("  gates: " + (", ".join(workflow["gates"]) or "none"))
 
 
 async def _print_report(flow: Any, run_id: str, out: Callable[[str], None]) -> None:

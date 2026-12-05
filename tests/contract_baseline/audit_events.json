@@ -2,6 +2,7 @@
   "FLOW_BRANCH_PUSHED": "flow.branch.pushed",
   "FLOW_GATE_DECIDED": "flow.gate.decided",
   "FLOW_RUN_STATE": "flow.run.state",
+  "FLOW_WORKTREE_GUARD": "flow.worktree.guard",
   "INTERNAL_SESSION_CLOSED": "internal.session.closed",
   "INTERNAL_SESSION_OPENED": "internal.session.opened",
   "TOOLS_LIST_CHANGED_PUBLISHED": "tools.list_changed.published",

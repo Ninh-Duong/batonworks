@@ -12,7 +12,7 @@ _SYSTEM_PROMPT = (
 
 
 class BitnetDraftSummarizer:
-    """Generates an offline draft summary using local BitNet when coordinator is unavailable."""
+    """Generates an offline draft summary using local BitNet (only tests call it; no run uses it)."""
 
     def __init__(self, client: BitnetClient, settings: BitnetSettings | None = None) -> None:
         self.client = client

@@ -92,7 +92,7 @@ When the child needs a system runtime or a dependency/build step, declare it onc
 
 ## 4. Write the contract
 
-Create `contracts/<id>.md` from the template in [mcps/README.md](../contracts/README.md). The Hub serves this file to clients as the `<id>` prompt, so write it for an agent that will call the tools. Include the read-only smoke tool and its expected success behavior.
+Create `contracts/<id>.md` from the template in [contracts/README.md](../contracts/README.md). The Hub serves this file to clients as the `<id>` prompt, so write it for an agent that will call the tools. Include the read-only smoke tool and its expected success behavior.
 
 ## 5. Hand off secrets, then enable
 

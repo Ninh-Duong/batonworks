@@ -9,7 +9,7 @@ from unittest import mock
 
 from batonworks.runners import remote as remote_module
 from batonworks.runners.remote import (
-    PushResult, build_push_command, fallback_pull_request_url, parse_pull_request_url, push_branch,
+    PushResult, build_push_command, fallback_pull_request_url, has_remote, parse_pull_request_url, push_branch,
 )
 from batonworks.runners.worktree import Worktree
 from tests.helpers.git import GitTestCase, clear_markers, clone, git, init_bare, init_repo, install_marker_hooks
@@ -200,6 +200,24 @@ class PushBranchTest(GitTestCase):
         result = await push_branch(self.repo, "baton/ABC-1")
         self.assertEqual(result, PushResult(True, "baton/ABC-1", "", False, "Pushed baton/ABC-1 to origin"))
         self.assertEqual(git(self.bare, "rev-parse", "baton/ABC-1"), git(self.repo, "rev-parse", "HEAD"))
+
+    async def test_a_remote_is_found_from_the_repository_and_from_a_worktree_of_it(self) -> None:
+        worktree = await Worktree.create(self.repo, self.tmp / "worktrees", "run1", "ABC-2", "main")
+        self.assertTrue(await has_remote(self.repo))
+        self.assertTrue(await has_remote(worktree.path))
+        self.assertTrue(await has_remote(worktree.path, "origin"))
+
+    async def test_a_repository_without_the_remote_has_none_and_a_bad_name_is_not_asked(self) -> None:
+        worktree = await Worktree.create(self.repo, self.tmp / "worktrees", "run1", "ABC-2", "main")
+        git(self.repo, "remote", "remove", "origin")
+        self.assertFalse(await has_remote(worktree.path))
+        self.assertFalse(await has_remote(self.repo))
+        git(self.repo, "remote", "add", "upstream", str(self.bare))
+        self.assertFalse(await has_remote(worktree.path))  # another remote is not the one the push uses
+        self.assertTrue(await has_remote(worktree.path, "upstream"))
+        for name in ("", "-v", "+origin"):
+            with self.subTest(name=name):
+                self.assertFalse(await has_remote(worktree.path, name))
 
     async def test_it_pushes_from_a_batonworks_worktree(self) -> None:
         worktree = await Worktree.create(self.repo, self.tmp / "worktrees", "run1", "ABC-2", "main")

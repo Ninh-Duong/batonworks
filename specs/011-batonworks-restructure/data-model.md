@@ -9,14 +9,13 @@ The entities come from [spec.md](spec.md) (Key Entities) and the storage decisio
 | `name` | enum of 10 | Skill front matter | `planner`, `ticket`, `source`, `data`, `runtime`, `pr`, `analyst`, `test`, `writer`, `code-reviewer` |
 | `responsibility` | string | Skill front matter | Unique across all ten (QC) |
 | `tool_families` | list of prefixes | Skill front matter | Reader agents: exactly one child prefix, not shared with another reader (QC) |
-| `writes` | `none` \| `report` \| `tests` \| `code` | Skill front matter | Only `analyst`=report, `test`=tests, `writer`=code |
-| `inputs` | list of input kinds | Skill front matter | `test` may not list `evidence`, `diff` or `code` |
-| `output` | schema name | Skill front matter | Validated after each run step |
+| `writes` | `none` \| `report` \| `tests` \| `code` | Skill front matter | Only `analyst`=report, `test`=tests, `writer`=code. Read by QC only |
+| `inputs` | list of input kinds | Skill front matter | `test` may not list `evidence`, `diff` or `code`. Read by QC only |
+| `output` | schema name | Skill front matter | Documents the agent's output; read by QC only, not validated at run time |
 | `provider`, `model`, `base_url` | strings | `config/private/agents.json` | `code-reviewer.model` ≠ `writer.model` |
 | `runner` | `claude-code` \| `codex` | `config/private/agents.json` | Writer only |
-| `max_rounds`, `max_seconds` | int | `agents.json`, falling back to settings | Bounded by the run budget |
 
-An agent that lacks `provider` and `model` (or `runner`, for the Writer) is **unavailable**. The Planner reports it and does not use it (FR-016).
+An agent that lacks `provider` and `model` (or `runner`, for the Writer) is **unavailable**. The workflow names it and the run does not use it (FR-016). Budgets are not per agent: they come from the pipeline's `budget`, bounded by the flow settings (FR-046).
 
 ## Pipeline (file `pipelines/<id>.json`)
 
@@ -76,7 +75,7 @@ running ──(child or model failure, retried once)──▶ awaiting_choice (f
 | `run_id`, `step_id`, `round` | text, text, int; PK | One row for each round of a step |
 | `agent` | text | Agent name or runner name |
 | `round` | int | Part of the key. Starts at 1 and increases with each follow-up question or review round |
-| `state` | text | `queued`, `running`, `ok`, `failed`, `refused`, `skipped` |
+| `state` | text | `queued`, `running`, `ok`, `failed`, `skipped`. A refused tool call is not a step state: the hub refuses and audits it (`tool.call.denied`). |
 | `input_digest` | text | SHA-256 of the exact input given to the agent. It lets a test prove Test-agent isolation (AC-4) without storing the input twice. |
 | `input` | blob | The recorded input *(blob)*, kept only for the run's retention |
 | `output` | blob null | Structured output *(blob)* |
@@ -101,7 +100,7 @@ running ──(child or model failure, retried once)──▶ awaiting_choice (f
 | `created_at` | text | When the gate opened; a gate older than `settings.flow.gateWaitMinutes` expires |
 | `state` | text | `pending`, `approved`, `rejected`, `expired` |
 | `subject_digest` | text | SHA-256 of the plan or diff that was shown. Approval is valid only for that exact digest. |
-| `decided_at` | int null | |
+| `decided_at` | text (ISO) null | When the user decided |
 | `channel` | text null | `status-app` or `cli`. Never an MCP tool (FR-047). |
 
 A gate expires after a settings-defined wait. An expired gate moves the run to `awaiting_choice`.
@@ -113,7 +112,7 @@ A gate expires after a settings-defined wait. An expired gate moves the run to `
 | Path | `.batonworks/worktrees/<run_id>/`, gitignored, one per write run |
 | Branch | `baton/<ticket-key-or-run-id>` |
 | Locked paths | The test files written by the Test agent, stored in the `run_steps.output` of the `test` step |
-| Removal | After the push, on `baton worktree remove <run_id>`, or at retention |
+| Removal | After the push, or on `baton worktree remove <run_id>`. A worktree of a run whose diff was rejected or expired stays until the user removes it; retention does not remove it. |
 
 ## Knowledge base entry (files under `kb/`)
 
@@ -127,7 +126,8 @@ A gate expires after a settings-defined wait. An expired gate moves the run to `
 
 | Field | Values |
 |---|---|
-| `item` | `service-task`, `status-task`, `data-folder:<name>`, `client:<client>:config`, `client:<client>:skill`, `client:<client>:rules`, `git-remote` |
-| `status` | `changed`, `already-done`, `manual`, `failed` |
-| `detail` | Plain-language text: for `manual`, the exact change; for `failed`, Why and Next. Never a configuration value. |
-| `backup` | The backup path, when a file was changed |
+| `item` | `data-folder:<area>/<name>`, `client:<client>:config`, `client:<client>:settings`, `client:<client>:skill`, `client:<client>:command`, `client:<client>:rule`. The scheduled tasks and the git remote hint are handled by `scripts/batonctl.ps1`, not by `ops/migrate.py` |
+| `status` | `changed`, `already-done`, `manual` |
+| `detail` | Plain-language text: for `manual`, the exact change. Never a configuration value, a token or a full user path. |
+
+The full item table is in [contracts/migration.md](contracts/migration.md). A backup sits next to each edited file as `<file>.mcp-hub.bak` and is never overwritten.

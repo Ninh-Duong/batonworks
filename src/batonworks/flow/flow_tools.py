@@ -31,7 +31,8 @@ class FlowTools:
         run_id = {"run_id": {"type": "string"}}
         return [
             _tool("flow__start", "Start a run from the user's request, typed as it is. The Planner chooses a pipeline and the workflow comes back for "
-                  "you to show. A read-only run then goes on by itself: poll flow__status.",
+                  "you to show (pipeline, scope, agents in order, budget, gates, and the optional agents that are not available). "
+                  "A read-only run then goes on by itself: poll flow__status.",
                   {"request": {"type": "string", "minLength": 1, "maxLength": _REQUEST_CHARS}, "project": {"type": "string"},
                    "env": {"type": "string"}}, ("request",), read_only=False),
             _tool("flow__status", "The state of a run: its steps, whether it is partial or failed, the question it asks, and a gate "

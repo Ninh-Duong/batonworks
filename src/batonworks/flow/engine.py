@@ -22,14 +22,13 @@ from ..core.config import HUB_ROOT
 from ..core.audit_events import FLOW_RUN_STATE
 from ..core.projects import ProjectConfig, validate_project_env
 from ..core.settings import JobSettings
-from ..core.textnorm import parse_iso, parse_window
 from .budget import Budget
 from .common import store_call
 from .signatures import extract_signatures
 from .pipelines import Pipeline, Step
-from .planner_contract import REQUEST_INPUTS, Workflow
+from .planner_contract import REQUEST_INPUTS, WINDOW_INPUTS, Workflow, check_window
 from .store import JobStore
-from .write_run import WRITE_PHASE_AGENTS, WriteMixin
+from .write_run import TESTS_ONLY, WRITE_PHASE_AGENTS, WriteMixin, is_tests_only
 
 PLANNER_AGENT = "planner"
 REPORT_AGENT = "analyst"
@@ -39,6 +38,8 @@ CHOICE_LABELS = {"implement": "Implement it", "investigate-more": "Investigate m
                  "stop": "Stop"}
 # The pipeline a choice starts; `stop` starts none. A choice whose pipeline is not installed keeps the question.
 CHOICE_TARGETS = {"implement": "ticket-to-pr", "write-tests": "ticket-to-pr", "investigate-more": "investigate"}
+# The run inputs a choice adds: "write test cases only" is the same pipeline in its tests-only mode (flow/write_run.py).
+CHOICE_INPUTS = {"write-tests": {"mode": TESTS_ONLY}}
 CHOICES_AFTER_A_PARTIAL_RUN = ("investigate-more", "stop")
 QUESTIONS = {
     "project": "Which project (a registered alias) is this for?", "env": "Which environment is this for?",
@@ -235,15 +236,36 @@ class FlowEngine(WriteMixin):
             "run_id": run_id, "state": run["state"], "pipeline": run["pipeline"], "partial": run["partial"],
             "failed": run["failed"], "step_states": {step["step_id"]: step["state"] for step in steps},
         }
-        for key in ("workflow", "question"):
-            if run[key] is not None:
-                status[key] = run[key]
+        if run["question"] is not None:
+            status["question"] = run["question"]
+        if run["workflow"] is not None:
+            status["workflow"] = self._shown_workflow(run["workflow"], run["pipeline"])
         gate = await self._pending_gate(run_id) if run["state"] == "awaiting_gate" else None  # a cancelled run keeps its old gate row
         if gate is not None:
             status["gate"] = gate
         if run["pr_link"]:
             status["pr_link"] = run["pr_link"]
         return status
+
+    def _shown_workflow(self, stored: dict[str, Any], pipeline_id: str) -> dict[str, Any]:
+        """The workflow as the user reads it before the other agents run (FR-032): what the Planner decided, then the agents
+        in order, the budget and the gates of the pipeline, and the optional agents that cannot run."""
+        pipeline = self.pipelines.get(pipeline_id)
+        if pipeline is None:
+            return stored
+        chosen = pipeline.with_optional(item["agent"] for item in stored.get("optional_agents") or ())
+        limits = chosen.budget
+        return {
+            **stored,
+            "agents": [step.agent for wave in chosen.waves() for step in wave if step.agent and step.agent != PLANNER_AGENT],
+            "budget": {"seconds": limits.max_seconds, "calls": limits.max_calls, "rounds": limits.max_rounds_per_agent},
+            "gates": list(chosen.gates),
+            "unavailable": [{"agent": agent, "reason": "no model is configured for it"} for agent in self._unavailable_optional(pipeline)],
+        }
+
+    def _unavailable_optional(self, pipeline: Pipeline) -> list[str]:
+        """The optional agents of the pipeline that cannot run: the Planner is told not to choose them (FR-016)."""
+        return [o.agent for o in pipeline.optional_agents if o.agent not in self.agents]
 
     async def wait(self, run_id: str) -> None:
         task = self._tasks.get(run_id)
@@ -276,7 +298,8 @@ class FlowEngine(WriteMixin):
         await store_call(self.store.set_run_pipeline, run_id, pipeline.id)
         await self._save_workflow(run_id, plan)
         await store_call(self.store.save_step, run_id, "plan", agent=PLANNER_AGENT, state="ok", input_text=request, output=plan.to_json())
-        absent = sorted({s.agent for s in pipeline.steps if s.agent and s.agent != PLANNER_AGENT} - set(self.agents))
+        unused = {"writer", "code-reviewer"} if is_tests_only(plan) else set()  # a tests-only run never starts them
+        absent = sorted({s.agent for s in pipeline.steps if s.agent and s.agent != PLANNER_AGENT} - set(self.agents) - unused)
         if absent:
             return await self._ask_choice(run_id, f"The {', '.join(absent)} agent is not configured, so this pipeline cannot run. "
                                                   "Add a provider and a model for it in config/private/agents.json.", ("stop",))
@@ -293,15 +316,29 @@ class FlowEngine(WriteMixin):
 
     async def _continue(self, run_id: str, pipeline: Pipeline, workflow: Workflow) -> None:
         """Ask for what is missing, or start the run."""
-        fields = [name for name in pipeline.required_inputs(o.agent for o in workflow.optional_agents) if workflow.value(name) is None]
+        fields = self._missing_inputs(pipeline, workflow)
         if fields:
-            asked = {q.field: q.text for q in workflow.questions}
-            text = " ".join(dict.fromkeys(asked.get(name) or QUESTIONS[name] for name in fields))
-            return await self._set_state(run_id, "awaiting_input", question={"text": text, "fields": fields})
+            return await self._set_state(run_id, "awaiting_input", question={"text": self._question_text(workflow, fields), "fields": fields})
         if pipeline.writes and (problem := self._write_problem(workflow)):
             return await self._ask_choice(run_id, problem, ("stop",))  # never asked in chat: a command typed there would run on the machine
         await self._set_state(run_id, "running")
         self._spawn(run_id)
+
+    def _missing_inputs(self, pipeline: Pipeline, workflow: Workflow) -> list[str]:
+        """What the run cannot start without: the pipeline's inputs, and an environment when the project has no default one
+        (the hub refuses every reader's plan without an environment)."""
+        needed = list(pipeline.required_inputs(o.agent for o in workflow.optional_agents))
+        project = (self.projects or {}).get(workflow.project or "")
+        if project is not None and project.default_env is None and "env" not in needed:
+            needed.append("env")
+        return [name for name in needed if workflow.value(name) is None]
+
+    def _question_text(self, workflow: Workflow, fields: list[str]) -> str:
+        """The Planner's own words for a field, else the standard question; an environment names those the project allows."""
+        asked = {q.field: q.text for q in workflow.questions}
+        text = " ".join(dict.fromkeys(asked.get(name) or QUESTIONS[name] for name in fields))
+        project = (self.projects or {}).get(workflow.project or "")
+        return f"{text} {project.alias} allows: {', '.join(project.allowed_envs)}." if "env" in fields and project is not None else text
 
     # --- answers ---------------------------------------------------------------------------------------------------
 
@@ -325,7 +362,7 @@ class FlowEngine(WriteMixin):
         target = CHOICE_TARGETS.get(choice)
         if target not in self.pipelines:
             return {**await self.status(run["run_id"]), "note": f"The {target} pipeline is not available in this version."}
-        given = Workflow.from_json(run["workflow"]).inputs if run["workflow"] else {}
+        given = {**(Workflow.from_json(run["workflow"]).inputs if run["workflow"] else {}), **CHOICE_INPUTS.get(choice, {})}
         started = await self.start(run["request"], project=run["project"], env=run["env"], pipeline=target, inputs=given)
         await self._set_state(run["run_id"], "done")
         return started
@@ -357,12 +394,8 @@ class FlowEngine(WriteMixin):
             raise ValueError("Environment must be one of those a project allows")
 
     def _check_window(self, workflow: Workflow, values: dict[str, str]) -> None:
-        both = {key: values.get(key, workflow.inputs.get(key)) for key in ("window_start", "window_end")}
-        for key in ("window_start", "window_end"):
-            if key in values and (parse_iso(values[key]) is None or parse_iso(values[key]).tzinfo is None):
-                raise ValueError(f"'{key}' must be an absolute time with its time zone, such as 2026-12-04T09:00:00+07:00")
-        if all(both.values()):
-            parse_window(both["window_start"], both["window_end"], self.max_window_hours)
+        start, end = (values.get(key, workflow.inputs.get(key)) for key in WINDOW_INPUTS)
+        check_window(start, end, self.max_window_hours)
 
     # --- the run ----------------------------------------------------------------------------------------------------
 
@@ -401,7 +434,7 @@ class FlowEngine(WriteMixin):
         if pipeline.writes and not ctx.progress.stopped:
             plan = (await store_call(self.store.get_run, run_id))["report"]
             if plan:
-                return await self._open_gate(ctx, "plan", plan, "The plan is ready. Read it in batonworks Status or with `baton`, then approve or reject it.")
+                return await self._open_plan_gate(ctx, plan)
         await self._conclude(ctx)
 
     async def _run_wave(self, ctx: _Run, steps: tuple[Step, ...], round_number: int = 1, questions: Mapping[str, str] | None = None) -> None:
@@ -528,7 +561,7 @@ class FlowEngine(WriteMixin):
         if "request" in step.input:
             inputs["request"] = ctx.run["request"]
         if "evidence" in step.input:
-            inputs["evidence"] = await self._findings(ctx, step.needs)
+            inputs["evidence"] = [*await self._findings(ctx, step.needs), *self._not_covered(ctx.pipeline)]
         if "diff" in step.input:
             inputs["diff"] = await self._diff(ctx, step.needs)
         if "criteria" in step.input:
@@ -539,6 +572,11 @@ class FlowEngine(WriteMixin):
         if step.agent == REPORT_AGENT:
             inputs["standard"] = ctx.pipeline.report_standard
         return inputs
+
+    def _not_covered(self, pipeline: Pipeline) -> list[dict[str, Any]]:
+        """A limitation for each optional reader that could not run, so the report says what it does not cover (FR-016)."""
+        return [{"agent": agent, "summary": "", "limitation": f"{agent} was not available; its area is not covered", "evidence": []}
+                for agent in self._unavailable_optional(pipeline)]
 
     async def _criteria(self, ctx: _Run) -> str:
         """The acceptance criteria as the Ticket reader found them: the Test agent gets this and the signatures, nothing else."""

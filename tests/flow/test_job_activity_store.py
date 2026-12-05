@@ -1,4 +1,4 @@
-"""The activity mixin of the job store (jobs/activity_store.py): an empty store reports no calls, and the mixin is part of
+"""The activity mixin of the job store (flow/activity_store.py): an empty store reports no calls, and the mixin is part of
 JobStore. Tool-call records and reports are covered end to end in tests/hub/test_activity.py."""
 from __future__ import annotations
 

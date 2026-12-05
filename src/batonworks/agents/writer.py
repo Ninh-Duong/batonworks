@@ -1,8 +1,8 @@
 """The Writer's request: the text a coding CLI receives for one round (spec 011 FR-012, FR-013, R4).
 
-It holds the approved plan, the analysis report, the locked test files and, from round 2, the Code reviewer's blocking findings
-and the tail of the failing checks. It has no parameter for the Test agent's inputs (the criteria and the signatures), so they
-cannot reach the Writer through here. Long parts are cut to the limits below and the text says so, which keeps a request
+It holds the approved plan (the Analyst's report, as the user approved it), the locked test files and, from round 2, the Code
+reviewer's blocking findings and the tail of the failing checks; a separate analysis report only when one is given. It has no
+parameter for the Test agent's inputs (the criteria and the signatures), so they cannot reach the Writer through here. Long parts are cut to the limits below and the text says so, which keeps a request
 under about 60 000 characters.
 """
 from __future__ import annotations
@@ -38,8 +38,9 @@ def build_writer_request(
 ) -> str:
     """The request for round `round_number`. `review` are the blocking findings, `check_failures` the test or lint output."""
     paths = "\n".join(f"- {path}" for path in locked_tests) or "- (none)"
-    parts = [_INTRO, _RULES, f"## Locked test files\n{LOCKED_NOTICE}\n{paths}",
-             f"## Approved plan\n{_head(plan, PLAN_CHARS, 'The plan was')}", f"## Analysis report\n{_head(report, REPORT_CHARS, 'The report was')}"]
+    parts = [_INTRO, _RULES, f"## Locked test files\n{LOCKED_NOTICE}\n{paths}", f"## Approved plan\n{_head(plan, PLAN_CHARS, 'The plan was')}"]
+    if report.strip():  # a run gives none: the approved plan is the Analyst's report
+        parts.append(f"## Analysis report\n{_head(report, REPORT_CHARS, 'The report was')}")
     findings = "\n".join(f"- {item.strip()}" for item in review if item.strip())
     if round_number > 1:
         parts.append(f"## Round {round_number}\nThe previous change was rejected. Fix what is listed below and keep the parts of "

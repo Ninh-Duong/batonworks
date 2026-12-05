@@ -17,7 +17,7 @@ This folder holds tracked templates for `batonworks`. Real local configurations 
 
 ## Provisioning the private files
 
-`uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `batonctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 6 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
+`uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `batonctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 7 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
 
 ## Important: `config/private/hub.json` overlay rules
 

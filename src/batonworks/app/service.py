@@ -17,7 +17,7 @@ from ..llm.config import load_agent_configs
 from ..flow.gates import expire_loop
 from ..hub.admin.api import create_dashboard_routes
 from ..flow.compat_jobs import CompatJobs
-from .flow_wiring import FlowWiring, build_flow
+from .flow_wiring import FlowWiring, build_flow, write_executor
 from ..flow.store import JobStore
 from ..ops.preflight import refresh_windows_path
 from .bootstrap import load_settings_logged, load_start_inputs
@@ -49,8 +49,8 @@ async def run_http() -> None:
                 await runtime.connect(stack)
                 flow = build_flow(runtime, job_store, agent_configs, projects, settings)
                 job_runner = CompatJobs(
-                    engine=flow.engine if flow else None, store=job_store, runtime=runtime, projects=projects,
-                    agents=agent_configs, limits=settings.jobs,
+                    engine=flow.engine if flow else None, store=job_store, projects=projects, agents=agent_configs,
+                    limits=settings.jobs, execute_write=write_executor(runtime),
                 )
                 job_runner.settle_legacy_jobs()
                 job_runner.watch_pending_approvals()

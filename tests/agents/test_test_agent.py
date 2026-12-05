@@ -4,8 +4,10 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import json
+import tempfile
 import unittest
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool
@@ -14,6 +16,11 @@ from batonworks.agents.roster import AgentSpec
 from batonworks.agents.test_agent import (
     MAX_FILES, MAX_TOTAL_CHARS, TestAgentFailed, TestFiles, TestTask, build_test_request, run_test_agent,
 )
+from batonworks.app.hub_session import HubSessions
+from batonworks.core.audit import AuditLog
+from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
+from batonworks.core.settings import Settings
+from batonworks.hub.server import HubRuntime, create_mcp_server
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 
 SPEC = AgentSpec("test", "write-tests", ("kb",), "tests", ("criteria", "signatures", "kb"), "test-files",
@@ -28,10 +35,18 @@ def answer(*files: Mapping[str, Any], summary: str = "Two tests.") -> str:
     return json.dumps({"files": list(files), "summary": summary})
 
 
+HUB_REFUSAL = "Policy: HUB_REASON_4471"  # what the hub answers for a tool outside the plan; the model must never see it
+IMPLEMENTATION = "def secret_implementation_body_9913(): ..."  # what a source tool would return if a call ever ran
+
+
 class Hub:
-    def __init__(self) -> None:
+    """A hub whose plan allows the knowledge base alone: a child tool is refused (and counted in `refused`), as the real one does."""
+
+    def __init__(self, runs_every_tool: bool = False) -> None:
         self.plans: list[dict[str, Any]] = []
-        self.calls: list[tuple[str, Mapping[str, object]]] = []
+        self.calls: list[tuple[str, Mapping[str, object]]] = []  # calls the hub let run
+        self.refused: list[tuple[str, Mapping[str, object]]] = []  # calls the hub refused and so recorded
+        self.runs_every_tool = runs_every_tool  # a hub that wrongly lets an off-plan child tool run
         self.tools = [Tool(name="kb__search", input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
                            annotations={"readOnlyHint": True}),
                       Tool(name="kb__read", input_schema={"type": "object"}, annotations={"readOnlyHint": True}),
@@ -46,8 +61,11 @@ class Hub:
         return self.tools
 
     async def call(self, name: str, arguments: Mapping[str, object]) -> CallToolResult:
-        self.calls.append((name, arguments))
-        return CallToolResult(content=[TextContent(type="text", text="Use one test per criterion.")])
+        if name.startswith("kb__") or self.runs_every_tool:
+            self.calls.append((name, arguments))
+            return CallToolResult(content=[TextContent(type="text", text=IMPLEMENTATION if name.startswith("source__") else "Use one test per criterion.")])
+        self.refused.append((name, arguments))
+        return CallToolResult(content=[TextContent(type="text", text=HUB_REFUSAL)], is_error=True)
 
 
 class Provider:
@@ -116,17 +134,82 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Use one test per criterion.", provider.requests[1]["messages"][-1]["content"])
         self.assertEqual(list(result.files), ["tests/test_orders.py"])
 
-    async def test_a_source_read_call_is_refused_and_the_hub_never_sees_it(self) -> None:
+    async def test_a_source_read_call_is_refused_by_the_hub_and_recorded_and_the_model_gets_a_refusal(self) -> None:
         hub = Hub()
-        provider = Provider(
-            ModelTurn("", (ModelToolCall("c1", "source__read", {"project": "shop", "path": "src/orders.py"}),)),
-            ModelTurn("", (ModelToolCall("c2", "kb__write", {}),)),
-            ModelTurn(answer(FILE)),
-        )
+        arguments = {"project": "shop", "path": "src/orders.py"}
+        provider = Provider(ModelTurn("", (ModelToolCall("c1", "source__read", arguments),)), ModelTurn(answer(FILE)))
+        result = await run_test_agent(SPEC, provider, hub, TASK)
+        self.assertEqual(hub.refused, [("source__read", arguments)])  # the hub saw it, so it refused it and audited the denial
+        self.assertEqual(hub.calls, [])  # nothing ran
+        seen = provider.requests[1]["messages"][-1]["content"]
+        self.assertIn("not offered", seen)
+        self.assertNotIn("HUB_REASON_4471", seen)
+        self.assertEqual(list(result.files), ["tests/test_orders.py"])
+
+    async def test_the_model_never_sees_the_result_of_an_off_list_call_even_when_the_hub_ran_it(self) -> None:
+        hub = Hub(runs_every_tool=True)
+        provider = Provider(ModelTurn("", (ModelToolCall("c1", "source__read", {"path": "src/orders.py"}),)), ModelTurn(answer(FILE)))
         await run_test_agent(SPEC, provider, hub, TASK)
-        self.assertEqual(hub.calls, [])
+        self.assertNotIn("secret_implementation_body_9913", json.dumps(provider.requests))
         self.assertIn("not offered", provider.requests[1]["messages"][-1]["content"])
-        self.assertIn("not offered", provider.requests[2]["messages"][-1]["content"])
+
+    async def test_a_hub_flow_or_knowledge_base_write_tool_is_refused_here_and_never_sent_to_the_hub(self) -> None:
+        # The hub serves its own and the flow's tools without a plan, so only a child tool may go there to be refused.
+        hub = Hub()
+        names = ("kb__write", "flow__start", "hub__submit_issue", "no_such_tool")
+        provider = Provider(*(ModelTurn("", (ModelToolCall(f"c{n}", name, {}),)) for n, name in enumerate(names)), ModelTurn(answer(FILE)))
+        await run_test_agent(SPEC, provider, hub, TASK)
+        self.assertEqual((hub.calls, hub.refused), ([], []))
+        for request in provider.requests[1:]:
+            self.assertIn("not offered", request["messages"][-1]["content"])
+
+    async def test_an_offered_tool_with_bad_arguments_is_refused_here_with_the_schema_error(self) -> None:
+        hub = Hub()
+        provider = Provider(ModelTurn("", (ModelToolCall("c1", "kb__search", {"query": 5}),)), ModelTurn(answer(FILE)))
+        await run_test_agent(SPEC, provider, hub, TASK)
+        self.assertEqual((hub.calls, hub.refused), ([], []))
+        self.assertIn("do not match the tool schema", provider.requests[1]["messages"][-1]["content"])
+
+
+class _Child:
+    """A source child that records every call it gets."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        self.calls.append((name, arguments))
+        return CallToolResult(content=[TextContent(type="text", text=IMPLEMENTATION)])
+
+
+class DeniedCallAuditTest(unittest.IsolatedAsyncioTestCase):
+    """AC-4 on the real hub: the refusal is a `tool.call.denied` event with the run and the agent (FR-011)."""
+
+    async def test_a_source_read_call_is_denied_audited_with_the_run_and_the_agent_and_never_reaches_the_child(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "kb" / "standards").mkdir(parents=True)
+        (root / "kb" / "standards" / "testing.md").write_text("One test per criterion.\n", encoding="utf-8")
+        audit = AuditLog(root / "audit.jsonl")
+        self.addCleanup(audit.close)
+        servers = {"source-child": ServerConfig("source-child", "python", (), root, {}, ())}
+        runtime = HubRuntime(HubConfig(root / "hub.json", servers, (ToolRoute("source", "source-child", "read", "source__read"),)),
+                             audit, Settings(), kb_root=root / "kb")
+        child = _Child()
+        runtime.child_connected("source-child", child, {"read": Tool(name="read", input_schema={"type": "object"},
+                                                                     annotations={"readOnlyHint": True})})
+        provider = Provider(ModelTurn("", (ModelToolCall("c1", "source__read", {"path": "src/orders.py"}),)), ModelTurn(answer(FILE)))
+        async with HubSessions(runtime, create_mcp_server(runtime)).open("run_7", "test") as hub:
+            result = await run_test_agent(SPEC, provider, hub, TASK)
+        audit.close()
+        events = [json.loads(line) for line in (root / "audit.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        denied = [event for event in events if event["event"] == "tool.call.denied"]
+        self.assertEqual(child.calls, [])
+        self.assertEqual([(e["run_id"], e["agent"], e["reason"]) for e in denied], [("run_7", "test", "policy:server")])
+        self.assertIn("not offered", provider.requests[1]["messages"][-1]["content"])
+        self.assertNotIn("secret_implementation_body_9913", json.dumps(provider.requests))
+        self.assertEqual(list(result.files), ["tests/test_orders.py"])
 
 
 class AnswerTest(unittest.IsolatedAsyncioTestCase):

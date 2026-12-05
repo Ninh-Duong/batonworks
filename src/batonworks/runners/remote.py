@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit
 from batonworks.runners.worktree import NO_HOOKS, run_command, safe_line, strip_credentials
 
 PUSH_TIMEOUT_SECONDS = 120.0
+DEFAULT_REMOTE = "origin"  # the remote `push_branch` and `has_remote` use unless told otherwise
 MAX_LINK_CHARACTERS = 500
 _BITBUCKET_CLOUD = "bitbucket.org"
 _URL = re.compile(r"""https?://[^\s<>"']+""")
@@ -99,8 +100,15 @@ async def _remote_url(worktree: Path, remote: str) -> str:
     return result.stdout.strip() if result.ok else remote
 
 
+async def has_remote(worktree: Path, remote: str = DEFAULT_REMOTE) -> bool:
+    """True when the repository of `worktree` has a remote called `remote` (a read-only `git remote get-url`)."""
+    if not remote or remote.startswith(("-", "+")):
+        return False
+    return (await run_command(["git", "remote", "get-url", remote], cwd=worktree, timeout=PUSH_TIMEOUT_SECONDS)).ok
+
+
 async def push_branch(
-    worktree: Path, branch: str, *, remote: str = "origin", timeout: float = PUSH_TIMEOUT_SECONDS,
+    worktree: Path, branch: str, *, remote: str = DEFAULT_REMOTE, timeout: float = PUSH_TIMEOUT_SECONDS,
     command: Sequence[str] | None = None,
 ) -> PushResult:
     """Push `branch` from `worktree` to `remote`. `command` replaces the git command; tests use it."""

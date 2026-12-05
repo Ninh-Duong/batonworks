@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +13,7 @@ from unittest.mock import patch
 
 from batonworks.ops import migrate
 from batonworks.ops.migrate import CHANGED, DONE, MANUAL
-from tests.helpers.profile import OLD_ROOT, SECRET, build_old_profile
+from tests.helpers.profile import OLD_ROOT, SECRET, build_old_profile, snapshot
 
 NEW_ROOT = OLD_ROOT.replace("mcp-hub", "batonworks")
 
@@ -40,11 +42,13 @@ class MigrateTest(unittest.TestCase):
                        ".gemini/config/mcp_config.json", ".gemini/antigravity/mcp_config.json"):
             self.assertTrue((self.home / (backup + ".mcp-hub.bak")).is_file(), backup)
 
-    def test_second_run_reports_everything_already_done(self) -> None:
+    def test_second_run_reports_everything_already_done_and_changes_nothing(self) -> None:
         first = migrate.migrate(self.profile)
+        after_first = snapshot(self.root)
         second = migrate.migrate(self.profile)
         self.assertEqual(statuses(second), {DONE})
         self.assertEqual([item.item for item in second], [item.item for item in first])
+        self.assertEqual(snapshot(self.root), after_first)  # every name, size and content hash, the backups included
 
     def test_a_json_edit_renames_the_entry_and_keeps_the_rest(self) -> None:
         migrate.migrate(self.profile)
@@ -135,6 +139,26 @@ class MigrateTest(unittest.TestCase):
         self.assertTrue((self.profile.local_appdata / "mcp-hub" / "connection.json").is_file())
         self.assertFalse((self.profile.local_appdata / "mcp-hub.migrated").exists())
 
+    def test_a_rerun_after_a_copy_that_stopped_halfway_copies_the_file_again(self) -> None:
+        old, new = self.profile.local_appdata / "mcp-hub", self.profile.local_appdata / "batonworks"
+
+        def interrupted(source: Path, target: Path) -> None:
+            Path(target).write_bytes(Path(source).read_bytes()[:5])
+            raise OSError("the copy stopped")
+
+        with patch.object(migrate.shutil, "copy2", interrupted):
+            first = migrate.move_data_folder("data", old, new)
+        self.assertEqual(first.status, MANUAL)
+        self.assertFalse((new / "connection.json").exists())  # the half copy never has the real name
+        self.assertTrue((new / "connection.json.part").is_file())
+        self.assertTrue((old / "connection.json").is_file())
+
+        second = migrate.move_data_folder("data", old, new)
+        self.assertEqual(second.status, CHANGED)
+        self.assertEqual(self.read_json(new / "connection.json")["token"], SECRET)
+        self.assertEqual(list(new.rglob("*.part")), [])  # the leftover was replaced, not kept
+        self.assertTrue((self.profile.local_appdata / "mcp-hub.migrated" / "connection.json").is_file())
+
     def test_an_old_folder_that_comes_back_never_overwrites_an_earlier_migrated_one(self) -> None:
         migrate.migrate(self.profile)
         (self.profile.local_appdata / "mcp-hub").mkdir()
@@ -175,6 +199,61 @@ class MigrateTest(unittest.TestCase):
         self.assertTrue(rule.startswith("---\ntrigger: always_on\n---\n"))
         self.assertIn("# Rules for agents using batonworks", rule)
         self.assertTrue((self.home / ".gemini" / "config" / "rules" / "mcp-hub.md.mcp-hub.bak").is_file())
+
+    def test_a_skill_folder_that_cannot_be_written_is_manual_and_the_old_skill_stays(self) -> None:
+        (self.home / ".claude" / "skills" / "batonworks").write_text("a file where the folder belongs", encoding="utf-8")
+        items = migrate.migrate(self.profile)
+        item = next(item for item in items if item.item == "client:Claude Code:skill")
+        self.assertEqual(item.status, MANUAL)
+        self.assertIn("docs/connecting-a-client.md", item.detail)
+        self.assertEqual((self.home / ".claude" / "skills" / "mcp-hub" / "SKILL.md").read_text(encoding="utf-8"), "old skill\n")
+        self.assertFalse((self.home / ".claude" / "skills" / "mcp-hub" / "SKILL.md.mcp-hub.bak").exists())
+        self.assertEqual(statuses([other for other in items if other is not item]), {CHANGED})  # the run went on
+
+    def test_a_missing_template_is_manual_for_each_file_it_feeds_and_nothing_is_retired(self) -> None:
+        shutil.rmtree(self.profile.repo_root / "docs" / "clients" / "templates")
+        items = migrate.migrate(self.profile)
+        manual = [item for item in items if item.status == MANUAL]
+        self.assertEqual(sorted(item.item for item in manual), [
+            "client:Agent skills:skill", "client:Antigravity:skill", "client:Claude Code:skill", "client:Gemini CLI:command"])
+        for folder in (self.home / ".claude" / "skills", self.home / ".agents" / "skills", self.home / ".gemini" / "config" / "skills"):
+            self.assertEqual((folder / "mcp-hub" / "SKILL.md").read_text(encoding="utf-8"), "old skill\n")
+        self.assertTrue((self.home / ".gemini" / "commands" / "mcp-hub.toml").is_file())
+        self.assertFalse((self.home / ".gemini" / "commands" / "batonworks.toml").exists())
+        for item in manual:
+            for banned in (str(self.root), self.root.name, "templates"):
+                self.assertNotIn(banned, item.line())
+
+    def test_client_files_with_old_paths_wait_until_the_repository_folder_is_renamed(self) -> None:
+        waiting = (".claude.json", ".cursor/mcp.json", ".codex/config.toml", ".claude/CLAUDE.md", ".gemini/settings.json",
+                   ".gemini/config/mcp_config.json", ".gemini/antigravity/mcp_config.json")
+        before = {name: (self.home / name).read_bytes() for name in waiting}
+        vscode = self.profile.appdata / "Code" / "User" / "mcp.json"
+        before_vscode = vscode.read_bytes()
+        profile = dataclasses.replace(self.profile, repo_root=self.profile.repo_root.rename(self.root / "mcp-hub"))
+
+        first = migrate.migrate(profile)
+        held = [item for item in first if item.status == MANUAL]
+        self.assertEqual(len(held), 8)
+        for item in held:
+            self.assertIn("rename the repository folder to batonworks first, then run Setup again", item.detail)
+        self.assertEqual(statuses([item for item in first if item.status != MANUAL]), {CHANGED})  # what needs no path moves on
+        for name in waiting:
+            self.assertEqual((self.home / name).read_bytes(), before[name], name)
+            self.assertFalse((self.home / (name + ".mcp-hub.bak")).exists(), name)
+        self.assertEqual(vscode.read_bytes(), before_vscode)
+
+        renamed = dataclasses.replace(profile, repo_root=profile.repo_root.rename(self.root / "batonworks"))
+        second = migrate.migrate(renamed)
+        self.assertEqual(sorted(item.item for item in second if item.status == CHANGED), sorted(item.item for item in held))
+        self.assertEqual(statuses([item for item in second if item.status != CHANGED]), {DONE})
+        self.assertIn("batonworks", self.read_json(self.home / ".claude.json")["mcpServers"])
+        self.assertEqual(statuses(migrate.migrate(renamed)), {DONE})
+
+    def test_a_moved_file_is_done_and_not_held_when_the_folder_has_another_name(self) -> None:
+        migrate.migrate(self.profile)
+        elsewhere = dataclasses.replace(self.profile, repo_root=self.profile.repo_root.rename(self.root / "my-copy"))
+        self.assertEqual(statuses(migrate.migrate(elsewhere)), {DONE})
 
     def test_an_existing_backup_is_never_overwritten(self) -> None:
         backup = self.home / ".cursor" / "mcp.json.mcp-hub.bak"

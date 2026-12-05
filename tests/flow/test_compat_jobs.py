@@ -17,7 +17,7 @@ from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool
 
-from batonworks.app.flow_wiring import build_flow
+from batonworks.app.flow_wiring import build_flow, write_executor
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import KB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.core.projects import LogTarget, ProjectConfig, SqlTarget
@@ -125,7 +125,7 @@ class JobCase(unittest.IsolatedAsyncioTestCase):
                    else AgentConfig(name, None, None) for name in AGENT_NAMES}
         flow = build_flow(self.runtime, self.store, configs, self.projects, self.settings, provider_factory=lambda config: self.models[config.name])
         self.flow = flow
-        self.jobs = CompatJobs(engine=flow.engine, store=self.store, runtime=self.runtime, projects=self.projects, agents=configs, limits=self.settings.jobs)
+        self.jobs = CompatJobs(engine=flow.engine, store=self.store, execute_write=write_executor(self.runtime), projects=self.projects, agents=configs, limits=self.settings.jobs)
         self.addAsyncCleanup(self.jobs.close)
         self.addAsyncCleanup(flow.engine.close)
         flow.sessions.attach(create_mcp_server(self.runtime, [self.jobs, flow.tools]))

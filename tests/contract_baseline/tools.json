@@ -120,7 +120,7 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "Start a run from the user's request, typed as it is. The Planner chooses a pipeline and the workflow comes back for you to show. A read-only run then goes on by itself: poll flow__status.",
+    "description": "Start a run from the user's request, typed as it is. The Planner chooses a pipeline and the workflow comes back for you to show (pipeline, scope, agents in order, budget, gates, and the optional agents that are not available). A read-only run then goes on by itself: poll flow__status.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

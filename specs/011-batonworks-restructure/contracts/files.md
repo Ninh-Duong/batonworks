@@ -52,7 +52,11 @@ QC checks the following:
 }
 ```
 
-`ticket-to-pr` declares `"writes": true` and `"gates": ["plan", "diff"]`. Its steps are `plan → tests (agent test) → write (agent writer) → checks (runner) → review (agent code-reviewer) → [loop to write, at most review_rounds] → gate diff → push (runner)`.
+Optional keys beyond the example:
+- `report_standard`: the `kb/standards/<name>.md` the Analyst follows (default `ticket-analysis`). The shipped standards are `ticket-analysis`, `investigation` (`investigate`), `pr-review` (`review-pr`) and `implementation-plan` (`ticket-to-pr`); each has an identical built-in default in `flow/defaults/`.
+- `follow_ups`: how many bounded follow-up questions the Planner may send to a reader (default 0; `investigate` 2, `review-pr` 1).
+
+`ticket-to-pr` declares `"writes": true` and `"gates": ["plan", "diff"]`. Its steps are `plan → ticket + source → analyze (agent analyst) → [gate plan] → worktree (runner) → tests (agent test) → write (agent writer) → check (runner checks) → review (agent code-reviewer) → [loop to write, at most review_rounds] → [gate diff] → publish (runner remote)`. The engine opens the plan gate after `analyze` and the diff gate before `publish`; `_write_rules` in `flow/pipelines.py` requires one of each write-phase step, in that order.
 
 ## Agent configuration — `config/private/agents.json` (user-edited; agents never open it)
 
@@ -84,10 +88,10 @@ The Analyst treats every `##` heading, in order, as a required report section. A
 
 ## Project commands — `config/private/projects.json` (existing file, new optional keys)
 
-The `ticket-to-pr` checks step needs, per project alias, these optional keys:
-- `repo` (repository-relative or alias path, read through the source child's config);
+The `ticket-to-pr` write phase needs, per project alias, these optional keys:
+- `repo`: a local path to the repository, as a string;
+- `base_branch`;
 - `test_command`;
-- `lint_command`;
-- `base_branch`.
+- `lint_command`.
 
-If they are missing, `ticket-to-pr` asks through `awaiting_input` before gate 1.
+They are read only from this private file and are never asked for in a chat, because a command typed into a chat would run on the machine. If `repo` or `test_command` is missing, `ticket-to-pr` ends in the "what next" question (choice `stop`) with a plain explanation, before gate 1.

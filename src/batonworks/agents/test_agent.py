@@ -1,11 +1,12 @@
 """The Test agent: writes test files from the acceptance criteria and the public signatures, and from nothing else (spec 011 FR-013).
 
 Isolation is by what the function can receive: a `TestTask` holds the criteria, the signatures and a framework hint, so no
-implementation body, finding or Writer code can reach the model. Its only tools are the knowledge base tools, and a call to
-any other tool is refused before the hub sees it. The answer is checked here: at most 20 files, each a relative path inside
-the worktree and a NEW test file (a test folder or a test-file name, never a configuration or support file such as
-conftest.py, package.json or a workflow), because only the Writer changes source files (FR-012). An invalid answer is sent
-back once; a second one raises TestAgentFailed.
+implementation body, finding or Writer code can reach the model. Its only tools are the knowledge base tools. A call to a child
+tool goes to the hub, whose plan for this agent names no child: the hub refuses it and records the denial with the run and the
+agent. Any other call is refused here. The model is told the tool is not offered. The answer is checked here: at most 20
+files, each a relative path inside the worktree and a NEW test file (a test folder or a test-file name, never a
+configuration or support file such as conftest.py, package.json or a workflow), because only the Writer changes source files
+(FR-012). An invalid answer is sent back once; a second one raises TestAgentFailed.
 """
 from __future__ import annotations
 
@@ -24,11 +25,12 @@ from ..llm.harness import Exchange
 from ..llm.loop import LoopError, json_object, minimize_model_content, run_model_loop, validate_tool_call
 from ..llm.providers import ModelProvider, ModelToolCall
 from .planner import KB_PREFIX
-from .roster import AgentSpec
+from .roster import CHILD_FAMILIES, AgentSpec
 
 MAX_FILES = 20
 MAX_TOTAL_CHARS = 200_000
 SUMMARY_CHARS = 2000
+_NOT_OFFERED = "Error: This tool is not offered to you; use only the tools you were given."
 OUTPUT_TOKENS = 8192  # whole test files do not fit the default answer budget of a reader
 # A test file: a folder that IS one of these names (not `latest` or `inspector`), or a file name with a test pattern.
 _TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
@@ -94,8 +96,15 @@ async def run_test_agent(
     ]
 
     async def handle(call: ModelToolCall) -> tuple[Exchange, None]:
+        if all(tool.name != call.name for tool in tools):
+            # Off the allowlist (FR-011). A child tool goes to the hub: its plan for this agent names no child, so the hub refuses the
+            # call in every policy mode (an agent of a run is always enforced) and audits the denial with the run and the agent. A hub
+            # or flow tool is never sent (the hub serves it without a plan). The model only ever sees a refusal.
+            if call.name.partition("__")[0] in CHILD_FAMILIES:
+                await hub.call(call.name, call.arguments)
+            return Exchange(call.call_id, "", _NOT_OFFERED), None
         try:
-            validate_tool_call(call, tools)  # a tool that was not offered never reaches the hub
+            validate_tool_call(call, tools)
         except LoopError as error:
             return Exchange(call.call_id, "", f"Error: {error}."), None
         result = await hub.call(call.name, call.arguments)

@@ -99,6 +99,18 @@ class RunTest(unittest.TestCase):
         self.assertIn("baton answer run_2 --input env=<value>", text)
         self.assertEqual([c[0] for c in flow.calls], ["flow__start"])
 
+    def test_the_workflow_shows_its_agents_budget_gates_and_the_agents_that_are_not_available(self) -> None:
+        shown = {**WORKFLOW, "agents": ["ticket", "source", "analyst"], "budget": {"seconds": 600, "calls": 30, "rounds": 8}, "gates": [],
+                 "unavailable": [{"agent": "runtime", "reason": "no model is configured for it"}]}
+        flow = FakeFlow(**{"flow__start": {"run_id": "run_3", "state": "done", "workflow": shown}})
+        text = "\n".join(run(["read AB-123"], flow)[1])
+        for line in ("agents, in order: ticket, source, analyst", "budget: 600 seconds, 30 calls, 8 rounds per agent", "gates: none",
+                     "not available: runtime (no model is configured for it)"):
+            self.assertIn(line, text)
+        gated = {**shown, "gates": ["plan", "diff"]}
+        flow = FakeFlow(**{"flow__start": {"run_id": "run_3", "state": "done", "workflow": gated}})
+        self.assertIn("gates: plan, diff", "\n".join(run(["implement AB-123"], flow)[1]))
+
     def test_a_partial_or_failed_run_says_so_and_still_asks(self) -> None:
         flow = self.flow()
         flow.script["flow__status"] = [{**DONE, "partial": True}]

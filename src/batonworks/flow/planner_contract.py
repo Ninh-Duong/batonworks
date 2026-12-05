@@ -11,11 +11,16 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..core.projects import ProjectConfig
+from ..core.textnorm import parse_iso, parse_window
 from ..llm.loop import json_object
 from .pipelines import INPUT_FIELDS, Pipeline
 
 # The inputs a request may give besides the project and the environment.
 REQUEST_INPUTS = ("issue_key", "pr_url", "rcid", "service", "window_start", "window_end")
+# Inputs only the engine sets, when a choice starts a run (`mode` of "write test cases only"): the Planner's answer and a
+# user's answer to a question may not give them, but `with_values` keeps them.
+ENGINE_INPUTS = ("mode",)
+WINDOW_INPUTS = ("window_start", "window_end")
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,7 @@ class Workflow:
     def with_values(self, **values: str) -> Workflow:
         """A copy with these values set (`project`, `env` or a request input) and those questions answered."""
         project, env = values.get("project", self.project), values.get("env", self.env)
-        inputs = {**self.inputs, **{key: text for key, text in values.items() if key in REQUEST_INPUTS}}
+        inputs = {**self.inputs, **{key: text for key, text in values.items() if key in (*REQUEST_INPUTS, *ENGINE_INPUTS)}}
         questions = tuple(q for q in self.questions if q.field not in values)
         return Workflow(self.pipeline, project, env, inputs, self.optional_agents, questions, self.explanation)
 
@@ -107,6 +112,34 @@ def fill_hints(workflow: Workflow, hints: Mapping[str, str]) -> Workflow:
         return workflow
     missing = {key: value for key, value in hints.items() if key in REQUEST_INPUTS and key not in workflow.inputs}
     return replace(workflow, inputs={**workflow.inputs, **missing}) if missing else workflow
+
+
+def check_window(start: str | None, end: str | None, max_hours: int) -> None:
+    """ValueError unless each time given is absolute with a time zone and, when both are given, they make a real window."""
+    for key, value in zip(WINDOW_INPUTS, (start, end), strict=True):
+        if value is not None and (parse_iso(value) is None or parse_iso(value).tzinfo is None):
+            raise ValueError(f"'{key}' must be an absolute time with its time zone, such as 2026-12-04T09:00:00+07:00")
+    if start is not None and end is not None:
+        parse_window(start, end, max_hours)
+
+
+def supported_window(workflow: Workflow, request: str, max_hours: int) -> Workflow:
+    """The workflow without a time window the user's own words do not back (FR-033: a window is never inferred).
+
+    A window the Planner read stays only when it passes `check_window` and the date (YYYY-MM-DD) of each of its times
+    appears in the request; otherwise both times are dropped, so the run asks for them."""
+    if not any(key in workflow.inputs for key in WINDOW_INPUTS) or _window_backed(workflow, request, max_hours):
+        return workflow
+    return replace(workflow, inputs={key: value for key, value in workflow.inputs.items() if key not in WINDOW_INPUTS})
+
+
+def _window_backed(workflow: Workflow, request: str, max_hours: int) -> bool:
+    start, end = (workflow.inputs.get(key) for key in WINDOW_INPUTS)
+    try:
+        check_window(start, end, max_hours)
+    except ValueError:
+        return False
+    return all(parse_iso(value).date().isoformat() in request for value in (start, end) if value is not None)
 
 
 def _json_object(text: str) -> dict[str, Any]:

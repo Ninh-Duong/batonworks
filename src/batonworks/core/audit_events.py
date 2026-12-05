@@ -24,3 +24,6 @@ FLOW_RUN_STATE = "flow.run.state"
 FLOW_GATE_DECIDED = "flow.gate.decided"
 # The branch of a write run was pushed, or the push failed (the only write to an outside system): `run_id`, `ok`, `conflict`.
 FLOW_BRANCH_PUSHED = "flow.branch.pushed"
+# The guard of a write run's worktree found something after a Writer round or before the push: `run_id`, `round`
+# (0 before the push), `reverted` (a count), `escaped` and `main_changed` (booleans). Never a path or a file name.
+FLOW_WORKTREE_GUARD = "flow.worktree.guard"

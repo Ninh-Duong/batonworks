@@ -78,6 +78,8 @@ The Hub checks a call against the rules below in this order, and the first rule 
 
 An invalid `hub__plan` is refused with `policy:plan`. That covers an unknown server ID, empty `steps`, or a `writes` entry that is read-only or belongs to another child.
 
+Two exceptions apply to the rules above. The read-only knowledge-base tools `kb__search` and `kb__read` are allowed in every plan and do not count toward a child's `limit`. An internal session, which gives one agent of a run its own plan inside the service (never reachable over HTTP), may plan with `servers: []` when the agent has no child tools, such as the Planner and the Analyst; it then has the knowledge-base tools only. Calls made by an agent of a run (an internal session) are always checked against the plan as in `enforce` mode, whatever `policy.mode` is; a violation is denied and audited as `tool.call.denied` with the run and the agent. An outside client keeps the configured mode.
+
 A refused call returns `Policy: <what to do>` to the client and never reaches the child. A `hub__batch` with one refused call is refused as a whole, with the call's index.
 
 ## Plan IDs and argument checks

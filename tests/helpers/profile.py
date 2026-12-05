@@ -6,6 +6,7 @@ templates). Nothing here touches the real profile or the real checkout.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -26,6 +27,15 @@ Old copy of the rules.
 ```
 """
 FRONTMATTER = "---\ntrigger: always_on\n---\n"
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    """Every file and folder under `root`: its relative path with its size and the SHA-256 of its content."""
+    state: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        key = path.relative_to(root).as_posix()
+        state[key] = "folder" if path.is_dir() else f"{path.stat().st_size} {hashlib.sha256(path.read_bytes()).hexdigest()}"
+    return state
 
 
 def _write(path: Path, text: str) -> Path:
@@ -49,7 +59,8 @@ def http_entry() -> dict:
 
 
 def build_old_profile(root: Path) -> Profile:
-    home, local, roaming, repo = root / "home", root / "local", root / "roaming", root / "repo"
+    # The repository folder is already renamed: the migration rewrites a client path only then (a test renames it back).
+    home, local, roaming, repo = root / "home", root / "local", root / "roaming", root / "batonworks"
     other = {"command": "node", "env": {"API_KEY": SECRET}}
 
     (repo / "docs").mkdir(parents=True)

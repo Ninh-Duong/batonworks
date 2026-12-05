@@ -3,7 +3,9 @@
 Setup runs it as the step "Move from mcp-hub": `python -m batonworks.ops.migrate`. It is safe to repeat. Every file it
 edits is first copied to `<file>.mcp-hub.bak` (an existing backup is never overwritten), every data folder is copied,
 checked and renamed `<name>.migrated` (never deleted), and a file it cannot edit safely is reported as `manual` with the
-exact change. A report line holds a fixed text only: never a configuration value, a token, or a full user path.
+exact change. A client file with a path through the old folder name is edited only once the repository folder itself is
+named `batonworks`; before that it is `manual` ("rename the folder first, then run Setup again"). A report line holds a
+fixed text only: never a configuration value, a token, or a full user path.
 
 It reads and writes the user's own files, so it imports nothing but the standard library.
 """
@@ -57,6 +59,11 @@ class Profile:
             return Path(os.environ[name]) if os.environ.get(name) else None
 
         return cls(Path.home(), folder("LOCALAPPDATA"), folder("APPDATA"), repo_root)
+
+    @property
+    def folder_renamed(self) -> bool:
+        """The repository folder already has its new name (Windows ignores case), so a path rewritten to it exists."""
+        return self.repo_root.name.lower() == NEW
 
 
 @dataclass(frozen=True)
@@ -344,10 +351,14 @@ def _replace_file(label: str, old: Path, new: Path, content: Callable[[], str], 
     """A skill, a Gemini command, or an Antigravity rule file: write `new` (unless it exists) and keep `old` as a backup."""
     if not old.is_file():
         return MigrationItem(label, DONE) if new.is_file() else None
-    new.parent.mkdir(parents=True, exist_ok=True)
-    if not new.exists():
-        _write_atomic(new, content().encode("utf-8"))
-    _retire(old)  # a SKILL.md left next to it would load as a second skill
+    try:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        if not new.exists():
+            _write_atomic(new, content().encode("utf-8"))
+        _retire(old)  # a SKILL.md left next to it would load as a second skill
+    except (OSError, UnicodeDecodeError):
+        return MigrationItem(label, MANUAL, f"could not write the {NEW} file in {where}; add it as docs/connecting-a-client.md "
+                                            f"describes and remove the {OLD} one")
     return MigrationItem(label, CHANGED, f"{new.name} written in {where}; the old file is kept as {old.name}{BACKUP_SUFFIX}")
 
 
@@ -367,11 +378,25 @@ def _text_step(profile: Profile, label: str, path: Path, change: Callable[[str],
         return MigrationItem(label, MANUAL, f"could not edit {shown(path, profile)}; {what} by hand")
 
 
+def _folder_pending(profile: Profile, label: str, path: Path) -> MigrationItem | None:
+    """Before the repository folder is renamed, a file with a path through the old folder name is not edited: the new path
+    would point at a folder that does not exist yet, and a rerun would call the file done. It is `manual` until then."""
+    if profile.folder_renamed:
+        return None
+    try:
+        if not _PATH_SEGMENT.search(path.read_text(encoding="utf-8-sig")):
+            return None
+    except (OSError, UnicodeDecodeError):
+        return None  # the step that edits the file reports one it cannot read
+    return MigrationItem(label, MANUAL, f"{shown(path, profile)} has paths through the {OLD} folder; rename the repository "
+                                        f"folder to {NEW} first, then run Setup again")
+
+
 def _client_items(profile: Profile, client: Client) -> Iterator[MigrationItem | None]:
     for path in filter(Path.is_file, client.json_configs):
-        yield _json_step(profile, client, path, "config")
+        yield _folder_pending(profile, f"client:{client.name}:config", path) or _json_step(profile, client, path, "config")
     for path in filter(Path.is_file, client.toml_configs):
-        yield _toml_step(profile, client, path)
+        yield _folder_pending(profile, f"client:{client.name}:config", path) or _toml_step(profile, client, path)
     for path in filter(Path.is_file, client.settings):
         yield _json_step(profile, client, path, "settings")
     for folder in filter(Path.is_dir, client.skill_folders):
@@ -385,8 +410,9 @@ def _client_items(profile: Profile, client: Client) -> Iterator[MigrationItem | 
         yield _replace_file(f"client:{client.name}:rule", old, folder / f"{NEW}.md",
                             partial(_rule_file_text, profile, old), shown(folder, profile))
     for path in filter(Path.is_file, client.import_files):
-        yield _text_step(profile, f"client:{client.name}:rule", path, _replace_import_line,
-                         lambda text: f"/{NEW}/" in text and "client-rules.md" in text, "replace the import line")
+        yield _folder_pending(profile, f"client:{client.name}:rule", path) or _text_step(
+            profile, f"client:{client.name}:rule", path, _replace_import_line,
+            lambda text: f"/{NEW}/" in text and "client-rules.md" in text, "replace the import line")
     for path in filter(Path.is_file, client.rules_files):
         yield _text_step(profile, f"client:{client.name}:rule", path,
                          lambda text: _replace_rules_section(text, _rules_text(profile)),
@@ -414,6 +440,17 @@ def _free_name(path: Path) -> Path:
     return candidate
 
 
+def _copy_checked(source: Path, target: Path) -> bool:
+    """Copy through `<name>.part` and give it its final name only when its size matches, so a copy that stops halfway
+    never leaves a partial file under the real name. A `.part` left by an earlier run is overwritten."""
+    part = target.with_name(target.name + ".part")
+    shutil.copy2(source, part)
+    if part.stat().st_size != source.stat().st_size:
+        return False
+    os.replace(part, target)
+    return True
+
+
 def move_data_folder(label: str, old: Path, new: Path) -> MigrationItem | None:
     """Copy `old` to `new` (never over a file that is already there), check each copy, then rename `old`."""
     if not old.is_dir():
@@ -426,8 +463,7 @@ def move_data_folder(label: str, old: Path, new: Path) -> MigrationItem | None:
                 target.mkdir(parents=True, exist_ok=True)
             elif not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-                if target.stat().st_size != source.stat().st_size:
+                if not _copy_checked(source, target):
                     return MigrationItem(label, MANUAL, "a copied file differs in size; the old folder was left in place")
                 copied += 1
         os.replace(old, _free_name(old.with_name(old.name + ".migrated")))

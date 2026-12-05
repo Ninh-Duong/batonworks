@@ -11,11 +11,13 @@ from unittest.mock import MagicMock
 from batonworks.core.projects import ProjectConfig
 from batonworks.flow.budget import BudgetExceeded
 from batonworks.flow.engine import AgentCall, AgentResult, Evidence, FlowEngine, PlanFailed, PlanRequest
+from batonworks.flow.pipelines import load_pipelines
 from batonworks.flow.planner_contract import OptionalChoice, Question, Workflow
 from batonworks.flow.store import JobStore
 from tests.helpers.runs import Clock, FakeProtector, FakeTeam, analyze_pipeline, workflow
 
-PROJECTS = {"orders": ProjectConfig("orders", ("dev", "stg", "prod"), "dev"), "billing": ProjectConfig("billing", ("dev",), "dev")}
+PROJECTS = {"orders": ProjectConfig("orders", ("dev", "stg", "prod"), "dev"), "billing": ProjectConfig("billing", ("dev",), "dev"),
+            "ledger": ProjectConfig("ledger", ("dev", "prod"))}  # no default environment
 ALL_AGENTS = ("ticket", "source", "data", "runtime", "pr", "analyst")
 WAIT = 5  # seconds: every wait in a test is bounded
 
@@ -151,6 +153,20 @@ class OptionalAgentsTest(EngineTestCase):
         self.assertEqual((status["state"], status["failed"]), ("awaiting_choice", False))
         self.assertEqual(self.states(status["run_id"])["data"], "skipped")
 
+    async def test_the_analyst_is_told_which_optional_readers_were_not_available(self) -> None:
+        self.engine = self.make_engine(agents=("ticket", "source", "analyst", "pr"))
+        await self.run_to_end()
+        findings = {item["agent"]: item for item in self.team.of("analyst").inputs["evidence"]}
+        self.assertEqual(sorted(findings), ["data", "runtime", "source", "ticket"])  # the pr reader can run, so it is not reported
+        for agent in ("data", "runtime"):
+            self.assertEqual((findings[agent]["limitation"], findings[agent]["evidence"]), (f"{agent} was not available; its area is not covered", []))
+        for agent in ("source", "ticket"):
+            self.assertIsNone(findings[agent]["limitation"])  # a reader that ran is not reported as missing
+
+    async def test_the_analyst_is_told_of_no_missing_reader_when_all_of_them_can_run(self) -> None:
+        await self.run_to_end()
+        self.assertEqual(sorted(item["agent"] for item in self.team.of("analyst").inputs["evidence"]), ["source", "ticket"])
+
     async def test_a_required_agent_with_no_model_ends_the_run_before_any_step_and_says_so(self) -> None:
         self.engine = self.make_engine(agents=("ticket", "analyst"))
         started = await self.engine.start("read AB-123")
@@ -210,6 +226,23 @@ class InputTest(EngineTestCase):
         self.assertEqual(started["question"]["fields"], ["env"])
         with self.assertRaisesRegex(ValueError, "Environment must be one of: dev"):
             await self.engine.answer(started["run_id"], input={"env": "prod"})
+
+    async def test_a_project_with_no_default_environment_is_asked_for_one_before_any_reader_runs(self) -> None:
+        self.workflow = workflow(project="ledger", env=None)
+        started = await self.engine.start("read AB-123")
+        self.assertEqual((started["state"], started["question"]["fields"]), ("awaiting_input", ["env"]))
+        self.assertIn("ledger allows: dev, prod", started["question"]["text"])
+        self.assertEqual(self.team.calls, [])
+        answered = await self.engine.answer(started["run_id"], input={"env": "prod"})
+        self.assertEqual(answered["state"], "running")
+        await asyncio.wait_for(self.engine.wait(started["run_id"]), WAIT)
+        self.assertEqual(self.team.of("source").workflow.env, "prod")
+
+    async def test_an_environment_the_request_named_or_a_default_one_means_no_question(self) -> None:
+        for planned in (workflow(project="ledger", env="dev"), workflow(project="orders", env=None)):
+            with self.subTest(project=planned.project):
+                self.workflow = planned
+                self.assertEqual((await self.run_to_end())["state"], "awaiting_choice")
 
     async def test_a_window_must_be_a_real_window(self) -> None:
         self.workflow = workflow(env="dev", optional_agents=(OptionalChoice("runtime", "error"),))
@@ -454,6 +487,29 @@ class StatusTest(EngineTestCase):
         status = await self.run_to_end()
         self.assertEqual(status["step_states"], {"plan": "ok", "ticket": "ok", "source": "ok", "analyze": "ok"})
         self.assertEqual(status["pipeline"], "analyze-ticket")
+
+    async def test_the_workflow_shows_the_agents_in_order_the_budget_the_gates_and_the_optional_agents_that_cannot_run(self) -> None:
+        self.workflow = workflow(env="dev", optional_agents=(OptionalChoice("pr", "The ticket links a pull request."),))
+        self.engine = self.make_engine(agents=("ticket", "source", "pr", "analyst"))
+        started = await self.engine.start("read AB-123")
+        await asyncio.wait_for(self.engine.wait(started["run_id"]), WAIT)
+        shown = (await self.engine.status(started["run_id"]))["workflow"]
+        self.assertEqual(shown["agents"], ["ticket", "source", "pr", "analyst"])  # the Planner's own step is not listed
+        self.assertEqual(shown["budget"], {"seconds": 30, "calls": 5, "rounds": 3})
+        self.assertEqual(shown["gates"], [])
+        self.assertEqual(shown["unavailable"], [{"agent": "data", "reason": "no model is configured for it"},
+                                                {"agent": "runtime", "reason": "no model is configured for it"}])
+        self.assertEqual((shown["pipeline"], shown["project"], shown["optional_agents"][0]["agent"]), ("analyze-ticket", "orders", "pr"))
+        self.assertEqual(started["workflow"], shown)  # `start` shows the same workflow, before the other agents have run
+
+    async def test_a_pipeline_that_writes_shows_its_gates(self) -> None:
+        self.pipelines["ticket-to-pr"] = load_pipelines()["ticket-to-pr"]
+        engine = self.make_engine()
+        run_id = self.store.create_run("ticket-to-pr", "implement AB-123")
+        self.store.save_run_workflow(run_id, workflow(pipeline="ticket-to-pr").to_json())
+        shown = (await engine.status(run_id))["workflow"]
+        self.assertEqual(shown["gates"], ["plan", "diff"])
+        self.assertIn("writer", shown["agents"])
 
     async def test_an_unknown_run_is_a_key_error(self) -> None:
         with self.assertRaises(KeyError):

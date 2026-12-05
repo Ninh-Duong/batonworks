@@ -16,16 +16,16 @@ from ..agents.roster import RosterError, load_roster
 from ..core.config import PIPELINES_ROOT
 from ..core.projects import ProjectConfig
 from ..core.settings import Settings
+from ..flow.approvals import WriteExecutor
 from ..flow.engine import FlowEngine
 from ..flow.flow_tools import FlowTools
 from ..flow.gates import GateController
 from ..flow.pipelines import PipelineError, load_pipelines
 from ..flow.store import JobStore
 from ..flow.team import Team
-from ..flow.tools import create_provider, create_team_providers
 from ..hub.server import HubRuntime
 from ..llm.config import AgentConfig
-from ..llm.providers import ModelProvider
+from ..llm.providers import ModelProvider, create_provider, create_team_providers
 from .hub_session import HubSessions
 
 _LOG = logging.getLogger(__name__)
@@ -37,6 +37,11 @@ class FlowWiring:
     tools: FlowTools
     sessions: HubSessions
     gates: GateController  # decided only through batonworks Status or `baton`: it is reachable with the admin token alone
+
+
+def write_executor(runtime: HubRuntime) -> WriteExecutor:
+    """What `flow` runs an approved pending write with: the hub's own call path, as the client `investigation`."""
+    return partial(runtime.call_child_tool, client_name="investigation")
 
 
 def build_flow(

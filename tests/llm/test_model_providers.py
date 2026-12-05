@@ -150,5 +150,35 @@ class ModelProviderTest(unittest.TestCase):
         self.assertNotIn("do-not-leak-this-key", str(caught.exception))
 
 
+class ProviderFactoryTest(unittest.TestCase):
+    """`create_provider` and `create_team_providers` live in `llm`: the flow part only receives the providers."""
+
+    def test_an_unconfigured_or_unsupported_agent_gets_no_provider(self) -> None:
+        from batonworks.llm.config import AgentConfig
+        from batonworks.llm.providers import create_provider
+
+        with self.assertRaisesRegex(ValueError, "not configured"):
+            create_provider(AgentConfig("ticket", None, None))
+        with self.assertRaisesRegex(ValueError, "Unsupported provider"):
+            create_provider(AgentConfig("ticket", "unknown", "example-model", "test-only-key"))
+
+    def test_the_team_gets_a_provider_for_each_configured_agent_and_skips_a_broken_one(self) -> None:
+        from batonworks.llm.config import AgentConfig
+        from batonworks.llm.providers import create_team_providers
+
+        def factory(config: AgentConfig) -> str:
+            if config.name == "source":
+                raise ValueError("package missing")
+            return f"provider-{config.name}"
+
+        agents = {
+            "ticket": AgentConfig("ticket", "openai", "example-model", "test-only-key"),
+            "source": AgentConfig("source", "openai", "example-model", "test-only-key"),
+            "pr": AgentConfig("pr", None, None),
+            "writer": AgentConfig("writer", None, None, runner="codex"),
+        }
+        self.assertEqual(create_team_providers(agents, factory), {"ticket": "provider-ticket"})
+
+
 if __name__ == "__main__":
     unittest.main()

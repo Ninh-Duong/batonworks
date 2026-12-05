@@ -22,20 +22,22 @@ The client tool list and `hub__plan` results are the same as before the change (
 
 ## B — Rename and migration
 
-Order on the user's machine:
+Order on the user's machine (the same as [contracts/migration.md](contracts/migration.md#order-on-the-users-machine)):
 
 1. Merge the Phase B change. The release workflow publishes `batonworks-status-setup-<version>.exe`.
-2. Rename the repository in GitHub (Settings → Repository name → `batonworks`), and update the "About" description to match `pyproject.toml`.
-3. In the old folder, run `git pull`, then `git remote set-url origin https://github.com/<owner>/batonworks.git`.
-4. Stop the service: `powershell -ExecutionPolicy Bypass -File scripts/hubctl.ps1 stop` (old name, last time).
+2. Close the AI clients. Stop the old Hub with `powershell -ExecutionPolicy Bypass -File scripts/hubctl.ps1 stop` (old name, last time) and close the old Status app. Do this before the pull: the pull removes `hubctl.ps1`.
+3. In the old folder, run `git pull`.
+4. Rename the repository in GitHub (Settings → Repository name → `batonworks`), update the "About" description to match `pyproject.toml`, then run `git remote set-url origin https://github.com/<owner>/batonworks.git`.
 5. Rename the folder `mcp-hub` → `batonworks`.
-6. Double-click `Setup.cmd`. Step "Move from mcp-hub" prints the migration table.
-7. Restart each AI client, then check:
+6. Double-click `Setup.cmd`. Step "Move from mcp-hub" prints the migration table. A client file whose paths still go through the old folder stays `manual` until step 5 is done; run Setup again after it.
+7. Restart each AI client, run `batonctl pins` to accept the child tool definitions that changed with the rename, then check:
 
 ```powershell
-git grep -i -E "mcp[-_]hub" -- . ":!docs/history" ":!src/batonworks/ops/migrate.py"   # expect only former-name notes
+git grep -i -E --untracked "mcp[-_]hub|hubctl" -- . ":!specs" ":!docs/history" ":!README.md" ":!docs/architecture.md" ":!docs/connecting-a-client.md" ":!docs/manual-setup.md" ":!docs/operations/shared-agent-hub.md" ":!packaging/desktop/installer.iss" ":!scripts/batonctl.ps1" ":!scripts/setup.ps1" ":!src/batonworks/ops/migrate.py" ":!tests/helpers/profile.py" ":!tests/ops/test_migrate.py" ":!tests/repo/test_bootstrap_scripts.py" ":!tests/repo/test_old_name_gone.py" ":!tests/repo/test_setup_script.py"   # expect no output
 powershell -ExecutionPolicy Bypass -File scripts/batonctl.ps1 status
 ```
+
+The `git grep` excludes exactly what `tests/repo/test_old_name_gone.py` allows (`specs/`, `docs/history/` and its `ALLOWED` files), so it prints nothing when that test passes; run the test to check the file names too.
 
 In Claude Code, `/mcp` lists `batonworks`, and `/batonworks` is available.
 

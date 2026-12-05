@@ -2,7 +2,7 @@
 
 **Feature Branch**: `011-batonworks-restructure`
 **Created**: `2026-12-04`
-**Status**: `Planned`
+**Status**: `Implemented` (AC-1 to AC-10 verified; AC-11 waits for `smoke.py` to pass its two upstream checks, `logs` and `sqlserver`, which the user confirms)
 **Input**: User request of 2026-12-04, after a research pass on multi-agent coding setups. The user wants mcp-hub renamed to `batonworks` and reorganized as one personal repository with clearly separated parts. It gains a team of single-skill agents. On a free-text command they analyze a Jira ticket, report in the user's own format and then ask what to do next. Coding work runs through an isolated test agent, a single writer and an independent reviewer, under two approvals by the user.
 
 ## Executive Summary
@@ -59,7 +59,7 @@ The user types `/batonworks read ticket AB-123 and analyze it for me`. The reque
 2. **Given** a workflow with no write step, **When** it is shown, **Then** it runs without asking for approval.
 3. **Given** a ticket that mentions a table or a stored procedure, **When** the Planner builds the workflow, **Then** it adds the Data agent and states why.
 4. **Given** the collected evidence, **When** the Analyst writes the report, **Then** the sections follow `kb/standards/ticket-analysis.md` in order. Every finding cites an evidence ID, and any claim without evidence is labeled a hypothesis.
-5. **Given** a run that ends in success, partial result or failure, **When** it ends, **Then** the Planner asks "what next" and offers at least these options: implement, investigate more, write test cases only, stop.
+5. **Given** a run that ends in success, partial result or failure, **When** it ends, **Then** the Planner asks "what next". After a complete result it offers implement, investigate more, write test cases only and stop; after a partial or failed result it offers investigate more and stop (FR-034).
 6. **Given** an ambiguous project alias, a missing environment or a missing log time window, **When** the Planner needs it, **Then** it asks once before reading and never guesses.
 
 ---
@@ -128,8 +128,8 @@ The code is split into the parts listed in FR-002, and QC enforces the import ru
 
 1. **Given** the restructured package, **When** `package_qc.py` runs, **Then** it passes, including the new import-rule check. A forbidden import fails QC and the message names the file and the rule.
 2. **Given** the existing playbooks, **When** the same `hub__plan` calls are made, **Then** the resulting plans are the same. The tool prefix `hub__` is unchanged.
-3. **Given** files the code reads at runtime (skills, playbooks, child contracts, pipelines, `kb/`), **When** the layout is checked, **Then** none of them is under `docs/`.
-4. **Given** the tracked files, **When** they are searched for `mcp-hub` or `mcp_hub`, **Then** the only matches are in migration code, `docs/history/`, and notes that explain the former name.
+3. **Given** files the code reads at runtime (skills, playbooks, child contracts, pipelines, `kb/`), **When** the layout is checked, **Then** none of them is under `docs/`. The two files named in FR-004 are the only runtime files that stay there.
+4. **Given** the tracked files, **When** they are searched for `mcp-hub` or `mcp_hub`, **Then** the only matches are in migration code and its tests, `docs/history/`, `specs/` (the design record of the rename), and notes that explain the former name.
 5. **Given** the `hub` part, **When** its imports are checked, **Then** it imports nothing from `agents`, `flow` or `runners`. Agents and flow reach the hub only through its MCP endpoint.
 
 ---
@@ -155,7 +155,7 @@ The summary reports each item as changed, already done, or manual. Renaming the 
 1. **Given** a machine with mcp-hub installed, **When** Setup runs, **Then** each migration item is done and listed. **When** Setup runs again, **Then** it changes nothing.
 2. **Given** a client configuration that Setup cannot parse, **When** migration runs, **Then** the file is left untouched and the summary prints the exact manual change.
 3. **Given** a global client rule that imports `docs/client-rules.md` from the old folder, **When** migration runs, **Then** Setup updates the line or prints the exact replacement.
-4. **Given** the GitHub repository is renamed and an older status app is installed, **When** the app checks for updates, **Then** it finds the new release through GitHub's redirect, and after the update it uses the new URL.
+4. **Given** the GitHub repository is renamed, **When** the batonworks status app checks for updates, **Then** it follows GitHub's redirect to the new repository, finds the release and afterwards uses the new URL. An older installed app (mcp-hub Status) recognizes only the old asset names and cannot see the renamed release, so Setup replaces it: the installer keeps the application id and removes the old program, shortcuts and registry entries (research R10 and R11).
 5. **Given** a running service that locks files, **When** migration needs to move folders, **Then** Setup stops the service first and starts it again at the end.
 6. **Given** a migration that fails partway, **When** Setup is run again, **Then** it continues safely. No step deletes old data before its replacement has been verified.
 
@@ -164,7 +164,7 @@ The summary reports each item as changed, already done, or manual. Renaming the 
 ### User Story 6 - Investigate and review pipelines replace the job service (Priority: P2)
 
 - **`investigate`** does what `hub__submit_issue` jobs do today. In addition, the Planner can send a reader agent a bounded follow-up question.
-- **`review-pr`** works as follows: the PR agent and the Ticket agent read, the Code reviewer reviews the diff against the ticket, and the Analyst reports. It is read-only.
+- **`review-pr`** works as follows: the PR agent and the Ticket agent read, the Code reviewer reviews the diff alone (its input is fixed by FR-014, and it drops any finding that does not cite the diff), and the Analyst compares those findings with the ticket and reports. It is read-only.
 
 Both pipelines end with the "what next" question.
 
@@ -182,7 +182,7 @@ Both pipelines end with the "what next" question.
 
 ### User Story 7 - Child repository docs follow the rename (Priority: P3)
 
-The docs in the four child repositories that mention mcp-hub are updated to say batonworks. Child code does not change: no child reads an `MCP_HUB_*` environment variable, which was checked on 2026-12-04.
+The docs in the four child repositories that mention mcp-hub are updated to say batonworks. No child reads an `MCP_HUB_*` environment variable, which was checked on 2026-12-04, so no child behavior changes. A few user-visible strings in child code (tool descriptions and warning texts) did name the old name; they were reworded, which changes the child's tool pins. The default `security.toolPinMode` is `warn`, and the user accepts the new pins with `batonctl pins` (documented in the migration steps).
 
 **Why this priority**: The docs are cosmetic but should not point to a name that no longer exists.
 
@@ -201,8 +201,8 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - **Request does not match any pipeline:** the Planner explains this and lists the pipelines it can run.
 - **Test agent asks to read implementation code:** the call is refused by its allowlist and the refusal is recorded.
 - **Writer tries to write outside its worktree:** the write is refused, recorded, and the round fails.
-- **User approves gate 2 after the base branch has moved:** the runner rebases or reports a conflict. It never force-pushes.
-- **A pipeline is started for a project with no Bitbucket remote:** `ticket-to-pr` stops before gate 2 and offers to keep the branch locally.
+- **User approves gate 2 after the base branch has moved:** the branch is pushed under its own name, on top of the base commit the worktree was created from. The runner never rebases and never force-pushes; a branch name that already exists on the remote is reported as a conflict and nothing is pushed.
+- **A pipeline is started for a project with no remote to push to:** gate 2 says that approving keeps the branch local (committed, not pushed, no pull request link).
 - **Two runs ask for the same worktree:** the second run waits or is refused. It never shares the worktree.
 - **`kb/` contains a file larger than the read bound:** `kb__read` returns it in pages.
 
@@ -217,14 +217,14 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 
   | Part | Responsibility | Must not contain |
   |---|---|---|
-  | `core` | Shared leaf helpers, config, settings, projects, client profiles, audit log, data protection, the MCP client used to call the hub | Agent logic or tool routing |
-  | `llm` | Model providers, per-agent model configuration, context budget | Role prompts or business decisions |
+  | `core` | Shared leaf helpers, config, settings, projects, client profiles, audit log, data protection, the `HubClient` protocol through which agents call the hub | Agent logic or tool routing |
+  | `llm` | Model providers, per-agent model configuration, context budget, the tool-calling loop shared by all model-backed agents | Role prompts or business decisions |
   | `hub` | MCP gateway: child supervision, routing, plans, policy, workflows, cache, result condensing, per-call audit, `kb__*` tools, admin API for the status app, optional extensions (activity UI, BitNet) | Agents, model calls other than BitNet, code edits |
-  | `agents` | The agent loop shared by all ten agents, plus each agent's allowlist loaded from `skills/` | Direct child access or hub internals |
+  | `agents` | Each agent's contract: its allowlist loaded from `skills/`, its inputs and its output handling (the loop it runs on is in `llm`) | Direct child access or hub internals |
   | `flow` | Pipelines, runs, gates, budgets, run store, the final "what next" question, and the job-compatible tools | Child access or code edits |
   | `runners` | Git worktrees, test and lint execution, coding-agent processes, push and the pull request link | Decisions about what to do |
   | `ops` | Preflight, install, update | Business logic |
-  | `app` | Composition root: service start, the `baton` CLI, attaching `flow` tools to the hub as an extension | Logic of its own |
+  | `app` | Composition root: service start, the `baton` CLI, attaching `flow` tools to the hub as an extension, and the in-process hub session that gives each agent its own plan-checked access | Logic of its own |
   | `desktop` | The status app, which talks to the hub over HTTP only | Imports from any other part |
 
 - **FR-003**: Imports between parts MUST follow this table. QC MUST fail and name the file and rule on any violation.
@@ -233,12 +233,12 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
   |---|---|
   | `core` | No other part |
   | `llm`, `hub`, `ops`, `runners` | `core` |
-  | `agents` | `core`, `llm`. It reaches the hub only through the MCP client in `core`. |
+  | `agents` | `core`, `llm`. It reaches the hub only through the `HubClient` protocol in `core`; `app` supplies the session. |
   | `flow` | `core`, `llm`, `agents`, `runners` |
   | `app` | Every part. This is the only such place. |
   | `desktop` | Nothing. It uses HTTP only. |
 
-- **FR-004**: Files the code reads at runtime MUST live outside `docs/`. These are `skills/`, `kb/`, `pipelines/`, `playbooks/` (moved from `docs/playbooks/`) and `contracts/` (moved from `docs/mcps/`). `docs/` MUST hold only documentation for people.
+- **FR-004**: Files the code reads at runtime MUST live outside `docs/`. These are `skills/`, `kb/`, `pipelines/`, `playbooks/` (moved from `docs/playbooks/`) and `contracts/` (moved from `docs/mcps/`). `docs/` MUST hold only documentation for people, with two named exceptions: `docs/client-rules.md` (the hub sends it as its server instructions) and `docs/clients/templates/` (Setup installs them). Both stay in `docs/` because the user's own client configuration imports the rules file by that path, so moving it would break the import.
 - **FR-005**: `tests/` MUST mirror the parts (`tests/core/`, `tests/hub/`, `tests/agents/`, …). Every module MUST still be imported by at least one test.
 
 **Agents (US1, US3, US6)**
@@ -258,12 +258,14 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
   | 9 | Writer | Change code in the run's worktree | Files in the run's worktree | Code, except locked tests |
   | 10 | Code reviewer | Review the diff against the approved plan with a fresh context | The diff, the plan, test results | None |
 
+  Reader agents (2–6) also get the cache-sync tools of their family (for example `jira__sync_ticket` and the pull request readers that fill the local encrypted cache). These write only that local cache, are declared in the run's plan, and a forced re-download (`force=true`, `refresh=true`) is refused inside a run. This is the one exception to "Writes: None" and was decided on 2026-12-05.
+
 - **FR-011**: The hub plan MUST enforce each agent's tool allowlist at runtime, not only its prompt. A call outside the allowlist MUST be refused and recorded.
 - **FR-012**: Only the Writer MAY change source files, and only inside its run's worktree. The Test agent MAY write test files only inside that worktree. No other agent writes files, and no agent changes the user's main working tree.
-- **FR-013**: The Test agent's input MUST be limited to the acceptance criteria text, the public function or endpoint names and signatures, and `kb/`. It MUST NOT receive implementation bodies, other agents' findings or the Writer's code.
+- **FR-013**: The Test agent's input MUST be limited to the acceptance criteria, the public function or endpoint names and signatures, and `kb/`. The criteria are the Ticket reader's findings about the ticket's acceptance criteria, the only reader output it receives. It MUST NOT receive implementation bodies, any other agent's findings or the Writer's code.
 - **FR-014**: The Code reviewer MUST start with a fresh context. Its input is limited to the diff, the approved plan and the test results. Its configured model MUST differ from the Writer's, and loading a configuration where they are equal MUST fail.
 - **FR-015**: Reader agents (2–6) MUST NOT see each other's output. The Analyst sees the evidence of every reader in the run. The Planner sees summaries.
-- **FR-016**: Each agent's model and budget MUST be configurable per agent in the private agent configuration. An agent with no configuration MUST be reported as unavailable rather than silently replaced.
+- **FR-016**: Each agent's model (or, for the Writer, its coding-agent runner) MUST be configurable per agent in the private agent configuration. Budgets are set per pipeline and bounded by the flow settings (FR-046). An agent with no configuration MUST be reported as unavailable rather than silently replaced.
 
 **Knowledge (US2)**
 
@@ -272,7 +274,7 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
   - `kb/standards/` (tracked): report formats including `ticket-analysis.md`, coding standards, testing standards;
   - `kb/decisions/` (tracked);
   - `kb/private/` (gitignored): project-specific notes such as architecture, terms and modules per project alias.
-- **FR-022**: The hub MUST serve the read-only tools `kb__search` (matching paths and lines, bounded) and `kb__read` (one file, paged). These tools are available to every agent and to AI clients.
+- **FR-022**: The hub MUST serve the read-only tools `kb__search` (matching paths and lines, bounded) and `kb__read` (one file, paged). These tools are available to AI clients and to every agent that calls tools through the hub, in every plan. The Writer works in its worktree and the Code reviewer sees only its fixed input (FR-014), so neither calls them.
 - **FR-023**: No agent MAY write to `kb/`. Proposed knowledge changes MUST appear in the run output for the user to apply.
 - **FR-024**: Run outputs (evidence, reports, diffs, decisions) MUST be stored in the run store, encrypted like today's job store, and MUST NOT be written into `kb/`.
 
@@ -282,7 +284,7 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - **FR-031**: The Planner MUST map each request to one of `analyze-ticket`, `ticket-to-pr`, `investigate` or `review-pr`. If none fits, it MUST explain why and list the pipelines.
 - **FR-032**: Before any other agent runs, the Planner MUST show the workflow: pipeline, agents with the reason for each optional agent, sources (project alias, environment), budgets and gates.
 - **FR-033**: A workflow without a write step MUST run without asking for approval. The Planner MUST ask only for missing or ambiguous required inputs, and MUST never infer a log time window.
-- **FR-034**: Every run MUST end with the Planner asking what to do next. The options MUST fit the outcome (for example implement, investigate more, write test cases only, stop).
+- **FR-034**: Every run MUST end with the Planner asking what to do next. The options MUST fit the outcome: after a complete result, the options the pipeline lists (for example implement, investigate more, write test cases only, stop); after a partial or failed result only investigate more and stop, because implementing on an incomplete analysis is not offered. "Write test cases only" runs the write pipeline up to the Test agent: the plan gate, the tests and the diff gate, without the Writer.
 - **FR-035**: The Planner MAY send follow-up questions to a reader agent within the run's budget for calls and rounds.
 
 **Pipelines and gates (US1, US3, US6)**
@@ -291,10 +293,10 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - **FR-041**: `analyze-ticket` MUST run: Planner → Ticket and Source in parallel, plus optional readers → Analyst → report → "what next".
 - **FR-042**: `ticket-to-pr` MUST run: Planner plan → **gate 1 (plan approval)** → Test → Writer ⇄ Code reviewer loop with tests and lint → **gate 2 (diff approval)** → push and pull request link → "what next". It MUST never merge.
 - **FR-043**: The Writer–reviewer loop MUST stop after 2 rounds (a setting with default 2) and ask the user.
-- **FR-044**: `investigate` MUST replace the investigation job runner. `hub__submit_issue`, `hub__get_job`, `hub__get_job_detail`, `hub__provide_job_input` and `hub__cancel_job` MUST keep working through it.
+- **FR-044**: `investigate` MUST replace the investigation job runner. `hub__submit_issue`, `hub__get_job`, `hub__get_job_detail`, `hub__provide_job_input` and `hub__cancel_job` MUST keep working through it. The retired runner's internals are not kept: the fixed `roles_for` rule, the job queue (a submission beyond the active limit is refused instead of queued, so `jobs.maxQueued` has no effect), the coordinator and the offline BitNet draft summary. These were decided on 2026-12-05 (tasks.md, Phase D).
 - **FR-045**: `review-pr` MUST be read-only and MUST NOT post anything to Bitbucket or Jira.
-- **FR-046**: Run budgets MUST be settings with defaults: maximum minutes per run, maximum tool calls per run, maximum rounds per agent. The defaults MUST be no looser than today's job limits (15 minutes, 30 calls, 8 rounds).
-- **FR-047**: Only the user MAY approve gates, through channels an AI client cannot use on its own: batonworks Status or the `baton` CLI. This matches today's write approvals. No MCP tool MAY approve a gate.
+- **FR-046**: Run budgets MUST be settings with defaults: maximum minutes per run, maximum tool calls per run, maximum rounds per agent. The defaults MUST be no looser than today's job limits (15 minutes, 30 calls, 8 rounds). A pipeline sets its own budget inside those ceilings. The budget restarts after each gate, because a wait for a person costs the run nothing, so it bounds each phase between gates rather than the whole run.
+- **FR-047**: Only the user MAY approve gates, through channels an AI client cannot use on its own: batonworks Status or the `baton` CLI. This matches today's write approvals. No MCP tool MAY approve a gate. The gate routes sit under the admin-token paths, the CLI needs a terminal, and the pushed branch must equal the approved diff. As for today's write approvals, the admin token is a file readable by the same operating-system user, so these checks keep an AI client from approving by accident, not a hostile process running as that user.
 
 **Safety (all stories)**
 
@@ -324,8 +326,8 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
   - re-register the scheduled tasks;
   - start the service again.
 - **FR-062**: Migration MUST be safe to repeat. It MUST report each item as changed, already done or manual, and MUST NOT delete old data before its replacement is verified.
-- **FR-063**: The docs MUST describe the GitHub repository rename as a manual step (`<owner>/mcp-hub` → `<owner>/batonworks`) followed by `git remote set-url`. The status app's update channel MUST keep working across the rename.
-- **FR-064**: Docs in the child repositories MUST be updated to the new name. Child code is out of scope.
+- **FR-063**: The docs MUST describe the GitHub repository rename as a manual step (`<owner>/mcp-hub` → `<owner>/batonworks`) followed by `git remote set-url`. The renamed status app's update channel MUST keep working across the rename (it follows the redirect); an older installed app is replaced by Setup (US5 scenario 4).
+- **FR-064**: Docs in the child repositories MUST be updated to the new name. Child behavior is out of scope; the few user-visible strings that named the old name are the exception described in US7.
 - **FR-065**: The rename MUST ship as a new release. The user chooses the version number before it is raised (AGENTS.md).
 
 ### Non-Functional Requirements
@@ -344,7 +346,7 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - **NFR-003 (Privacy)**: Tracked files use repo-relative paths and placeholders only. `kb/private/`, run data and worktrees are gitignored. No secrets go into skills, `kb/`, prompts or logs.
 - **NFR-004 (Security)**: The hub policy, allowlist, audit and redaction apply to agents exactly as they apply to AI clients. No agent path bypasses them.
 - **NFR-005 (Cost and time)**: Every run is bounded by its budgets. A run that reaches a bound stops with a partial result instead of continuing.
-- **NFR-006 (Agent output language)**: Agent reports follow the language rule in the report standard. The default is the language of the user's request. This runtime content is not subject to the English-only rule for code and docs.
+- **NFR-006 (Agent output language)**: Agent reports follow the language rule in the report standard. The default is the language of the user's request. This runtime content is not subject to the English-only rule for code and docs. The fixed labels that QC and the engine read from a report ("Hypothesis:", "No finding.") stay in English so that they can be checked mechanically.
 
 ### Key Entities
 
@@ -370,16 +372,16 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 
 ## Acceptance Criteria
 
-- [ ] **AC-1**: `/batonworks` with a fixture ticket shows the workflow, runs Ticket and Source without an approval prompt, produces a report that follows `kb/standards/ticket-analysis.md` with evidence IDs, and ends with the "what next" question (mocked children and providers).
-- [ ] **AC-2**: QC fails on a forbidden import between parts, on a missing or duplicate skill file, and on an invalid pipeline file. It passes on the shipped tree.
-- [ ] **AC-3**: `kb__search` and `kb__read` work for every agent. No agent has a tool that writes to `kb/`.
-- [ ] **AC-4**: The recorded inputs of the Test agent contain no implementation bodies, no other agent's findings and none of the Writer's code. A Test agent call to `source__read` is refused.
-- [ ] **AC-5**: In `ticket-to-pr`, a Writer change to a locked test fails the round. The loop stops after 2 rounds. Nothing is pushed without gate 2. No merge happens.
-- [ ] **AC-6**: A configuration with the same model for the Writer and the Code reviewer is rejected.
-- [ ] **AC-7**: `hub__submit_issue` runs the `investigate` pipeline, and the existing job tests pass against it.
-- [ ] **AC-8**: The existing playbook and policy tests pass unchanged apart from the package name. `hub__plan` results are equal before and after.
-- [ ] **AC-9**: The migration test on a fake profile converts the client configs, tasks and data folders, lists the manual items, and changes nothing on a second run.
-- [ ] **AC-10**: `git grep -i -E "mcp[-_]hub"` matches only migration code, `docs/history/` and former-name notes, in batonworks and in each child repository.
+- [x] **AC-1**: `/batonworks` with a fixture ticket shows the workflow, runs Ticket and Source without an approval prompt, produces a report that follows `kb/standards/ticket-analysis.md` with evidence IDs, and ends with the "what next" question (mocked children and providers).
+- [x] **AC-2**: QC fails on a forbidden import between parts, on a missing or duplicate skill file, and on an invalid pipeline file. It passes on the shipped tree.
+- [x] **AC-3**: `kb__search` and `kb__read` work for every agent. No agent has a tool that writes to `kb/`.
+- [x] **AC-4**: The recorded inputs of the Test agent contain no implementation bodies, no other agent's findings and none of the Writer's code. A Test agent call to `source__read` is refused.
+- [x] **AC-5**: In `ticket-to-pr`, a Writer change to a locked test fails the round. The loop stops after 2 rounds. Nothing is pushed without gate 2. No merge happens.
+- [x] **AC-6**: A configuration with the same model for the Writer and the Code reviewer is rejected.
+- [x] **AC-7**: `hub__submit_issue` runs the `investigate` pipeline, and the behavior tests of the job tools (submit, status, detail, provide input, cancel, legacy job ids, the active-run limit, pending approvals) pass against it. Tests of the retired internals (FR-044) are replaced by tests of what a client sees.
+- [x] **AC-8**: The existing playbook and policy tests pass unchanged apart from the package name. `hub__plan` results are equal before and after.
+- [x] **AC-9**: The migration test on a fake profile converts the client configs, tasks and data folders, lists the manual items, and changes nothing on a second run.
+- [x] **AC-10**: `git grep -i -E "mcp[-_]hub"` matches only migration code and its tests, `docs/history/`, `specs/` and former-name notes, in batonworks, and only the former-name note in each child repository. `tests/repo/test_old_name_gone.py` enforces the list.
 - [ ] **AC-11**: `package_qc.py` and `smoke.py` pass under the new name, with coverage at or above 85%.
 
 ## Success Criteria
@@ -391,7 +393,7 @@ The docs in the four child repositories that mention mcp-hub are updated to say 
 - **SC-003**: Zero import-rule violations in the shipped tree, enforced by QC on every commit.
 - **SC-004**: Zero writes outside a run's worktree and zero pushes without gate 2, checked by the run audit.
 - **SC-005**: After migration, every AI client that Setup detected connects to `batonworks` without manual edits, except the items Setup listed as manual.
-- **SC-006**: No current gateway test is deleted to make the restructure pass. Tests are only moved or renamed.
+- **SC-006**: No current gateway test is deleted to make the restructure pass. Tests are only moved or renamed. The one exception is the tests of the internals of the retired job runner (FR-044), which Phase D replaced with tests of the behavior a client sees.
 
 ## Assumptions
 

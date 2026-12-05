@@ -180,7 +180,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
 
     def _setup_window(self) -> None:
         self.setObjectName("window")
-        self.setWindowTitle("batonworks")
+        self.setWindowTitle("batonworks Status")  # the name the installer and its shortcuts use (spec 011 FR-001)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         # The window fits its content, so it cannot be maximized.
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)

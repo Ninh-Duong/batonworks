@@ -312,8 +312,8 @@ class BatchMixin:
         self, plan_id: Any, calls: list[Any], fields: dict[str, Any],
         builtin_tools: frozenset[str] = frozenset(),
     ) -> CallToolResult | None:
-        """Refuse the whole batch when one call breaks the plan (enforce mode); None lets it run."""
-        if self.policy_mode != "enforce":
+        """Refuse the whole batch when one call breaks the plan (enforce mode, or any mode for an agent of a run); None lets it run."""
+        if self._call_policy_mode() != "enforce":
             return None
         items = [
             (self._call_facts.get(call.tool) or CallFacts(call.tool, "batonworks", True, False), call.arguments)

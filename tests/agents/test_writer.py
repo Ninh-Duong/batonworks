@@ -40,6 +40,13 @@ class RoundOneTest(unittest.TestCase):
         for part in ("## Round", "Blocking findings", "Failing test or lint output"):
             self.assertNotIn(part, self.request)
 
+    def test_without_a_report_there_is_no_empty_report_part(self) -> None:
+        # a run passes none: the approved plan is the report, so the request holds the plan and the locked tests only
+        request = build_writer_request(PLAN, "", LOCKED)
+        self.assertNotIn("Analysis report", request)
+        self.assertNotIn("Analysis report", build_writer_request(PLAN, "  \n", LOCKED, round_number=2, review=[FINDING]))
+        self.assertTrue(request.index("## Locked test files") < request.index("## Approved plan"))
+
     def test_without_locked_tests_the_list_says_none(self) -> None:
         self.assertIn("- (none)", build_writer_request(PLAN, REPORT, []))
 

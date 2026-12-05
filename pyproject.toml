@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batonworks"
-version = "0.15.0"
+version = "0.15.1"
 description = "Local config-driven MCP gateway for AI agents"
 requires-python = ">=3.12"
 # One locked environment serves the Hub and the Python children that borrow its venv (config.py). The launchers sync

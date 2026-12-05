@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from mcp.types import CallToolResult
 
@@ -19,8 +19,16 @@ class ApprovalError(RuntimeError):
     """The approved operation no longer matches what was stored."""
 
 
+class WriteExecutor(Protocol):
+    """Runs one approved write. `app` supplies it, so that `flow` holds no child access and does not know the hub runtime."""
+
+    async def __call__(self, name: str, arguments: dict[str, Any], *, request_id: str, agent_role: str | None) -> CallToolResult: ...
+
+
 class ApprovalMixin:
-    """Methods of `CompatJobs`. Relies on `store`, `runtime`, `_job_window`, `_tasks` and `_timers`."""
+    """Methods of `CompatJobs`. Relies on `store`, `execute_write`, `_job_window`, `_tasks` and `_timers`."""
+
+    execute_write: WriteExecutor
 
     async def list_pending_approvals(self) -> list[dict[str, Any]]:
         """List unapproved pending writes (admin channel only; never exposes raw values)."""
@@ -54,9 +62,7 @@ class ApprovalMixin:
             tool_name, arguments = await store_call(self.store.consume_approved_call, job_id)
             if tool_name != expected["tool_name"] or arguments != expected["arguments"]:
                 raise ApprovalError("Approved operation no longer matches its stored request")
-            result = await self.runtime.call_child_tool(
-                tool_name, arguments, request_id=f"job:{job_id}", client_name="investigation", agent_role=expected.get("agent"),
-            )
+            result = await self.execute_write(tool_name, arguments, request_id=f"job:{job_id}", agent_role=expected.get("agent"))
             await store_call(self._finish_approved_write, job_id, expected.get("agent"), tool_name, result)
         except asyncio.CancelledError:
             # The store write runs on a worker thread; shield keeps it going if the task is cancelled again.

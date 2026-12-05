@@ -13,6 +13,7 @@ from ..llm.config import AGENT_NAMES
 from .skill_file import TOOL_OUTPUT_SENTENCE, SkillFile, SkillFileError, parse_skill
 
 READERS = ("ticket", "source", "data", "runtime", "pr")
+CHILD_FAMILIES = ("jira", "source", "sql", "logs", "pr")  # the tool prefixes of the readers' children, one per reader (skills/)
 WRITES = {"analyst": "report", "test": "tests", "writer": "code"}  # every other agent writes nothing
 TEST_FORBIDDEN_INPUTS = ("evidence", "diff", "code")
 

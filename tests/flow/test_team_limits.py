@@ -106,6 +106,14 @@ class TeamScopeAndMaskingTest(unittest.IsolatedAsyncioTestCase):
             workflow = await self.team().plan(PlanRequest("run_1", "question", None, None, {}))
         self.assertEqual((workflow.project, workflow.env), ("billing", "prod"))
 
+    async def test_a_window_the_planner_made_up_is_dropped_and_one_the_user_wrote_stays(self) -> None:
+        window = {"window_start": "2026-12-04T09:00:00+07:00", "window_end": "2026-12-04T10:00:00+07:00"}
+        planned = Workflow("investigate", "orders", "dev", {"rcid": "r-1", **window})
+        for request, expected in (("errors in orders", {"rcid": "r-1"}), ("errors in orders on 2026-12-04 from 9am", {"rcid": "r-1", **window})):
+            with self.subTest(request), patch.object(team_module, "run_planner", AsyncMock(return_value=planned)):
+                workflow = await self.team().plan(PlanRequest("run_1", request, None, None, {}))
+            self.assertEqual(workflow.inputs, expected)
+
     async def test_the_redactor_masks_without_cutting_so_a_long_planner_input_is_not_shortened(self) -> None:
         redactor = self.team()._redactor()
         text = "x" * 200_000 + " SECRET"

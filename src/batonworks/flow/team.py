@@ -27,7 +27,7 @@ from ..runners.coding_cli import availability, run_writer
 from .budget import Budget, BudgetExceeded
 from .engine import AgentCall, AgentFn, AgentResult, Evidence, FollowUpRequest, PlanFailed, PlanRequest
 from .pipelines import DEFAULT_REPORT_STANDARD, Pipeline
-from .planner_contract import Workflow, WorkflowInvalid, fill_hints, parse_workflow
+from .planner_contract import Workflow, WorkflowInvalid, fill_hints, parse_workflow, supported_window
 
 SessionOpener = Callable[[str, str], AbstractAsyncContextManager[HubClient]]
 Redact = Callable[..., str]  # (text, limit=...) -> the text with the configured secrets and credentials masked
@@ -97,6 +97,7 @@ class Team:
                 )
             except PlannerExhausted as failure:
                 raise PlanFailed(_explanation(str(failure), request.pipelines)) from None
+        workflow = supported_window(workflow, request.request, self.limits.max_window_hours)  # never infer a window (FR-033)
         workflow = fill_hints(workflow, request_hints(request.request))
         return workflow.with_values(**request.inputs, **self._given(request))  # what the caller gave outranks what the Planner read
 

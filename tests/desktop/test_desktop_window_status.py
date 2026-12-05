@@ -170,7 +170,7 @@ class StatusWindowTest(unittest.TestCase):
         return self.next_snapshot
 
     def test_initial_window_is_checking_with_no_enabled_action(self) -> None:
-        self.assertEqual(self.window.windowTitle(), "batonworks")
+        self.assertEqual(self.window.windowTitle(), "batonworks Status")
         self.assertEqual(self.window.hub_row.text.text(), "Checking the Hub…")
         self.assertEqual(self.window.hub_row.glyph.property("tone"), "wait")
         self.assertFalse(self.window.start_button.isEnabled())

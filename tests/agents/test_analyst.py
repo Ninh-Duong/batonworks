@@ -139,9 +139,52 @@ class FinalizeReportTest(unittest.TestCase):
     def test_an_empty_answer_still_gives_every_section(self) -> None:
         self.assertEqual(self.finalize("").count("No finding."), 3)
 
-    def test_text_before_the_first_heading_is_kept_above_the_sections(self) -> None:
-        report = self.finalize("Intro line.\n\n## Summary\nDone.")
-        self.assertTrue(report.startswith("Intro line."))
+    def test_text_before_the_first_heading_is_kept_above_the_sections_and_checked_like_the_rest(self) -> None:
+        report = self.finalize("# Report\n\nIntro claim.\n\nCited claim [source-1a2b3c4d].\n\n## Summary\nDone [source-1a2b3c4d].")
+        self.assertTrue(report.startswith("# Report\n\n**Hypothesis:** Intro claim.\n\nCited claim [source-1a2b3c4d].\n\n## Summary"))
+
+    def test_a_prose_paragraph_without_a_known_citation_is_labeled_once_at_its_start(self) -> None:
+        report = self.finalize("## Summary\nThe retry is capped at three.\nIt also logs each attempt.\n\nWrong id [source-deadbeef].")
+        self.assertIn("**Hypothesis:** The retry is capped at three.\nIt also logs each attempt.\n\n**Hypothesis:** Wrong id [source-deadbeef].", report)
+        self.assertEqual(report.count("Hypothesis"), 2)
+
+    def test_a_wrapped_paragraph_or_bullet_is_supported_by_a_citation_on_any_of_its_lines(self) -> None:
+        report = self.finalize("## Summary\nThe retry is capped at three\nin core.py [source-1a2b3c4d].\n\n"
+                               "- The cap is read from the ticket\n  as written [ticket-5e6f7a8b]\n- uncited bullet\n  continued")
+        self.assertNotIn("Hypothesis:** The retry", report)
+        self.assertNotIn("Hypothesis:** The cap", report)
+        self.assertIn("- **Hypothesis:** uncited bullet\n  continued", report)
+
+    def test_a_table_row_without_a_known_citation_is_labeled_in_its_first_cell_and_the_rest_of_the_table_is_kept(self) -> None:
+        table = ("| File | Impact |\n| --- | :---: |\n| core.py | retry cap [source-1a2b3c4d] |\n| orders.py | breaks the batch job |\n"
+                 "| a.py | wrong id [source-deadbeef] |")
+        lines = self.finalize("## Summary\n" + table).splitlines()
+        self.assertIn("| File | Impact |", lines)
+        self.assertIn("| --- | :---: |", lines)
+        self.assertIn("| core.py | retry cap [source-1a2b3c4d] |", lines)
+        self.assertIn("| **Hypothesis:** orders.py | breaks the batch job |", lines)
+        self.assertIn("| **Hypothesis:** a.py | wrong id [source-deadbeef] |", lines)
+
+    def test_a_compact_table_keeps_its_header_and_rule_rows(self) -> None:
+        lines = self.finalize("## Summary\n|a|b|\n|---|---|\n|c|d|").splitlines()
+        self.assertEqual(lines[lines.index("## Summary") + 2:][:3], ["|a|b|", "|---|---|", "|**Hypothesis:** c|d|"])
+
+    def test_headings_blank_lines_rules_code_fences_questions_and_no_finding_need_no_citation(self) -> None:
+        text = ("## Summary\n### A deeper heading\n\n---\n\n```\nlog line with no citation\n```\n\n"
+                "Which environment is affected?\n- Is the cap per run?\n\nNo finding.\n")
+        report = self.finalize(text)
+        self.assertNotIn("Hypothesis", report)
+        self.assertIn("log line with no citation", report)
+
+    def test_a_statement_followed_by_a_question_is_still_a_claim(self) -> None:
+        report = self.finalize("## Summary\nThe cap breaks the batch job. Is that intended?")
+        self.assertIn("**Hypothesis:** The cap breaks the batch job. Is that intended?", report)
+
+    def test_a_bold_line_is_a_claim_unless_it_is_a_heading_the_model_wrote(self) -> None:
+        report = self.finalize("## Summary\n**All tests pass**\n## Appendix\ntext [source-1a2b3c4d]\n## What the code does\ncode [source-1a2b3c4d]")
+        self.assertIn("**Hypothesis:** **All tests pass**", report)
+        self.assertNotIn("Hypothesis:** **Appendix", report)
+        self.assertIn("\n**Appendix**\n", report)
 
 
 class RunAnalystTest(unittest.IsolatedAsyncioTestCase):
@@ -185,6 +228,7 @@ class RunAnalystTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.standard, "kb")
         self.assertNotIn("built-in", report.text)
         self.assertIn("- **Hypothesis:** claim", report.text)
+        self.assertIn("**Hypothesis:** ok", report.text)  # the summary is prose, and prose is checked too
 
     async def test_the_analyst_may_look_up_a_term_in_the_knowledge_base(self) -> None:
         hub = Hub()
