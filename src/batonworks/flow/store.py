@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-import uuid
 from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any, Protocol
@@ -160,43 +159,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
             self._set_detail_cache(None)
             self._connection.close()
 
-    def create_job(
-        self,
-        *,
-        project: str,
-        question: str,
-        env: str | None = None,
-        issue_key: str | None = None,
-        rcid: str | None = None,
-        state: str = "queued",
-        since: str | None = None,
-        until: str | None = None,
-    ) -> str:
-        if state not in {"queued", "awaiting_input"}:
-            raise ValueError("A new job must start queued or awaiting_input")
-        now = self._timestamp()
-        job_id = uuid.uuid4().hex
-        request = {
-            "project": project, "question": question, "env": env,
-            "issue_key": issue_key, "rcid": rcid, "since": since, "until": until,
-        }
-        with self._lock, self._connection:
-            self._connection.execute(
-                "INSERT INTO jobs(job_id,created_at,updated_at,state,request_blob,expires_at) VALUES(?,?,?,?,?,?)",
-                (job_id, now, now, state, self._seal(request), self._expiry(now)),
-            )
-            self._insert_event(job_id, "job.created", None, None, None, None, state)
-        return job_id
-
-    def get_request(self, job_id: str) -> dict[str, Any]:
-        with self._lock:
-            row = self._connection.execute("SELECT request_blob FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if row is None:
-                raise KeyError(job_id)
-            if row["request_blob"] is None:
-                raise KeyError("Job request details have expired")
-            return json.loads(self.protector.unprotect(row["request_blob"]).decode("utf-8"))
-
     def get_job(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             row = self._connection.execute(
@@ -206,16 +168,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
                 raise KeyError(job_id)
             return self._job_row(row)
 
-    def list_jobs(self, *, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
-        if not 1 <= limit <= 500 or offset < 0:
-            raise ValueError("Job list page must use limit 1..500 and non-negative offset")
-        with self._lock:
-            rows = self._connection.execute(
-                "SELECT job_id,created_at,updated_at,state,summary_blob FROM jobs ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (limit, offset),
-            ).fetchall()
-            return [self._job_row(row) for row in rows]
-
     def list_job_ids_by_state(self, state: str) -> list[str]:
         if state not in JOB_STATES:
             raise ValueError("Unknown job state")
@@ -224,12 +176,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
                 "SELECT job_id FROM jobs WHERE state=? ORDER BY created_at", (state,),
             ).fetchall()
             return [row["job_id"] for row in rows]
-
-    def count_jobs_by_state(self, state: str) -> int:
-        if state not in JOB_STATES:
-            raise ValueError("Unknown job state")
-        with self._lock:
-            return self._connection.execute("SELECT COUNT(*) FROM jobs WHERE state=?", (state,)).fetchone()[0]
 
     def save_summary(self, job_id: str, summary: str) -> None:
         now = self._timestamp()
@@ -357,35 +303,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
             self._insert_event(job_id, event, agent, tool, duration_ms, previous, state)
             if state in TERMINAL_STATES:
                 self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
-
-    def create_pending_call(
-        self,
-        job_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        *,
-        ttl: timedelta = timedelta(minutes=10),
-        agent: str | None = None,
-    ) -> None:
-        now = self._timestamp()
-        expires_at = (datetime.fromisoformat(now) + ttl).isoformat()
-        if ttl <= timedelta(0):
-            raise ValueError("Approval lifetime must be positive")
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if row is None:
-                raise KeyError(job_id)
-            if row["state"] != "running":
-                raise ValueError("An approval call can be created only for a running job")
-            self._connection.execute(
-                "INSERT INTO pending_calls(job_id,tool_name,agent,arguments_blob,code_hash,expires_at) VALUES(?,?,?,?,?,?)",
-                # ponytail: the code_hash column is kept (written empty) to avoid a schema migration.
-                (job_id, tool_name, agent, self._seal(arguments), "", expires_at),
-            )
-            self._connection.execute(
-                "UPDATE jobs SET state='awaiting_approval',updated_at=? WHERE job_id=?", (now, job_id)
-            )
-            self._insert_event(job_id, "job.awaiting_approval", agent, tool_name, None, "running", "awaiting_approval")
 
     def get_pending_call(self, job_id: str, *, include_arguments: bool = False) -> dict[str, Any] | None:
         with self._lock:

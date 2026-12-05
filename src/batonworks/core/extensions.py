@@ -31,7 +31,7 @@ KNOWN_EXTENSIONS = frozenset({ACTIVITY_UI, BITNET})
 STATUS_FLAGS = {ACTIVITY_UI: "activityUi", BITNET: "bitnet"}
 LAUNCH_FILE = PRIVATE_ROOT / "launch.json"
 
-ProcessingOperation = Literal["plan", "child_call", "condense", "job_plan", "local_summary"]
+ProcessingOperation = Literal["plan", "child_call", "condense"]
 ProcessingState = Literal["started", "succeeded", "failed", "fallback"]
 ProcessingSource = Literal["bitnet", "rules", "child", "cache", "fallback", "local"]
 ProcessingError = Literal["timeout", "unavailable", "cancelled", "tool_error", "unexpected"]
@@ -150,20 +150,6 @@ class Condensed:
 
 class ResultCondenser(Protocol):
     async def condense(self, text: str, task: str | None) -> Condensed | None: ...
-
-
-class ObservedCondenser:
-    """Observe specialist condensation through the same core-neutral contract."""
-
-    def __init__(self, condenser: ResultCondenser, observer: ProcessingObserver) -> None:
-        self.condenser, self.observer = condenser, observer
-
-    async def condense(self, text: str, task: str | None) -> Condensed | None:
-        return await processing_step(self.observer, "condense", self.condenser.condense(text, task))
-
-
-class DraftSummarizer(Protocol):
-    async def summarize(self, question: str, findings: list[dict[str, Any]]) -> str | None: ...
 
 
 class CallObserver(Protocol):

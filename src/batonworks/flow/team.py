@@ -192,7 +192,7 @@ class Team:
     async def _writer(self, call: AgentCall) -> AgentResult:
         """One Writer round: the coding CLI changes the files in the worktree. Its words are kept in the step, shown to nobody else."""
         request = build_writer_request(
-            str(call.inputs.get("plan") or ""), "", list(call.inputs.get("tests", [])), round_number=int(call.inputs.get("round", 1)),
+            str(call.inputs.get("plan") or ""), list(call.inputs.get("tests", [])), round_number=int(call.inputs.get("round", 1)),
             review=list(call.inputs.get("review", [])), check_failures=str(call.inputs.get("check_failures") or ""),
         )
         ran = await run_writer(self.writer_runner or "", request, Path(call.inputs["worktree"]), model=self.writer_model,

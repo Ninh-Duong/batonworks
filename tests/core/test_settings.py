@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import fields
 from pathlib import Path
 from unittest.mock import patch
 
 from batonworks.core import config
 from batonworks.core.config import ConfigError
-from batonworks.core.settings import BatchSettings, BitnetSettings, JobSettings, Settings, load_settings, parse_settings
+from batonworks.core.settings import (
+    RETIRED_SETTINGS, BatchSettings, BitnetSettings, JobSettings, Settings, load_settings, parse_settings,
+)
 
 
 class SettingsTest(unittest.TestCase):
@@ -31,14 +34,14 @@ class SettingsTest(unittest.TestCase):
     def test_camel_case_keys_override_only_what_they_name(self) -> None:
         settings = parse_settings({
             "http": {"port": 9000, "shutdownDrainSeconds": 5},
-            "jobs": {"maxActive": 3, "approvalCodeMinutes": 2.5, "maxWindowHours": 72},
+            "jobs": {"maxActive": 3, "retentionDays": 7, "maxWindowHours": 72},
             "batch": {"maxCalls": 4},
             "logs": {"backups": 0},
             "bitnet": {"condenseMinChars": 8000, "threads": 0},
         })
         self.assertEqual((settings.http.port, settings.http.shutdown_drain_seconds), (9000, 5.0))
         self.assertIsInstance(settings.http.shutdown_drain_seconds, float)
-        self.assertEqual(settings.jobs, JobSettings(max_active=3, approval_code_minutes=2.5, max_window_hours=72))
+        self.assertEqual(settings.jobs, JobSettings(max_active=3, retention_days=7, max_window_hours=72))
         self.assertEqual(settings.batch, BatchSettings(max_calls=4))
         self.assertEqual(settings.logs.backups, 0)
         self.assertEqual(settings.bitnet, BitnetSettings(condense_min_chars=8000, threads=0))
@@ -68,9 +71,9 @@ class SettingsTest(unittest.TestCase):
             with patch.object(config, "PRIVATE_ROOT", root), patch.dict(config.os.environ, {}, clear=False):
                 config.os.environ.pop("BATONWORKS_CONFIG", None)
                 self.assertEqual(load_settings(root / "hub.json"), Settings())  # no file: defaults
-                (root / "hub.json").write_text("﻿" + json.dumps({"version": 1, "settings": {"jobs": {"maxQueued": 5}}}),
+                (root / "hub.json").write_text("﻿" + json.dumps({"version": 1, "settings": {"jobs": {"maxActive": 5}}}),
                                                encoding="utf-8")
-                self.assertEqual(load_settings(root / "hub.json").jobs.max_queued, 5)
+                self.assertEqual(load_settings(root / "hub.json").jobs.max_active, 5)
                 (root / "hub.json").write_text(json.dumps({"version": 1, "settings": []}), encoding="utf-8")
                 with self.assertRaises(ConfigError):
                     load_settings(root / "hub.json")
@@ -140,6 +143,68 @@ class SettingsTest(unittest.TestCase):
         for message, raw in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ConfigError, message.replace(".", r"\.")):
                 parse_settings(raw)
+
+
+class RetiredSettingsTest(unittest.TestCase):
+    LOGGER = "batonworks.core.settings"
+
+    def test_every_retired_key_loads_with_defaults_and_a_warning_that_names_only_the_key(self) -> None:
+        for group, keys in RETIRED_SETTINGS.items():
+            for key in keys:
+                with self.subTest(setting=f"{group}.{key}"), self.assertLogs(self.LOGGER, "WARNING") as logs:
+                    self.assertEqual(parse_settings({group: {key: 987654}}), Settings())
+                self.assertEqual(len(logs.records), 1)
+                message = logs.records[0].getMessage()
+                self.assertEqual(message, f"setting {group}.{key} is no longer used; remove it")
+                self.assertNotIn("987654", message)
+
+    def test_the_retired_keys_load_from_a_hub_config_file_beside_live_ones(self) -> None:
+        raw = {"jobs": {"maxQueued": 5, "approvalCodeMinutes": "soon", "coordinatorSummaryChars": 1, "maxActive": 3},
+               "bitnet": {"summaryInputChars": 1, "summaryOutputTokens": 2, "summaryTimeoutSeconds": 3, "threads": 2}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "hub.json").write_text(json.dumps({"version": 1, "settings": raw}), encoding="utf-8")
+            with patch.object(config, "PRIVATE_ROOT", root), self.assertLogs(self.LOGGER, "WARNING") as logs:
+                settings = load_settings(root / "hub.json")
+        self.assertEqual(settings, Settings(jobs=JobSettings(max_active=3), bitnet=BitnetSettings(threads=2)))
+        self.assertEqual(len(logs.records), 6)
+
+    def test_a_config_without_retired_keys_logs_nothing(self) -> None:
+        with self.assertNoLogs(self.LOGGER, "WARNING"):
+            parse_settings({"jobs": {"maxActive": 3}, "bitnet": {"threads": 2}})
+
+    def test_an_unknown_or_misspelled_key_still_fails_even_beside_a_retired_one(self) -> None:
+        cases = {
+            "Unknown setting: settings.jobs.maxQueue": {"jobs": {"maxQueued": 5, "maxQueue": 5}},
+            "Unknown setting: settings.bitnet.summaryChars": {"bitnet": {"summaryInputChars": 1, "summaryChars": 1}},
+        }
+        for message, raw in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ConfigError, message.replace(".", r"\.")), \
+                    self.assertLogs(self.LOGGER, "WARNING"):
+                parse_settings(raw)
+
+    def test_a_retired_key_is_accepted_only_in_its_own_group(self) -> None:
+        with self.assertRaisesRegex(ConfigError, r"Unknown setting: settings\.http\.maxQueued"):
+            parse_settings({"http": {"maxQueued": 5}})
+        with self.assertRaisesRegex(ConfigError, r"Unknown setting: settings\.bitnet\.maxQueued"):
+            parse_settings({"bitnet": {"maxQueued": 5}})
+
+    def test_other_validation_is_unchanged_beside_a_retired_key(self) -> None:
+        with self.assertRaisesRegex(ConfigError, r"settings\.jobs\.maxActive must be a whole number"), \
+                self.assertLogs(self.LOGGER, "WARNING"):
+            parse_settings({"jobs": {"maxQueued": 5, "maxActive": 2.5}})
+
+    def test_the_removed_fields_no_longer_exist(self) -> None:
+        removed = {JobSettings: ("max_queued", "approval_code_minutes", "coordinator_summary_chars"),
+                   BitnetSettings: ("summary_input_chars", "summary_output_tokens", "summary_timeout_seconds")}
+        for cls, names in removed.items():
+            present = {item.name for item in fields(cls)}
+            for name in names:
+                with self.subTest(field=f"{cls.__name__}.{name}"):
+                    self.assertNotIn(name, present)
+                    self.assertFalse(hasattr(cls(), name))
+        # the readers' own coordinator keys stay
+        self.assertEqual(JobSettings().coordinator_input_chars, 12000)
 
 
 if __name__ == "__main__":

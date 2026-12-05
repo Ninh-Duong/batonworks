@@ -176,9 +176,6 @@ class RunnerFlagsTest(unittest.TestCase):
         self.assertEqual(args[0], "exec")
         self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
 
-    def test_only_the_claude_flags_are_marked_verified(self) -> None:
-        self.assertEqual({name: spec.verified for name, spec in RUNNERS.items()}, {"claude-code": True, "codex": False})
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,6 @@ class RunnerSpec:
     program: str
     args: tuple[str, ...]  # fixed flags; the prompt is not among them, it is sent on stdin
     model_flag: str
-    verified: bool  # the flags were checked against the installed CLI's --help (specs 011, research R3)
 
 
 RUNNERS: dict[str, RunnerSpec] = {
@@ -34,16 +33,14 @@ RUNNERS: dict[str, RunnerSpec] = {
             "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
         ),
         model_flag="--model",
-        verified=True,
     ),
-    # NOT verified: codex is not installed on the machine where this was written. The flags are the documented
-    # non-interactive form (`codex exec`, prompt read from stdin when none is given, workspace-write sandbox, the
-    # working directory is the process directory). Check them against `codex exec --help` before relying on it.
+    # Not verified against a real run: codex is not installed on the machine where this was written. The flags are the
+    # documented non-interactive form (`codex exec`, prompt read from stdin when none is given, workspace-write sandbox,
+    # the working directory is the process directory). Check them against `codex exec --help` before relying on it.
     "codex": RunnerSpec(
         program="codex",
         args=("exec", "--sandbox", "workspace-write"),
         model_flag="--model",
-        verified=False,
     ),
 }
 

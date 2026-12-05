@@ -3,12 +3,15 @@
     "settings": {"http": {"port": 8765}, "jobs": {"maxActive": 3}, "logs": {"maxBytes": 10485760}}
 
 A missing group or key keeps its default. An unknown group or key, or a value of the wrong type or out of
-range, stops the Hub with a ConfigError that names it, so a typo never silently keeps a default. Keys are
-camelCase, like the rest of the Hub config. The values are passed to the objects that use them when the
-service (or the stdio Hub) starts; modules never read this file themselves.
+range, stops the Hub with a ConfigError that names it, so a typo never silently keeps a default. The one
+exception is a key in RETIRED_SETTINGS: a setting that was removed is ignored and logged once as a warning
+that names the key (never its value), so an existing config still loads. Keys are camelCase, like the rest
+of the Hub config. The values are passed to the objects that use them when the service (or the stdio Hub)
+starts; modules never read this file themselves.
 """
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field, fields
@@ -19,6 +22,8 @@ from typing import Any
 MAX_ACTIVITY_OFFSET = 1_000_000
 
 from .config import ConfigError, settings_block
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -92,12 +97,9 @@ class ResultsSettings:
 @dataclass(frozen=True)
 class JobSettings:
     max_active: int = 2
-    max_queued: int = 20
     max_job_seconds: float = 15 * 60
     max_child_calls: int = 30
     retention_days: int = 30
-    # Kept so an existing hub.json still loads (jobs.approvalCodeMinutes): nothing reads it any more.
-    approval_code_minutes: float = 10.0
     max_window_hours: int = 168
     # The time a run keeps after its budget ends to close with a report (the key keeps its old name), and the readers' rounds.
     coordinator_seconds: float = 90.0
@@ -109,11 +111,9 @@ class JobSettings:
     # The model provider: the request timeout and the output budget of each call.
     provider_timeout_seconds: float = 60.0
     provider_output_tokens: int = 2048
-    # The input and output budget of the Analyst and the Code reviewer (the keys keep their old coordinator names);
-    # coordinator_summary_chars is read by nothing any more.
+    # The input and output budget of the Analyst and the Code reviewer (the keys keep their old coordinator names).
     coordinator_input_chars: int = 12000
     coordinator_output_tokens: int = 1200
-    coordinator_summary_chars: int = 4000
     # The default page size of hub__get_job_detail and the longest question hub__submit_issue accepts.
     detail_page_limit: int = 2000
     question_max_chars: int = 5000
@@ -203,10 +203,6 @@ class BitnetSettings:
     sidecar_context_tokens: int = 4096
     sidecar_health_seconds: float = 0.5
     sidecar_recheck_seconds: float = 1.0
-    # The draft summary: input budget, output budget, and the time it may take.
-    summary_input_chars: int = 10000
-    summary_output_tokens: int = 400
-    summary_timeout_seconds: float = 30.0
     # How long a stop waits for an install to end at its next chunk, and the size of the chunks the condenser reads.
     setup_wait_seconds: float = 5.0
     condense_chunk_chars: int = 10000
@@ -257,6 +253,12 @@ _MAXIMUMS = {
 }
 # The old `jobs` keys that the `flow` keys replace. A `jobs` key is used when its `flow` key is not set, for one release.
 _FLOW_ALIASES = {"maxSeconds": "maxJobSeconds", "maxCalls": "maxChildCalls", "maxRoundsPerAgent": "specialistMaxRounds"}
+# Settings that were removed (group -> JSON keys). A config that still holds one loads: the key is ignored and
+# a warning names it. Documented in docs/settings.md ("Retired settings"); an unknown key still fails.
+RETIRED_SETTINGS = {
+    "jobs": ("maxQueued", "approvalCodeMinutes", "coordinatorSummaryChars"),
+    "bitnet": ("summaryInputChars", "summaryOutputTokens", "summaryTimeoutSeconds"),
+}
 # Text settings and the values each accepts.
 _CHOICES = {
     ("policy", "mode"): ("enforce", "warn", "off"),
@@ -295,7 +297,16 @@ def _flow_block(raw: dict[str, Any]) -> Any:
     return {**{key: jobs[old] for key, old in _FLOW_ALIASES.items() if old in jobs}, **flow}
 
 
+def _without_retired(group: str, raw: dict[str, Any]) -> dict[str, Any]:
+    """`raw` without the retired keys of the group, each warned about by name once."""
+    retired = [key for key in RETIRED_SETTINGS.get(group, ()) if key in raw]
+    for key in retired:
+        _LOG.warning("setting %s.%s is no longer used; remove it", group, key)
+    return {key: value for key, value in raw.items() if key not in retired}
+
+
 def _parse_group(group: str, cls: type, raw: dict[str, Any]) -> Any:
+    raw = _without_retired(_camel(group), raw)
     keys = {_camel(item.name): item for item in fields(cls)}
     unknown = sorted(set(raw) - set(keys))
     if unknown:

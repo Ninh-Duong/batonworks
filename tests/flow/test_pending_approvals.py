@@ -22,6 +22,7 @@ from batonworks.flow.approvals import ApprovalMixin
 from batonworks.flow.compat_jobs import CompatJobs
 from batonworks.flow.store import JobStore
 from tests.helpers.fakes import FakeProtector
+from tests.helpers.legacy_jobs import insert_legacy_job, insert_legacy_pending_call
 
 WRITE_TOOL = "jira__sync_ticket"
 WRITE_ARGUMENTS = {"issue_key": "EX-1", "force": True}
@@ -73,9 +74,9 @@ class ApprovalTestCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.jobs.close)
 
     def pending_write(self, question: str = "sync the ticket") -> str:
-        job_id = self.store.create_job(project="orders", question=question, env="dev")
+        job_id = insert_legacy_job(self.store, project="orders", question=question, env="dev")
         self.store.transition_job(job_id, "running", event="job.started")
-        self.store.create_pending_call(job_id, WRITE_TOOL, WRITE_ARGUMENTS, agent="ticket")
+        insert_legacy_pending_call(self.store, job_id, WRITE_TOOL, WRITE_ARGUMENTS, agent="ticket")
         return job_id
 
     async def decide(self, job_id: str, *, approve: bool) -> dict:
@@ -150,12 +151,12 @@ class ListAndRejectTest(ApprovalTestCase):
 class RestartTest(ApprovalTestCase):
     async def test_restart_settles_expired_approvals_and_times_out_the_younger_ones(self) -> None:
         start = self.now
-        old = self.store.create_job(project="orders", question="old", env="dev")
+        old = insert_legacy_job(self.store, project="orders", question="old", env="dev")
         self.now = start + timedelta(minutes=10)
-        young = self.store.create_job(project="orders", question="young", env="dev")
+        young = insert_legacy_job(self.store, project="orders", question="young", env="dev")
         for job_id in (old, young):
             self.store.transition_job(job_id, "running", event="job.started")
-            self.store.create_pending_call(job_id, WRITE_TOOL, WRITE_ARGUMENTS)
+            insert_legacy_pending_call(self.store, job_id, WRITE_TOOL, WRITE_ARGUMENTS)
         self.now = start + timedelta(minutes=24, seconds=59.9)
         waiting = self.jobs.watch_pending_approvals()
         self.assertEqual(waiting, 1)

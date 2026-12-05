@@ -156,8 +156,6 @@
   "desktop.processing.operation.plan": "Planning",
   "desktop.processing.operation.child_call": "Calling tool",
   "desktop.processing.operation.condense": "Condensing result",
-  "desktop.processing.operation.job_plan": "Planning investigation",
-  "desktop.processing.operation.local_summary": "Local summary",
   "desktop.processing.state.started": "started",
   "desktop.processing.state.succeeded": "done",
   "desktop.processing.state.failed": "failed",

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from batonworks.flow.run_store import GATE_CHANNELS, GATES, RUN_STATES, RUN_TRANSITIONS
 from batonworks.flow.store import JobStore
+from tests.helpers.legacy_jobs import insert_legacy_job
 
 SECRET = "plain-text-secret-marker"
 
@@ -191,7 +192,7 @@ class RunStoreTest(unittest.TestCase):
             self.store.list_runs(state="flying")
 
     def test_a_run_started_through_a_job_keeps_the_job_id(self) -> None:
-        job_id = self.store.create_job(project="orders", question="why", env="dev")
+        job_id = insert_legacy_job(self.store, project="orders", question="why", env="dev")
         run_id = self.new_run(job_id=job_id)
         self.assertEqual(self.store.get_run(run_id)["job_id"], job_id)
 
@@ -326,7 +327,7 @@ class RunStoreTest(unittest.TestCase):
             self.assertEqual(self.raw(f"SELECT COUNT(*) FROM {table}"), [(0,)])
 
     def test_the_existing_job_retention_is_unchanged(self) -> None:
-        job_id = self.store.create_job(project="orders", question="why", env="dev")
+        job_id = insert_legacy_job(self.store, project="orders", question="why", env="dev")
         self.clock.now += timedelta(days=31)
         self.assertEqual(self.store.purge_expired(), 1)
         with self.assertRaises(KeyError):

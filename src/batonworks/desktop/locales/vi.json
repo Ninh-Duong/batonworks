@@ -156,8 +156,6 @@
   "desktop.processing.operation.plan": "Lập kế hoạch",
   "desktop.processing.operation.child_call": "Gọi công cụ",
   "desktop.processing.operation.condense": "Rút gọn kết quả",
-  "desktop.processing.operation.job_plan": "Lập kế hoạch điều tra",
-  "desktop.processing.operation.local_summary": "Tóm tắt cục bộ",
   "desktop.processing.state.started": "đang chạy",
   "desktop.processing.state.succeeded": "hoàn tất",
   "desktop.processing.state.failed": "thất bại",

@@ -14,7 +14,7 @@ The values an operator may want to change live in one optional `settings` object
 ```
 
 - **Every group and key is optional.** A missing one keeps its default.
-- **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/batonworks.jsonl` names the key, so a typo never silently keeps a default.
+- **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/batonworks.jsonl` names the key, so a typo never silently keeps a default. The one exception is a [retired setting](#retired-settings).
 - A legacy top-level `dashboard` settings object is ignored; the browser website and its pairing sessions have been removed.
 - Keys are camelCase, like the rest of the Hub config.
 - **Whole numbers:** a key whose default is a whole number takes only whole numbers.
@@ -52,11 +52,9 @@ The values an operator may want to change live in one optional `settings` object
 | `activity` | `queueLimit` | `10000` | Events the recorder holds while it waits to write; more are dropped and counted. |
 | `activity` | `streamKeepaliveSeconds` | `15` | Seconds without an event before the activity stream sends a keep-alive comment. |
 | `jobs` | `maxActive` | `2` | Investigations that run at the same time. The engine refuses a new one while this many are working, and `hub__submit_issue` answers `The investigation queue is full: ...`; there is no queue. A run that waits for input or for the final choice does not count. |
-| `jobs` | `maxQueued` | `20` | No effect: the job queue is gone. The key is still accepted so an existing config loads. |
 | `jobs` | `maxJobSeconds` | `900` | The time window of one investigation; read as `flow.maxSeconds` when that key is not set. It is also how long after its creation a pending write that an earlier version left can wait for approval. |
 | `jobs` | `maxChildCalls` | `30` | Child tool calls one investigation may make; read as `flow.maxCalls` when that key is not set. |
 | `jobs` | `retentionDays` | `30` | Days finished jobs and runs and their encrypted evidence are kept. |
-| `jobs` | `approvalCodeMinutes` | `10` | No effect now: agents create no pending writes, so nothing reads it. The name is legacy and kept for compatibility: no approval code exists any more. |
 | `jobs` | `maxWindowHours` | `168` | Longest `since` to `until` span accepted in a plan or investigation job (in hours). |
 | `jobs` | `coordinatorSeconds` | `90` | Time the Analyst gets, after a run's time or call budget ran out, to write the closing report from what exists. |
 | `jobs` | `specialistMaxRounds` | `8` | Model rounds one agent may take before it stops; read as `flow.maxRoundsPerAgent` when that key is not set. |
@@ -67,7 +65,6 @@ The values an operator may want to change live in one optional `settings` object
 | `jobs` | `providerOutputTokens` | `2048` | Output budget of one model call made by the Planner or a reader. |
 | `jobs` | `coordinatorInputChars` | `12000` | Characters of the findings the Analyst reads, and of the diff the Code reviewer reads (and the redaction limit of that payload). |
 | `jobs` | `coordinatorOutputTokens` | `1200` | Output budget of the Analyst's and the Code reviewer's answer. |
-| `jobs` | `coordinatorSummaryChars` | `4000` | No effect now: nothing reads it. The key is still accepted so an existing config loads. |
 | `jobs` | `detailPageLimit` | `2000` | Default page size of `hub__get_job_detail` when the caller gives no `limit`. |
 | `jobs` | `questionMaxChars` | `5000` | Longest question `hub__submit_issue` accepts (and the longest request `flow__start` accepts). |
 | `kb` | `maxFileBytes` | `262144` (256 KiB) | Largest file `kb__search` reads; a bigger one is skipped there, and `kb__read` still pages through it. |
@@ -110,11 +107,17 @@ The values an operator may want to change live in one optional `settings` object
 | `bitnet` | `sidecarContextTokens` | `4096` | Context window, in tokens, that llama-server starts with. |
 | `bitnet` | `sidecarHealthSeconds` | `0.5` | Timeout of one health check while the sidecar starts. |
 | `bitnet` | `sidecarRecheckSeconds` | `1` | Timeout of the health check that runs while the sidecar is up. |
-| `bitnet` | `summaryInputChars` | `10000` | Characters of findings the draft summary reads. No effect now: nothing calls the draft summarizer. |
-| `bitnet` | `summaryOutputTokens` | `400` | Output budget of the draft summary. No effect now: nothing calls the draft summarizer. |
-| `bitnet` | `summaryTimeoutSeconds` | `30` | Time budget of the draft summary call. No effect now: nothing calls the draft summarizer. |
 | `bitnet` | `setupWaitSeconds` | `5` | How long a stop waits for a running BitNet install to end at its next chunk. |
 | `bitnet` | `condenseChunkChars` | `10000` | Characters per chunk the BitNet condenser sends to the model. |
+
+## Retired settings
+
+A setting that nothing reads any more is removed from the tables above and listed in `RETIRED_SETTINGS` in `src/batonworks/core/settings.py`. A config that still holds one loads: the key is ignored, and the Hub logs one warning per key at start (`setting <group>.<key> is no longer used; remove it`, never the value). Remove the key from `config/private/hub.json` when you see it. A key that is not in the tables and not in this list is still refused.
+
+- `jobs.maxQueued`: there is no job queue; a new run is refused while `jobs.maxActive` runs are working.
+- `jobs.approvalCodeMinutes`: no approval code exists any more.
+- `jobs.coordinatorSummaryChars`: nothing reads it.
+- `bitnet.summaryInputChars`, `bitnet.summaryOutputTokens`, and `bitnet.summaryTimeoutSeconds`: the draft summarizer is gone.
 
 ## What stays in code
 

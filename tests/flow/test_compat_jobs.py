@@ -27,6 +27,7 @@ from batonworks.flow.store import JobStore
 from batonworks.hub.server import HubRuntime, create_mcp_server
 from batonworks.llm.config import AGENT_NAMES, AgentConfig
 from batonworks.llm.providers import ModelToolCall, ModelTurn
+from tests.helpers.legacy_jobs import insert_legacy_job
 from tests.helpers.runs import Clock, FakeProtector
 
 WAIT = 15
@@ -406,7 +407,7 @@ class SecretsTest(JobCase):
 class LegacyJobsTest(JobCase):
     async def test_a_job_an_earlier_version_stored_can_still_be_read_and_cancelled(self) -> None:
         self.build()
-        old = self.store.create_job(project="orders", question="old", env="dev")
+        old = insert_legacy_job(self.store, project="orders", question="old", env="dev")
         self.store.transition_job(old, "running", event="job.started")
         self.store.append_event(old, "tool.call.succeeded", agent="logs", tool="logs__query", source_id="logs-1")
         self.store.save_encrypted_result(old, "logs-1", {"rows": 1})
@@ -421,14 +422,14 @@ class LegacyJobsTest(JobCase):
 
     async def test_input_for_an_old_job_says_to_submit_it_again(self) -> None:
         self.build()
-        old = self.store.create_job(project="orders", question="old", state="awaiting_input")
+        old = insert_legacy_job(self.store, project="orders", question="old", state="awaiting_input")
         self.assertIn("Submit the investigation again", await self.refused("hub__provide_job_input", job_id=old, env="dev"))
 
     async def test_old_queued_and_waiting_jobs_end_as_failed_at_start_and_running_ones_are_left_alone(self) -> None:
         jobs = self.build()
-        queued = self.store.create_job(project="orders", question="q", env="dev")
-        waiting = self.store.create_job(project="orders", question="w", state="awaiting_input")
-        running = self.store.create_job(project="orders", question="r", env="dev")
+        queued = insert_legacy_job(self.store, project="orders", question="q", env="dev")
+        waiting = insert_legacy_job(self.store, project="orders", question="w", state="awaiting_input")
+        running = insert_legacy_job(self.store, project="orders", question="r", env="dev")
         self.store.transition_job(running, "running", event="job.started")
         self.assertEqual(jobs.settle_legacy_jobs(), 2)
         for job_id in (queued, waiting):

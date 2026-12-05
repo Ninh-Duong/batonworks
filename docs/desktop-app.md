@@ -345,7 +345,7 @@ The app's own keys:
 - `desktop.bitnet.state.{not_installed,off,installing,starting,ready,restarting,unavailable,stopped}`
 - `desktop.usage.{line,detail,now,justNow,minutesAgo}`
 - `desktop.processing.{line,sourceLine}`
-- `desktop.processing.operation.{plan,child_call,condense,job_plan,local_summary}`
+- `desktop.processing.operation.{plan,child_call,condense}`
 - `desktop.processing.state.{started,succeeded,failed,fallback}`
 - `desktop.processing.source.{bitnet,rules,child,cache,fallback,local}`
 

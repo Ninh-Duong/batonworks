@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 from tests.helpers.fakes import FakeProtector
+from tests.helpers.legacy_jobs import insert_legacy_job, insert_legacy_pending_call
 
 
 class ApprovalStoreTest(unittest.TestCase):
@@ -17,7 +18,7 @@ class ApprovalStoreTest(unittest.TestCase):
         self.store = JobStore(
             Path(self.temp.name) / "jobs.sqlite3", protector=FakeProtector(), clock=lambda: self.now,
         )
-        self.job_id = self.store.create_job(project="orders", question="write")
+        self.job_id = insert_legacy_job(self.store, project="orders", question="write")
         self.store.transition_job(self.job_id, "running", event="job.started")
 
     def tearDown(self) -> None:
@@ -25,8 +26,8 @@ class ApprovalStoreTest(unittest.TestCase):
         self.temp.cleanup()
 
     def test_admin_approval_is_one_time_and_bound_to_exact_pending_call(self) -> None:
-        self.store.create_pending_call(
-            self.job_id, "logs__export_openobserve_logs", {"env": "prod", "org": "safe-test"}, agent="logs",
+        insert_legacy_pending_call(
+            self.store, self.job_id, "logs__export_openobserve_logs", {"env": "prod", "org": "safe-test"}, agent="logs",
         )
         self.assertEqual(self.store.get_pending_call(self.job_id)["agent"], "logs")
         self.assertTrue(self.store.approve_pending_call(self.job_id))
@@ -37,16 +38,16 @@ class ApprovalStoreTest(unittest.TestCase):
         ))
 
     def test_expired_approval_is_not_accepted(self) -> None:
-        self.store.create_pending_call(self.job_id, "jira__sync_ticket", {"issue_key": "EX-1"})
+        insert_legacy_pending_call(self.store, self.job_id, "jira__sync_ticket", {"issue_key": "EX-1"})
         self.now += timedelta(minutes=11)
         self.assertFalse(self.store.approve_pending_call(self.job_id))
         self.assertEqual(self.store.get_job(self.job_id)["state"], "awaiting_approval")
 
     def test_restart_expires_approval_waits_older_than_the_job_window(self) -> None:
-        self.store.create_pending_call(self.job_id, "jira__sync_ticket", {"issue_key": "EX-1", "force": True})
-        young = self.store.create_job(project="orders", question="young")
+        insert_legacy_pending_call(self.store, self.job_id, "jira__sync_ticket", {"issue_key": "EX-1", "force": True})
+        young = insert_legacy_job(self.store, project="orders", question="young")
         self.store.transition_job(young, "running", event="job.started")
-        self.store.create_pending_call(young, "jira__sync_ticket", {"issue_key": "EX-2", "force": True})
+        insert_legacy_pending_call(self.store, young, "jira__sync_ticket", {"issue_key": "EX-2", "force": True})
 
         self.now += timedelta(minutes=10)
         self.assertEqual(self.store.expire_awaiting_approval(timedelta(minutes=15)), [])

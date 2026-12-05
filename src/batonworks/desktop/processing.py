@@ -15,7 +15,7 @@ from . import status, usage
 from .stream import STREAM_ERRORS, StreamController
 from .connection import load_connection
 
-OPERATIONS = frozenset({"plan", "child_call", "condense", "job_plan", "local_summary"})
+OPERATIONS = frozenset({"plan", "child_call", "condense"})
 STATES = frozenset({"started", "succeeded", "failed", "fallback"})
 SOURCES = frozenset({"bitnet", "rules", "child", "cache", "fallback", "local"})
 ERRORS = frozenset({"timeout", "unavailable", "cancelled", "tool_error", "unexpected"})

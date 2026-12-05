@@ -37,6 +37,7 @@ class ProcessingTest(unittest.TestCase):
 
     def test_unknown_malformed_and_content_bearing_fields_are_not_retained(self):
         for data in [dict(event(), sequence=True), dict(event(), operation="unknown"),
+                     dict(event(), operation="job_plan"), dict(event(), operation="local_summary"),
                      dict(event(), state="unknown"), dict(event(), operation=[]),
                      dict(event(), state={}), dict(event(), source=[]), dict(event(), error_code=[]), dict(event(), source="unknown"),
                      dict(event(), at="invalid"), dict(event(), duration_ms=-1),
