@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from batonworks.ops import migrate
 from batonworks.ops.migrate import CHANGED, DONE, MANUAL
-from tests.helpers.profile import OLD_ROOT, SECRET, build_old_profile, snapshot
+from tests.helpers.profile import OLD_CHILD_CONFIG, OLD_ROOT, SECRET, build_old_profile, snapshot
 
 NEW_ROOT = OLD_ROOT.replace("mcp-hub", "batonworks")
 
@@ -33,10 +33,13 @@ class MigrateTest(unittest.TestCase):
     def read_json(self, path: Path) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def child_config(self, name: str = "mcp-jira-sync", root: Path | None = None) -> Path:
+        return (root or self.profile.repo_root) / "config" / "private" / "mcps" / f"{name}.json"
+
     def test_first_run_changes_every_item_and_backs_up_each_edited_file(self) -> None:
         items = migrate.migrate(self.profile)
         self.assertEqual(statuses(items), {CHANGED})
-        self.assertEqual(len(items), 19)
+        self.assertEqual(len(items), 20)
         for backup in (".claude.json", ".claude/settings.json", ".claude/CLAUDE.md", ".codex/config.toml",
                        ".codex/AGENTS.md", ".cursor/mcp.json", ".copilot/copilot-instructions.md", ".gemini/settings.json",
                        ".gemini/config/mcp_config.json", ".gemini/antigravity/mcp_config.json"):
@@ -230,11 +233,12 @@ class MigrateTest(unittest.TestCase):
         before = {name: (self.home / name).read_bytes() for name in waiting}
         vscode = self.profile.appdata / "Code" / "User" / "mcp.json"
         before_vscode = vscode.read_bytes()
+        before_child = self.child_config().read_bytes()
         profile = dataclasses.replace(self.profile, repo_root=self.profile.repo_root.rename(self.root / "mcp-hub"))
 
         first = migrate.migrate(profile)
         held = [item for item in first if item.status == MANUAL]
-        self.assertEqual(len(held), 8)
+        self.assertEqual(len(held), 9)
         for item in held:
             self.assertIn("rename the repository folder to batonworks first, then run Setup again", item.detail)
         self.assertEqual(statuses([item for item in first if item.status != MANUAL]), {CHANGED})  # what needs no path moves on
@@ -242,6 +246,8 @@ class MigrateTest(unittest.TestCase):
             self.assertEqual((self.home / name).read_bytes(), before[name], name)
             self.assertFalse((self.home / (name + ".mcp-hub.bak")).exists(), name)
         self.assertEqual(vscode.read_bytes(), before_vscode)
+        self.assertEqual(self.child_config(root=profile.repo_root).read_bytes(), before_child)
+        self.assertFalse(self.child_config(root=profile.repo_root).with_suffix(".json.mcp-hub.bak").exists())
 
         renamed = dataclasses.replace(profile, repo_root=profile.repo_root.rename(self.root / "batonworks"))
         second = migrate.migrate(renamed)
@@ -249,6 +255,56 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(statuses([item for item in second if item.status != CHANGED]), {DONE})
         self.assertIn("batonworks", self.read_json(self.home / ".claude.json")["mcpServers"])
         self.assertEqual(statuses(migrate.migrate(renamed)), {DONE})
+        self.assertEqual(self.read_json(self.child_config(root=renamed.repo_root))["command"], "../batonworks/.venv/Scripts/python.exe")
+
+    def test_a_child_config_path_through_the_old_folder_is_renamed_and_the_account_values_stay(self) -> None:
+        path = self.child_config()
+        original = path.read_bytes()
+        item = next(item for item in migrate.migrate(self.profile) if item.item == "child-config:mcp-jira-sync")
+        self.assertEqual(item.status, CHANGED)
+        data = self.read_json(path)
+        self.assertEqual(data["command"], "../batonworks/.venv/Scripts/python.exe")
+        self.assertEqual(data["args"], ["server.py", "--hub", "../batonworks/config"])
+        self.assertEqual(data["cwd"], "../mcp-jira-sync")  # a path that never went through the old folder name
+        self.assertEqual(data["env"], {"CENTRAL_CONFIG_PATH": r"..\batonworks", "HUB_FILE": r"work\batonworks\config\hub.json"})
+        self.assertEqual(data["jira"], OLD_CHILD_CONFIG["jira"])  # the token and a URL with the same word are not paths
+        self.assertTrue(path.read_text(encoding="utf-8").startswith('{\n  "transport": "stdio",'))  # indent and key order kept
+        self.assertEqual(path.with_name(path.name + ".mcp-hub.bak").read_bytes(), original)
+
+    def test_a_child_config_that_needs_nothing_has_no_item_and_no_backup(self) -> None:
+        items = migrate.migrate(self.profile)
+        self.assertNotIn("child-config:mcp-server-logs", [item.item for item in items])
+        self.assertEqual(list(self.child_config().parent.glob("mcp-server-logs.json.*")), [])
+
+    def test_a_corrupt_child_config_is_manual_with_the_exact_change_and_left_alone(self) -> None:
+        path = self.child_config()
+        path.write_text("{ not json", encoding="utf-8")
+        item = next(item for item in migrate.migrate(self.profile) if item.item == "child-config:mcp-jira-sync")
+        self.assertEqual(item.status, MANUAL)
+        self.assertIn("replace /mcp-hub/ with /batonworks/ in its command, cwd, args and env paths", item.detail)
+        self.assertEqual(path.read_text(encoding="utf-8"), "{ not json")
+        self.assertFalse(path.with_name(path.name + ".mcp-hub.bak").exists())
+
+    def test_a_child_path_that_ends_with_the_old_folder_name_is_held_and_then_renamed(self) -> None:
+        self.child_config("mcp-server-logs").write_text(json.dumps({"command": "node", "cwd": "../mcp-hub"}), encoding="utf-8")
+        profile = dataclasses.replace(self.profile, repo_root=self.profile.repo_root.rename(self.root / "mcp-hub"))
+        path = self.child_config("mcp-server-logs", profile.repo_root)
+        before = path.read_bytes()
+        held = next(item for item in migrate.migrate(profile) if item.item == "child-config:mcp-server-logs")
+        self.assertEqual(held.status, MANUAL)
+        self.assertEqual(path.read_bytes(), before)
+        renamed = dataclasses.replace(profile, repo_root=profile.repo_root.rename(self.root / "batonworks"))
+        after = next(item for item in migrate.migrate(renamed) if item.item == "child-config:mcp-server-logs")
+        self.assertEqual(after.status, CHANGED)
+        self.assertEqual(self.read_json(self.child_config("mcp-server-logs", renamed.repo_root))["cwd"], "../batonworks")
+
+    def test_the_old_word_in_an_account_value_is_not_a_path_and_holds_nothing(self) -> None:
+        account = {"command": "node", "jira": {"base_url": "https://example.com/mcp-hub/"}}
+        self.child_config("mcp-server-logs").write_text(json.dumps(account), encoding="utf-8")
+        profile = dataclasses.replace(self.profile, repo_root=self.profile.repo_root.rename(self.root / "mcp-hub"))
+        items = migrate.migrate(profile)
+        self.assertNotIn("child-config:mcp-server-logs", [item.item for item in items])
+        self.assertEqual(self.read_json(self.child_config("mcp-server-logs", profile.repo_root)), account)
 
     def test_a_moved_file_is_done_and_not_held_when_the_folder_has_another_name(self) -> None:
         migrate.migrate(self.profile)
@@ -262,7 +318,7 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(backup.read_text(encoding="utf-8"), "first backup")
 
     def test_a_profile_with_nothing_old_has_nothing_to_move(self) -> None:
-        empty = migrate.Profile(self.root / "nobody", None, None, self.profile.repo_root)
+        empty = migrate.Profile(self.root / "nobody", None, None, self.root / "empty-repo")
         self.assertEqual(migrate.migrate(empty), [])
 
     def test_no_report_line_holds_a_value_a_token_or_a_full_path(self) -> None:
@@ -277,8 +333,8 @@ class MigrateTest(unittest.TestCase):
         with patch.object(migrate.Profile, "current", return_value=self.profile), contextlib.redirect_stdout(out):
             self.assertEqual(migrate.main([str(self.profile.repo_root)]), 0)
         lines = out.getvalue().splitlines()
-        self.assertEqual(lines[0], "Move from mcp-hub: 19 items")
-        self.assertEqual(lines[-1], "migration: changed=19 already-done=0 manual=0")
+        self.assertEqual(lines[0], "Move from mcp-hub: 20 items")
+        self.assertEqual(lines[-1], "migration: changed=20 already-done=0 manual=0")
         self.assertTrue(any(line.startswith("  changed       client:Claude Code:config") for line in lines))
 
 

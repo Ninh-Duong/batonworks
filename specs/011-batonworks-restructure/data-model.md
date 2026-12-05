@@ -126,7 +126,7 @@ A gate expires after a settings-defined wait. An expired gate moves the run to `
 
 | Field | Values |
 |---|---|
-| `item` | `data-folder:<area>/<name>`, `client:<client>:config`, `client:<client>:settings`, `client:<client>:skill`, `client:<client>:command`, `client:<client>:rule`. The scheduled tasks and the git remote hint are handled by `scripts/batonctl.ps1`, not by `ops/migrate.py` |
+| `item` | `data-folder:<area>/<name>`, `client:<client>:config`, `client:<client>:settings`, `client:<client>:skill`, `client:<client>:command`, `client:<client>:rule`, `child-config:<id>`. The scheduled tasks and the git remote hint are handled by `scripts/batonctl.ps1`, not by `ops/migrate.py` |
 | `status` | `changed`, `already-done`, `manual` |
 | `detail` | Plain-language text: for `manual`, the exact change. Never a configuration value, a token or a full user path. |
 

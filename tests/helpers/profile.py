@@ -27,6 +27,16 @@ Old copy of the rules.
 ```
 """
 FRONTMATTER = "---\ntrigger: always_on\n---\n"
+# A child's private config as an old setup wrote it: the command goes through the old folder name, one env value ends with
+# it, another is a Windows path through it; the account values hold a secret and a URL with the same word.
+OLD_CHILD_CONFIG = {
+    "transport": "stdio",
+    "command": "../mcp-hub/.venv/Scripts/python.exe",
+    "args": ["server.py", "--hub", "../mcp-hub/config"],
+    "cwd": "../mcp-jira-sync",
+    "env": {"CENTRAL_CONFIG_PATH": "..\\mcp-hub", "HUB_FILE": "work\\mcp-hub\\config\\hub.json"},
+    "jira": {"base_url": "https://example.com/mcp-hub/", "api_token": SECRET},
+}
 
 
 def snapshot(root: Path) -> dict[str, str]:
@@ -110,6 +120,11 @@ trust_level = "trusted"
     _write(home / ".gemini" / "config" / "rules" / "mcp-hub.md", FRONTMATTER + "\n" + OLD_RULES)
     _write(home / ".gemini" / "config" / "skills" / "mcp-hub" / "SKILL.md", "old skill\n")
     _write(home / ".agents" / "skills" / "mcp-hub" / "SKILL.md", "old skill\n")
+
+    # Private configs of two children: one with old paths, one that needs nothing
+    _json(repo / "config" / "private" / "mcps" / "mcp-jira-sync.json", OLD_CHILD_CONFIG)
+    _json(repo / "config" / "private" / "mcps" / "mcp-server-logs.json",
+          {"transport": "stdio", "command": "node", "args": ["start.mjs"], "cwd": "../mcp-server-logs"})
 
     # Data folders
     _json(local / "mcp-hub" / "connection.json", {"url": "http://127.0.0.1:8765", "token": SECRET})

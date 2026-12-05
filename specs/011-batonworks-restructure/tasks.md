@@ -225,9 +225,11 @@ Nothing is committed or pushed until the user asks.
   - **ask the user for the version number**, then raise it in `pyproject.toml` and `uv.lock`.
 
   Status (2026-12-05): the version is `0.12.0` (`pyproject.toml`, `uv.lock`) and the timing test below is stabilised (it ran in debug mode and was compared with a fixed 1.5 s; it now runs as the Hub does and is compared with the run time, and a control that runs the search on the loop still fails it). `package_qc.py` is now green (1568 tests, coverage 93%). At that time `smoke.py` still failed two upstream checks, below. Done: `/ponytail` (applied), AC-9 (19 tests), AC-10 (`test_old_name_gone`), coverage 93% (gate 85%), ruff, leaks, code standards, docs, compile. `smoke.py`: the Hub and 3 children pass; `mcp-server-logs` and `mcp-sqlserver` fail their upstream connection check, as in Phase A. Before the fix, `FullResultLoopTest.test_the_loop_stays_responsive_while_a_slow_regex_runs` failed (2.1 to 3.3 s against 1.5 s), the same way on a clean HEAD worktree on this machine. The user then confirmed the two upstream checks.
-- [ ] T045 User: merge to `master`. The release workflow publishes `batonworks-status-setup-<version>.exe`. — verify: the release exists
+- [x] T045 User: merge to `master`. The release workflow publishes `batonworks-status-setup-<version>.exe`. — verify: the release exists (checked 2026-12-05: release `v0.15.2` exists)
 - [ ] T046 User: rename the GitHub repository and update its About description, then run `git remote set-url origin https://github.com/<owner>/batonworks.git`. If `gh` is installed and the user asks, the agent may run `gh repo rename batonworks` instead. — verify: `git remote -v`
-- [ ] T047 User:
+
+  Status (2026-12-05): the repository is renamed and `origin` points at `batonworks`. Left open: the About description is still empty; set it in GitHub (Settings > General) to the `description` in `pyproject.toml`. The agent has no GitHub credentials and no `gh`, so this is the user's step.
+- [x] T047 User (done 2026-12-05):
   1. stop the old Hub and the old Status app with the old `hubctl.ps1 stop` (before the pull, which removes that script);
   2. `git pull`;
   3. rename the GitHub repository and run `git remote set-url` (T046), then rename the folder `mcp-hub` → `batonworks`;
@@ -237,6 +239,8 @@ Nothing is committed or pushed until the user asks.
   7. restart the AI clients.
 
   — verify: quickstart §B checks (`batonctl.ps1 status`, `/mcp` lists `batonworks`)
+
+  Result (2026-12-05): `batonctl status` reports the task running and the Hub healthy; `hub__status` shows 5 of 5 children connected and no pin waiting; the tools of `batonworks` are listed in Claude Code. The three pins named above and the two of `mcp-jira-sync` (its own earlier attachment change, not the rename) were accepted. Two points found on this machine: the private child config `config/private/mcps/mcp-jira-sync.json` kept `command = "../mcp-hub/.venv/Scripts/python.exe"`, so that child could not start until the key was set to the `batonworks` folder with `scripts/private_config.py set` (the migration now covers it: T104); and the Claude Code and Codex per-project entries for the old folder path stay in `~/.claude.json` and `~/.codex/config.toml` (harmless, not server settings).
 
 ---
 
@@ -513,6 +517,9 @@ Nothing is committed or pushed until the user asks.
 - [x] T103 Tick AC-1 to AC-11 in `spec.md`, and set its status to `Implemented`
 
   Status: AC-1 to AC-10 were ticked after the audits checked each against code and tests. AC-11 was ticked on 2026-12-05 when the user confirmed that the two upstream `smoke.py` failures (`logs` dev and prod, `sqlserver`) are caused by the network; `package_qc.py` passes with coverage 94%.
+- [x] T104 Migrate the private child configs: `ops/migrate.py` renames the old folder name in the path keys of `config/private/mcps/<id>.json` (item `child-config:<id>`), found on the user's machine at T047 (a `command` of `../mcp-hub/.venv/...` kept a child from starting) — verify: `tests/ops/test_migrate.py` (account values and key order kept, held as `manual` until the folder is renamed, second run changes nothing) and `package_qc.py`
+
+  Done at version 0.15.3 (the user's decision): `package_qc.py` passed (2324 tests, 4 skipped, coverage 94%; its leak check first caught a drive-letter path in the new test data, which is now relative). On the user's machine the new step also rewrote the `args` and `env` paths of four child configs that the first fix by hand had not shown.
 
 ---
 

@@ -42,7 +42,8 @@ There is no separate detection step. Each part below does nothing, and prints no
 3. `python -m batonworks.ops.migrate` runs in this order:
    1. The three data folders: each file is copied to `<name>.part`, its size is checked, and only then it gets its name; the old folder is renamed `<name>.migrated`. Never delete it.
    2. The AI client files, as described in [../research.md](../research.md) R9. A backup is written next to each file as `<file>.mcp-hub.bak` before it is edited.
-   3. The table of items and the counts.
+   3. The private config of each child (`config/private/mcps/<id>.json`): the old folder name in its path keys. A backup is written the same way.
+   4. The table of items and the counts.
 4. Each `manual` line is shown by Setup as a warning.
 5. The sign-in task is registered under its new name (an autostart the user turned off stays off), then the old tasks `mcp-hub` and `mcp-hub-status` are removed.
 6. If `git remote get-url origin` still points to `/mcp-hub(.git)`, it prints the GitHub rename step and the `git remote set-url` command. It never runs them.
@@ -69,8 +70,9 @@ The detail text never contains a configuration value, a token or a full user pat
 | `client:Claude Code:settings` | Permission and enabled-server lists: `mcp__mcp-hub__*` and `mcp-hub` entries |
 | `client:<name>:skill`, `client:<name>:command` | The skill or Gemini command, written from the new template; the old file is kept as `<file>.mcp-hub.bak` |
 | `client:<name>:rule` | The `CLAUDE.md` import line, the copy of the rules in Codex `AGENTS.md` or Copilot instructions (up to the next top-level heading), or the Antigravity rule file |
+| `child-config:<id>` | The old folder name as a whole path part in the strings under `command`, `cwd`, `args`, `pythonPath` and `env` of `config/private/mcps/<id>.json` (a `command` of `../mcp-hub/.venv/Scripts/python.exe` is the usual one; a path that ends with the folder name counts too). Account values (`jira`, `mssql`, ...), keys and the file's indent and key order are kept. Without it the Hub cannot start that child after the rename (`FileNotFoundError`, the child stays `reconnecting`) |
 
-A file is `manual` when it holds both names, does not parse, has an unknown shape, or cannot be written (a skill, command or rule folder, or a missing template). A client config or import line whose paths go through the old folder name is also `manual` while the repository folder is not yet named `batonworks` ("rename the repository folder to batonworks first, then run Setup again"): it is not edited, because the new path would not exist and a rerun would call the file done. A backup is never overwritten.
+A file is `manual` when it holds both names, does not parse, has an unknown shape, or cannot be written (a skill, command or rule folder, or a missing template). A client config, import line or child config whose paths go through the old folder name is also `manual` while the repository folder is not yet named `batonworks` ("rename the repository folder to batonworks first, then run Setup again"): it is not edited, because the new path would not exist and a rerun would call the file done. A backup is never overwritten.
 
 Never edited: a workspace `.mcp.json`, a workspace Cursor rule file, and `MCP_HUB_*` variables the user set elsewhere.
 

@@ -3,7 +3,8 @@
 Setup runs it as the step "Move from mcp-hub": `python -m batonworks.ops.migrate`. It is safe to repeat. Every file it
 edits is first copied to `<file>.mcp-hub.bak` (an existing backup is never overwritten), every data folder is copied,
 checked and renamed `<name>.migrated` (never deleted), and a file it cannot edit safely is reported as `manual` with the
-exact change. A client file with a path through the old folder name is edited only once the repository folder itself is
+exact change. A client file, or a child's private config (`config/private/mcps/<id>.json`, whose `command` often goes
+through `../mcp-hub/`), with a path through the old folder name is edited only once the repository folder itself is
 named `batonworks`; before that it is `manual` ("rename the folder first, then run Setup again"). A report line holds a
 fixed text only: never a configuration value, a token, or a full user path.
 
@@ -31,7 +32,11 @@ CHANGED, DONE, MANUAL = "changed", "already-done", "manual"
 SERVER_KEYS = ("mcpServers", "servers")  # Claude Code, Cursor, Gemini, Antigravity | VS Code
 LIST_KEYS = ("allow", "deny", "ask", "enabledMcpjsonServers", "disabledMcpjsonServers", "enabledMcpServers",
              "disabledMcpServers")
+CHILD_PATH_KEYS = ("command", "cwd", "args", "pythonPath", "env")  # the keys of a child's private config that hold paths
 _PATH_SEGMENT = re.compile(rf"(?<=[/\\]){OLD}(?=[/\\])")
+# The folder name as a whole path part of a parsed string, also at its end (`../mcp-hub`).
+_PATH_VALUE = re.compile(rf"(?<=[/\\]){OLD}(?=[/\\]|$)")
+_PATH_VALUE_NEW = re.compile(rf"(?<=[/\\]){NEW}(?=[/\\]|$)")
 _RULES_TITLE = "# Rules for agents using {}"
 
 
@@ -213,6 +218,15 @@ def _json_layout(text: str) -> tuple[Any, str | None]:
     return indent, ("\r\n" if "\r\n" in text else None)
 
 
+def _dump_json(data: Any, text: str) -> str:
+    """`data` as JSON in the layout of `text`: its indent, its line ends and its final newline."""
+    indent, newline = _json_layout(text)
+    out = json.dumps(data, indent=indent, ensure_ascii=False)
+    if text.endswith(("\n", "\r\n")):
+        out += "\n"
+    return out.replace("\n", newline) if newline else out
+
+
 def _edit_json(path: Path) -> _Tally:
     """Rename the old server, its paths and variables, and the old permission and enabled-list names in a JSON file."""
     tally = _Tally()
@@ -220,13 +234,42 @@ def _edit_json(path: Path) -> _Tally:
     def change(text: str) -> str | None:
         data = json.loads(text)
         _rename_servers(data, tally)
-        if not (tally.renamed and not tally.conflicts):
+        return _dump_json(data, text) if tally.renamed and not tally.conflicts else None
+
+    _edit_text(path, change)
+    return tally
+
+
+# --- a child's private config ----------------------------------------------------------------------------------
+
+
+def _rename_child_paths(node: Any, tally: _Tally) -> Any:
+    """The old folder name as a path part in every string under one path key (a `env` value, an `args` entry, ...)."""
+    if isinstance(node, str):
+        new = _PATH_VALUE.sub(NEW, node)
+        tally.renamed += new != node
+        tally.already += bool(_PATH_VALUE_NEW.search(node))
+        return new
+    if isinstance(node, list):
+        return [_rename_child_paths(value, tally) for value in node]
+    if isinstance(node, dict):
+        return {key: _rename_child_paths(value, tally) for key, value in node.items()}
+    return node
+
+
+def _edit_child_config(path: Path, write: bool) -> _Tally:
+    """Rename the old folder in the path keys of a child config. Account values (`jira`, `mssql`, ...) are never touched.
+    With `write` false it only counts what it would rename."""
+    tally = _Tally()
+
+    def change(text: str) -> str | None:
+        data = json.loads(text)
+        if not isinstance(data, dict):
             return None
-        indent, newline = _json_layout(text)
-        out = json.dumps(data, indent=indent, ensure_ascii=False)
-        if text.endswith(("\n", "\r\n")):
-            out += "\n"
-        return out.replace("\n", newline) if newline else out
+        for key in CHILD_PATH_KEYS:
+            if key in data:
+                data[key] = _rename_child_paths(data[key], tally)
+        return _dump_json(data, text) if tally.renamed and write else None
 
     _edit_text(path, change)
     return tally
@@ -378,6 +421,11 @@ def _text_step(profile: Profile, label: str, path: Path, change: Callable[[str],
         return MigrationItem(label, MANUAL, f"could not edit {shown(path, profile)}; {what} by hand")
 
 
+def _pending_item(profile: Profile, label: str, path: Path) -> MigrationItem:
+    return MigrationItem(label, MANUAL, f"{shown(path, profile)} has paths through the {OLD} folder; rename the repository "
+                                        f"folder to {NEW} first, then run Setup again")
+
+
 def _folder_pending(profile: Profile, label: str, path: Path) -> MigrationItem | None:
     """Before the repository folder is renamed, a file with a path through the old folder name is not edited: the new path
     would point at a folder that does not exist yet, and a rerun would call the file done. It is `manual` until then."""
@@ -388,8 +436,7 @@ def _folder_pending(profile: Profile, label: str, path: Path) -> MigrationItem |
             return None
     except (OSError, UnicodeDecodeError):
         return None  # the step that edits the file reports one it cannot read
-    return MigrationItem(label, MANUAL, f"{shown(path, profile)} has paths through the {OLD} folder; rename the repository "
-                                        f"folder to {NEW} first, then run Setup again")
+    return _pending_item(profile, label, path)
 
 
 def _client_items(profile: Profile, client: Client) -> Iterator[MigrationItem | None]:
@@ -417,6 +464,25 @@ def _client_items(profile: Profile, client: Client) -> Iterator[MigrationItem | 
         yield _text_step(profile, f"client:{client.name}:rule", path,
                          lambda text: _replace_rules_section(text, _rules_text(profile)),
                          lambda text: _RULES_TITLE.format(NEW) in text, "replace the copy of the rules")
+
+
+def _child_step(profile: Profile, label: str, path: Path) -> MigrationItem | None:
+    try:
+        tally = _edit_child_config(path, write=profile.folder_renamed)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return MigrationItem(label, MANUAL, f"could not edit {shown(path, profile)}; replace /{OLD}/ with /{NEW}/ in its "
+                                            f"command, cwd, args and env paths")
+    if tally.renamed and not profile.folder_renamed:
+        return _pending_item(profile, label, path)  # found in a path key, not written: the new folder does not exist yet
+    if tally.renamed:
+        return MigrationItem(label, CHANGED, f"paths renamed to {NEW} in {shown(path, profile)} (backup: {path.name}{BACKUP_SUFFIX})")
+    return MigrationItem(label, DONE) if tally.already else None
+
+
+def _child_config_items(profile: Profile) -> Iterator[MigrationItem | None]:
+    """Each `config/private/mcps/<id>.json` of the repository: a backup (`.json.mcp-hub.bak`) is not matched."""
+    for path in sorted((profile.repo_root / "config" / "private" / "mcps").glob("*.json")):
+        yield _child_step(profile, f"child-config:{path.stem}", path)
 
 
 # --- data folders ----------------------------------------------------------------------------------------------
@@ -479,6 +545,7 @@ def migrate(profile: Profile) -> list[MigrationItem]:
     items = [move_data_folder(label, old, new) for label, old, new in data_folders(profile)]
     for client in clients(profile):
         items.extend(_client_items(profile, client))
+    items.extend(_child_config_items(profile))
     return [item for item in items if item is not None]
 
 
