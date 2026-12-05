@@ -34,4 +34,4 @@ See [the shared-service runbook](../docs/operations/shared-agent-hub.md#2-config
 
 `source__register_project` is the only write tool. The Hub exposes it only when the user adds it to the `source` feature in the private Hub config, and a plan may use it only with `writes` and the user's confirmation. The Hub's `projects.json` must also list the alias (the `source-search` playbook checks the Hub's project list, not the child's), so a registration needs both places.
 
-The Hub's job-side source specialist can call only `source__*` tools. Adding or changing another child is covered by [adding a child MCP](../docs/adding-a-child-mcp.md).
+The Hub's Source agent (`skills/source.md`) can call only the read-only `source__*` tools and the knowledge base tools; `source__register_project` is never offered to it. Adding or changing another child is covered by [adding a child MCP](../docs/adding-a-child-mcp.md).

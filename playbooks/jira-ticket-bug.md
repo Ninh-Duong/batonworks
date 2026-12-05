@@ -21,7 +21,7 @@ Investigate the cause of a Jira bug, not a general ticket-summary task.
 
 ## Answer and stop conditions
 
-Return the issue key, ticket facts used, cause/hypothesis and log/source evidence. No rcid/service or no useful evidence: finish insufficient. Access/configuration errors: blocked. Use only offered tools; investigation job specialists follow the prose/tool order without calling unavailable Hub workflow operations.
+Return the issue key, ticket facts used, cause/hypothesis and log/source evidence. No rcid/service or no useful evidence: finish insufficient. Access/configuration errors: blocked. Use only offered tools.
 
 ## Workflow definition
 

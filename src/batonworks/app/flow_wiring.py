@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 
 from ..agents.roster import RosterError, load_roster
 from ..core.config import PIPELINES_ROOT
@@ -37,9 +38,13 @@ class FlowWiring:
 
 def build_flow(
     runtime: HubRuntime, store: JobStore, agent_configs: Mapping[str, AgentConfig], projects: Mapping[str, ProjectConfig],
-    settings: Settings, *, provider_factory: Callable[[AgentConfig], ModelProvider] = create_provider,
+    settings: Settings, *, provider_factory: Callable[[AgentConfig], ModelProvider] | None = None,
 ) -> FlowWiring | None:
     """The wiring, or None when the roster or a pipeline file is invalid (QC catches that before a release)."""
+    audit = runtime.audit
+    audit.add_secrets(config.api_key for config in agent_configs.values() if config and config.api_key)  # masked in the log and in requests
+    jobs = settings.jobs
+    factory = provider_factory or partial(create_provider, prompt_cache=jobs.prompt_cache, timeout_seconds=jobs.provider_timeout_seconds)
     try:
         roster = load_roster()
         pipelines = load_pipelines(PIPELINES_ROOT, settings.flow)
@@ -47,9 +52,10 @@ def build_flow(
         _LOG.warning("flow tools are off: %s", str(problem)[:300])
         return None
     sessions = HubSessions(runtime)
-    team = Team(roster, create_team_providers(dict(agent_configs), provider_factory), sessions.open, projects)
+    team = Team(roster, create_team_providers(dict(agent_configs), factory), sessions.open, projects, limits=jobs,
+                redact=audit.redact_content)
     engine = FlowEngine(
-        store, pipelines, team.agents(), team.plan, projects=projects, audit=runtime.audit,
-        max_window_hours=settings.jobs.max_window_hours, max_active=settings.jobs.max_active,
+        store, pipelines, team.agents(), team.plan, projects=projects, audit=audit, closing_seconds=jobs.coordinator_seconds,
+        max_window_hours=jobs.max_window_hours, max_active=jobs.max_active, follow_up=team.follow_up,
     )
     return FlowWiring(engine, FlowTools(engine, store), sessions)

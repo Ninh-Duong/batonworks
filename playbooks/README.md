@@ -1,6 +1,6 @@
 # Playbooks
 
-A playbook is a recipe for one kind of task: which batonworks tools to call, in which order, how narrow each call must be, and when to stop. An agent selects one with `hub__plan` (`playbook: "<id>"`). The Hub returns the steps, together with the project's log targets, and enforces the playbook's limits ([usage-policy.md](../docs/usage-policy.md#playbooks)). The same files serve every client (Antigravity, Codex, Claude Code, …) and the investigation job specialists.
+A playbook is a recipe for one kind of task: which batonworks tools to call, in which order, how narrow each call must be, and when to stop. An agent selects one with `hub__plan` (`playbook: "<id>"`). The Hub returns the steps, together with the project's log targets, and enforces the playbook's limits ([usage-policy.md](../docs/usage-policy.md#playbooks)). The same files serve every client (Antigravity, Codex, Claude Code, …).
 
 ## File layout
 

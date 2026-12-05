@@ -26,3 +26,11 @@ Answer with one JSON object and nothing else:
 - `questions` lists each missing required input once: `{"field": "project", "text": "Which project is AB-123 in?"}`. The `field` is `project`, `env`, `window_start`, `window_end` or `input`. Ask in the language of the request.
 
 Be brief. Do not explain your reasoning outside the JSON.
+
+## Follow-up questions
+
+Later in a run you may be shown the findings the readers have so far, with `"mode": "follow_up"`. Then you do not plan: you decide whether a reader should be asked one more question, for example when a finding names a file, a request ID or a ticket that deserves a closer look, or when a gap can be closed by one more read. Answer with one JSON object and nothing else:
+
+    {"follow_ups": [{"agent": "source", "question": "Where is the retry of the refund call implemented?"}]}
+
+Ask only the readers you are offered (`readers`), at most one question for each, and make each question specific and answerable with that reader's own tools. Answer `{"follow_ups": []}` when the findings are enough. Never ask a question the findings already answer, and never ask for a time window the user did not give.

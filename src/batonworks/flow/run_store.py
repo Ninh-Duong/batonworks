@@ -213,6 +213,14 @@ class RunStoreMixin:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_evidence_texts(self, run_id: str, agent: str) -> list[dict[str, str]]:
+        """The evidence one reader collected, in order, with its text: what an agent that reads a diff is given."""
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT source_id,tool,summary FROM run_evidence WHERE run_id=? AND agent=? ORDER BY seq", (run_id, agent),
+            ).fetchall()
+        return [{"source_id": row["source_id"], "tool": row["tool"], "text": self._open_text(row["summary"]) or ""} for row in rows]
+
     def get_evidence_page(self, run_id: str, source_id: str, *, offset: int, limit: int) -> dict[str, Any]:
         if offset < 0 or not 1 <= limit <= 10000:
             raise ValueError("Evidence page must use a non-negative offset and limit 1..10000")

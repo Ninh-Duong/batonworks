@@ -17,7 +17,7 @@ from ..core.hub_client import HubClient
 from ..core.settings import JobSettings
 from ..core.tool_meta import is_read_only_tool
 from ..llm.harness import Exchange
-from ..llm.loop import LoopError, minimize_model_content, run_model_loop, validate_tool_call
+from ..llm.loop import LoopError, json_object, minimize_model_content, run_model_loop, validate_tool_call
 from ..llm.providers import ModelProvider, ModelToolCall
 from .roster import AgentSpec
 
@@ -61,6 +61,7 @@ async def run_planner[T](
     spec: AgentSpec, provider: ModelProvider, hub: HubClient, request: str, context: PlannerContext,
     validate: Callable[[str], T], *, max_attempts: int = 2, max_rounds: int = JobSettings().specialist_max_rounds,
     output_tokens: int = JobSettings().provider_output_tokens, result_chars: int = JobSettings().tool_result_chars,
+    redactor: Callable[[str], str] | None = None,
 ) -> T:
     """Ask for a workflow; return what `validate` makes of the answer, or raise PlannerExhausted."""
     await hub.plan("Plan the user's request", families=[], steps=["read the knowledge base when a term needs explaining"])
@@ -69,7 +70,7 @@ async def run_planner[T](
                "unavailable_agents": list(context.unavailable_agents), "hints": {**request_hints(request), **context.hints}}
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": spec.prompt},
-        {"role": "user", "content": minimize_model_content(json.dumps(payload, ensure_ascii=False), limit=20 * result_chars)},
+        {"role": "user", "content": minimize_model_content(json.dumps(payload, ensure_ascii=False), limit=20 * result_chars, redactor=redactor)},
     ]
 
     async def handle(call: ModelToolCall) -> tuple[Exchange, None]:
@@ -78,7 +79,7 @@ async def run_planner[T](
         except LoopError as error:
             return Exchange(call.call_id, "", f"Error: {error}."), None
         result = await hub.call(call.name, call.arguments)
-        return Exchange(call.call_id, "", minimize_model_content(result, limit=result_chars)), None
+        return Exchange(call.call_id, "", minimize_model_content(result, limit=result_chars, redactor=redactor)), None
 
     problem = ""
     for _ in range(max_attempts):
@@ -90,3 +91,23 @@ async def run_planner[T](
             messages = [*messages, {"role": "assistant", "content": outcome.text},
                         {"role": "user", "content": f"Your answer was not valid: {problem}. Answer again with one JSON object."}]
     raise PlannerExhausted(problem)
+
+
+async def run_follow_up(
+    spec: AgentSpec, provider: ModelProvider, payload: dict[str, Any], *, output_tokens: int = JobSettings().provider_output_tokens,
+    result_chars: int = JobSettings().tool_result_chars, redactor: Callable[[str], str] | None = None,
+) -> list[tuple[str, str]]:
+    """Ask the Planner whether a reader needs one more question: `(agent, question)` pairs, or none (FR-035).
+
+    One answer, no tools, no retry. A follow-up only adds to what the readers found, so an answer that is not the JSON object
+    asked for, or a model that fails, simply means no question.
+    """
+    user = minimize_model_content(json.dumps({"mode": "follow_up", **payload}, ensure_ascii=False), limit=20 * result_chars, redactor=redactor)
+    try:
+        turn = await provider.complete([{"role": "system", "content": spec.prompt}, {"role": "user", "content": user}], [],
+                                       max_output_tokens=output_tokens)
+    except Exception:
+        return []
+    asks = (json_object(turn.text) or {}).get("follow_ups")
+    return [(item["agent"], item["question"]) for item in asks or []
+            if isinstance(item, dict) and isinstance(item.get("agent"), str) and isinstance(item.get("question"), str)]

@@ -145,7 +145,7 @@ Use scripts/call_report.py for aggregate workflow calls/refusals/finishes and to
 | `warn` | Run them. The result starts with a `Policy warning: …` block, and the Hub logs `tool.call.policy_warned`. Use it to try the policy with a client before you enforce it. |
 | `off` | No plan needed. `hub_plan_id` is still accepted and removed. |
 
-Investigation jobs are not affected. Their specialists call children through the job runner, which applies its own limits and approval policy ([shared-agent-hub.md](operations/shared-agent-hub.md)).
+Investigation jobs are runs of the agent team, not client plans. Each agent reaches the hub through an in-process session that declares its own plan (its tool family, the project's targets and, for a reader, the cache-sync tools in `writes`), so these checks apply to its calls too. The run adds its own limits: the pipeline budget and, for a forced re-download, a refusal before the call reaches the hub ([shared-agent-hub.md](operations/shared-agent-hub.md), [agents-and-pipelines.md](agents-and-pipelines.md#how-agents-reach-the-hub)).
 
 ## Ticket requirements review
 

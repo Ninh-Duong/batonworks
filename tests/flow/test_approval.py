@@ -8,11 +8,6 @@ from pathlib import Path
 from tests.helpers.fakes import FakeProtector
 
 
-class _Runtime:
-    public_tools = []
-    audit = type("Audit", (), {"redact_content": staticmethod(lambda value, limit=2000: value[:limit])})()
-
-
 class ApprovalStoreTest(unittest.TestCase):
     def setUp(self) -> None:
         from batonworks.flow.store import JobStore
@@ -28,16 +23,6 @@ class ApprovalStoreTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.store.close()
         self.temp.cleanup()
-
-    def _runner(self):
-        from batonworks.llm.config import AGENT_ROLES, AgentConfig
-        from batonworks.core.projects import ProjectConfig
-        from batonworks.flow.runner import JobRunner
-
-        agents = {role: AgentConfig(role, None, None) for role in AGENT_ROLES}
-        return JobRunner(
-            store=self.store, runtime=_Runtime(), projects={"orders": ProjectConfig("orders", ("dev",))}, agents=agents,
-        )
 
     def test_admin_approval_is_one_time_and_bound_to_exact_pending_call(self) -> None:
         self.store.create_pending_call(

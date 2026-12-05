@@ -42,11 +42,15 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
         self.audit = AuditLog(self.audit_path)
         self.addCleanup(self.audit.close)
         servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ("logs-child", "jira-child")}
-        routes = (ToolRoute("logs", "logs-child", "query", "logs__query"), ToolRoute("jira", "jira-child", "read", "jira__read"))
+        routes = (ToolRoute("logs", "logs-child", "query", "logs__query"), ToolRoute("jira", "jira-child", "read", "jira__read"),
+                  ToolRoute("jira", "jira-child", "sync", "jira__sync"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), kb_root=root / "kb")
         self.logs, self.jira = _Child("log rows"), _Child("ticket text")
         self.runtime.child_connected("logs-child", self.logs, {"query": _read_only("query")})
-        self.runtime.child_connected("jira-child", self.jira, {"read": _read_only("read")})
+        self.runtime.child_connected("jira-child", self.jira, {
+            "read": _read_only("read"),
+            "sync": Tool(name="sync", input_schema={"type": "object"}, annotations={"readOnlyHint": False}),
+        })
         self.server = create_mcp_server(self.runtime)
         self.sessions = HubSessions(self.runtime, self.server)
 
@@ -88,6 +92,19 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
             await hub.plan("read the logs", families=["logs"], steps=["logs__query"])
             names = sorted(tool.name for tool in await hub.list_tools())
         self.assertEqual(names, ["kb__read", "kb__search", "logs__query"])
+
+    async def test_a_declared_cache_sync_tool_may_run_and_an_undeclared_one_is_refused(self) -> None:
+        async with self.sessions.open("run_1", "ticket") as hub:
+            await hub.plan("read the ticket", families=["jira"], steps=["jira__read"])
+            refused = await hub.call("jira__sync", {})
+        async with self.sessions.open("run_2", "ticket") as hub:
+            # a sync tool the connected children do not have (the second name) is left out of the plan instead of refusing it
+            await hub.plan("read the ticket", families=["jira"], steps=["jira__read"], writes=["jira__sync", "pr__get_pr_file_changes"])
+            allowed = await hub.call("jira__sync", {})
+        self.assertTrue(refused.is_error)
+        self.assertTrue(refused.content[0].text.startswith("Policy:"))
+        self.assertFalse(allowed.is_error)
+        self.assertEqual(self.jira.calls, [("sync", {})])
 
     async def test_the_knowledge_base_is_open_to_every_plan(self) -> None:
         async with self.sessions.open("run_1", "runtime") as hub:

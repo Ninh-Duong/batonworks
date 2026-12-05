@@ -1,0 +1,22 @@
+{
+  "id": "investigate",
+  "writes": false,
+  "steps": [
+    {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
+    {"id": "runtime", "agent": "runtime", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "source", "agent": "source", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "analyze", "agent": "analyst", "needs": ["runtime", "source"], "input": ["evidence", "kb"]}
+  ],
+  "optional_agents": [
+    {"agent": "ticket", "when": "the request names a Jira issue", "requires": ["issue_key"]},
+    {"agent": "pr", "when": "the request names a pull request", "requires": ["pr_url"]},
+    {"agent": "data", "when": "the question is about database rows, tables, columns or stored procedures"}
+  ],
+  "description": "Investigate a bug, an error or a failed request: read the logs and the code, add the ticket, the pull request or the data when the request names one, and explain the likely cause with evidence.",
+  "requires": ["project", "env"],
+  "report_standard": "investigation",
+  "follow_ups": 2,
+  "gates": [],
+  "budget": {"max_seconds": 900, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 0},
+  "final_choices": ["investigate-more", "stop"]
+}

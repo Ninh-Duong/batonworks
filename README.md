@@ -39,6 +39,8 @@ Use your configured project aliases in the examples below. Specify a timezone fo
 
 Or `baton "read ticket AB-123 and analyze it for me"` in a terminal. A team of agents reads the ticket and the code, compares them, and writes a report in your own format (`kb/standards/ticket-analysis.md`), citing evidence. It then asks what you want to do next. A read-only run needs no approval; it asks only for what it cannot find (project, environment, log time). See [agents and pipelines](docs/agents-and-pipelines.md); each agent needs a model in `config/private/agents.json`.
 
+`/batonworks` also investigates a failure (`/batonworks why did request <REQUEST_ID> fail in <PROJECT_ALIAS> stg`) and reviews a pull request (`/batonworks review <PR_URL>`): the Planner picks the `investigate` or the `review-pr` pipeline, and the report follows `kb/standards/investigation.md` or `kb/standards/pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
+
 ### Investigate one request
 
 ```text

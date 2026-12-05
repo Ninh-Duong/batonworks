@@ -1,4 +1,4 @@
-"""Investigation readiness: jobs need Windows DPAPI, and each provider needs its SDK package installed."""
+"""Investigation readiness: jobs need an encrypting store, and each provider needs its SDK package installed."""
 from __future__ import annotations
 
 import asyncio
@@ -8,14 +8,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from batonworks.llm import providers
-from batonworks.llm.config import AGENT_ROLES, AgentConfig
 from batonworks.core.projects import ProjectConfig
-from batonworks.flow.investigation import _specialist_task
-from batonworks.flow.runner import JobRunner, roles_for, create_provider
-from batonworks.flow.store import JobStore
 from batonworks.core.security import dpapi
 from batonworks.core.security.dpapi import WINDOWS_ONLY_MESSAGE, DPAPIProtector
+from batonworks.flow.compat_jobs import CompatJobs
+from batonworks.flow.store import JobStore
+from batonworks.flow.tools import create_provider
+from batonworks.llm import providers
+from batonworks.llm.config import AGENT_NAMES, AgentConfig
 
 
 class _PlainProtector:
@@ -29,35 +29,34 @@ class _PlainProtector:
 
 
 def _agents(provider: str | None = None) -> dict[str, AgentConfig]:
-    return {role: AgentConfig(role, provider, "example-model" if provider else None,
-                              "test-key" if provider else None) for role in AGENT_ROLES}
+    return {name: AgentConfig(name, provider, "example-model" if provider else None, "test-key" if provider else None,
+                              runner="codex" if provider and name == "writer" else None) for name in AGENT_NAMES}
 
 
-class _RunnerCase(unittest.TestCase):
+class _JobsCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def runner(self, protector, agents: dict[str, AgentConfig] | None = None, **kwargs) -> JobRunner:
+    def jobs(self, protector, agents: dict[str, AgentConfig] | None = None) -> CompatJobs:
         store = JobStore(Path(self.tmp.name) / "jobs.sqlite3", protector=protector)
         self.addCleanup(store.close)
-        return JobRunner(
-            store=store, runtime=SimpleNamespace(), agents=agents or _agents(),
-            projects={"orders": ProjectConfig("orders", ("dev",), default_env="dev")}, **kwargs,
-        )
+        return CompatJobs(engine=None, store=store, runtime=SimpleNamespace(), agents=agents or _agents(),
+                          projects={"orders": ProjectConfig("orders", ("dev",), default_env="dev")})
 
 
-class WindowsOnlyJobsTest(_RunnerCase):
+class WindowsOnlyJobsTest(_JobsCase):
     def test_jobs_fail_fast_off_windows_with_a_clear_message(self) -> None:
         with patch.object(dpapi, "os", SimpleNamespace(name="posix")):
-            runner = self.runner(DPAPIProtector())
-            self.assertFalse(runner.store.encryption_available)
-            result = asyncio.run(runner.call_tool("hub__submit_issue", {"project": "orders", "question": "why?"}))
-            status = runner.agent_status()
+            jobs = self.jobs(DPAPIProtector())
+            self.assertFalse(jobs.store.encryption_available)
+            result = asyncio.run(jobs.call_tool("hub__submit_issue", {"project": "orders", "question": "why?"}))
+            status = jobs.agent_status()
 
         self.assertTrue(result.is_error)
         self.assertEqual(result.content[0].text, WINDOWS_ONLY_MESSAGE)
-        self.assertEqual(runner.list_jobs(), [])
+        self.assertEqual(jobs.store.list_jobs(), [])
+        self.assertEqual(list(status), list(AGENT_NAMES))
         self.assertEqual({entry["unavailable"] for entry in status.values()}, {"windows-only"})
         self.assertEqual({entry["reason"] for entry in status.values()}, {WINDOWS_ONLY_MESSAGE})
         self.assertFalse(any(entry["configured"] for entry in status.values()))
@@ -77,16 +76,14 @@ class WindowsOnlyJobsTest(_RunnerCase):
             self.assertEqual(store.get_request(job_id)["question"], "posix test")
 
 
-class ProviderPackageTest(_RunnerCase):
+class ProviderPackageTest(_JobsCase):
     def test_missing_package_is_reported_instead_of_failing_later(self) -> None:
         with patch.object(providers.importlib.util, "find_spec", return_value=None):
             self.assertFalse(providers.provider_package_installed("openai"))
             with self.assertRaisesRegex(ValueError, providers.PACKAGE_MISSING_MESSAGE):
-                create_provider(AgentConfig("logs", "openai", "example-model", "test-key"))
-            runner = self.runner(_PlainProtector(), _agents("openai"))
-            status = runner.agent_status()
+                create_provider(AgentConfig("runtime", "openai", "example-model", "test-key"))
+            status = self.jobs(_PlainProtector(), _agents("openai")).agent_status()
 
-        self.assertEqual(runner.providers, {})
         self.assertEqual({entry["unavailable"] for entry in status.values()}, {"package-missing"})
         self.assertEqual({entry["reason"] for entry in status.values()}, {providers.PACKAGE_MISSING_MESSAGE})
 
@@ -95,77 +92,19 @@ class ProviderPackageTest(_RunnerCase):
         with patch.object(providers.importlib.util, "find_spec", side_effect=ModuleNotFoundError("google")):
             self.assertFalse(providers.provider_package_installed("gemini"))
         with patch.object(providers.importlib.util, "find_spec", return_value=object()):
-            runner = self.runner(_PlainProtector(), _agents("anthropic"))
-            status = runner.agent_status()
-        self.assertEqual(set(runner.providers), set(AGENT_ROLES))
+            status = self.jobs(_PlainProtector(), _agents("anthropic")).agent_status()
         self.assertEqual({(entry["configured"], entry["unavailable"]) for entry in status.values()}, {(True, None)})
+
+    def test_an_unconfigured_agent_says_so_and_is_not_blamed_on_the_platform(self) -> None:
+        status = self.jobs(_PlainProtector()).agent_status()
+        self.assertEqual({(entry["configured"], entry["unavailable"]) for entry in status.values()}, {(False, None)})
+        self.assertEqual(status["planner"], {"provider": None, "model": None, "configured": False, "unavailable": None, "reason": None})
 
     def test_opencode_provider_is_created_with_custom_or_default_base_url(self) -> None:
         with patch.object(providers.importlib.util, "find_spec", return_value=object()):
-            created = create_provider(AgentConfig("logs", "opencode", "example-model", "test-key", "https://example.com/v1"))
+            created = create_provider(AgentConfig("runtime", "opencode", "example-model", "test-key", "https://example.com/v1"))
         self.assertIsInstance(created, providers.OpenCodeProvider)
         self.assertEqual(created.base_url, "https://example.com/v1")
-
-
-class JobWindowTest(_RunnerCase):
-    def test_submit_issue_with_valid_window_stores_window_and_reaches_specialist_task(self) -> None:
-        runner = self.runner(_PlainProtector())
-        submitted = asyncio.run(
-            runner.submit_issue(
-                project="orders",
-                question="Why did orders fail?",
-                since="2026-11-08T00:00:00Z",
-                until="2026-11-08T12:00:00Z",
-            )
-        )
-        req = runner.store.get_request(submitted["job_id"])
-        self.assertEqual(req["since"], "2026-11-08T00:00:00+00:00")
-        self.assertEqual(req["until"], "2026-11-08T12:00:00+00:00")
-        task_json = _specialist_task(req)
-        self.assertIn('"window": {"since": "2026-11-08T00:00:00+00:00", "until": "2026-11-08T12:00:00+00:00"}', task_json)
-
-    def test_submit_issue_without_window_byte_identical(self) -> None:
-        runner = self.runner(_PlainProtector())
-        submitted = asyncio.run(runner.submit_issue(project="orders", question="Why?"))
-        req = runner.store.get_request(submitted["job_id"])
-        self.assertIsNone(req["since"])
-        self.assertIsNone(req["until"])
-        task_json = _specialist_task(req)
-        self.assertNotIn("window", task_json)
-        self.assertEqual(
-            task_json,
-            '{"project": "orders", "question": "Why?", "environment": "dev", "issue_key": null, "rcid": null}',
-        )
-
-    def test_submit_issue_invalid_window_returns_error(self) -> None:
-        runner = self.runner(_PlainProtector())
-        # One-sided window
-        res1 = asyncio.run(
-            runner.call_tool("hub__submit_issue", {"project": "orders", "question": "Why?", "since": "2026-11-08T00:00:00Z"})
-        )
-        self.assertTrue(res1.is_error)
-        self.assertIn("Both 'since' and 'until' are required", res1.content[0].text)
-
-        # Inverted window
-        res2 = asyncio.run(
-            runner.call_tool(
-                "hub__submit_issue",
-                {"project": "orders", "question": "Why?", "since": "2026-11-08T12:00:00Z", "until": "2026-11-08T00:00:00Z"},
-            )
-        )
-        self.assertTrue(res2.is_error)
-        self.assertIn("strictly before", res2.content[0].text)
-
-    def test_roles_for_sql_detection(self) -> None:
-        roles_unaccented = roles_for({"question": "loi du lieu bang orders"})
-        self.assertIn("sql", roles_unaccented)
-
-        # Accented form written with unicode escapes
-        roles_accented = roles_for({"question": "l\u1ed7i d\u1eef li\u1ec7u b\u1ea3ng orders"})
-        self.assertIn("sql", roles_accented)
-
-        roles_login = roles_for({"question": "loi login"})
-        self.assertNotIn("sql", roles_login)
 
 
 if __name__ == "__main__":

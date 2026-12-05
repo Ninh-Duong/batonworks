@@ -4,15 +4,17 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from batonworks.agents.roster import RosterError
 from batonworks.app import flow_wiring
 from batonworks.app.flow_wiring import build_flow
 from batonworks.core.projects import ProjectConfig
-from batonworks.core.settings import Settings
+from batonworks.core.settings import JobSettings, Settings
 from batonworks.flow.pipelines import PipelineError
 from batonworks.flow.store import JobStore
+from batonworks.llm import providers
 from batonworks.llm.config import AGENT_NAMES, AgentConfig
 from tests.helpers.runs import Clock, FakeProtector
 
@@ -75,6 +77,32 @@ class FlowWiringTest(unittest.TestCase):
                 with patch.object(flow_wiring, target, side_effect=problem), self.assertLogs(flow_wiring._LOG, "WARNING") as logged:
                     self.assertIsNone(self.build())
                 self.assertIn("flow tools are off", logged.output[0])
+
+    def test_the_default_provider_factory_and_the_engine_read_the_jobs_settings(self) -> None:
+        settings = Settings(jobs=JobSettings(prompt_cache=False, provider_timeout_seconds=7.5, coordinator_seconds=33.0))
+        captured = {}
+
+        def spy(agents, factory):
+            captured["factory"] = factory
+            return {}
+
+        with patch.object(flow_wiring, "create_team_providers", spy), patch.object(providers.importlib.util, "find_spec", return_value=object()):
+            wiring = build_flow(self.runtime, self.store, {}, PROJECTS, settings)
+            made = captured["factory"](AgentConfig("analyst", "anthropic", "model", "test-key"))
+        self.assertIs(made.prompt_cache, False)
+        self.assertEqual(made.timeout_seconds, 7.5)
+        self.assertEqual(wiring.engine.closing_seconds, 33.0)
+
+    def test_the_planner_follow_up_is_wired_into_the_engine(self) -> None:
+        self.assertIsNotNone(self.build().engine.follow_up)
+
+    def test_the_agents_keys_are_registered_as_secrets_and_the_redactor_is_the_audit_logs(self) -> None:
+        audit = SimpleNamespace(secrets=[], redact_content=lambda text, limit: text[:limit])
+        audit.add_secrets = lambda values: audit.secrets.extend(values)
+        runtime = SimpleNamespace(audit=audit)
+        agents = {"planner": configured("planner"), "ticket": AgentConfig("ticket", None, None)}
+        build_flow(runtime, self.store, agents, PROJECTS, Settings(), provider_factory=self.factory)
+        self.assertEqual(audit.secrets, ["test-key"])
 
     def test_the_roster_names_all_ten_agents(self) -> None:
         self.assertEqual(len(AGENT_NAMES), 10)

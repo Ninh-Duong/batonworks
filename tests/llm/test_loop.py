@@ -8,7 +8,7 @@ from typing import Any
 from mcp.types import CallToolResult, TextContent
 
 from batonworks.llm.harness import Exchange
-from batonworks.llm.loop import LoopError, StopLoop, minimize_model_content, run_model_loop, validate_tool_call
+from batonworks.llm.loop import LoopError, StopLoop, json_object, minimize_model_content, run_model_loop, validate_tool_call
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 
 
@@ -127,6 +127,18 @@ class MinimizeModelContentTest(unittest.TestCase):
     def test_the_text_is_cut_to_the_limit_and_a_tool_result_is_read_as_text(self) -> None:
         result = CallToolResult(content=[TextContent(type="text", text="a" * 500)])
         self.assertEqual(len(minimize_model_content(result, limit=100)), 100)
+
+
+class JsonObjectTest(unittest.TestCase):
+    def test_the_object_is_found_in_a_bare_answer_a_fence_and_a_sentence(self) -> None:
+        for text in ('{"a": 1}', 'Here it is:\n```json\n{"a": 1}\n```', 'Sure. {"a": 1} Hope it helps.'):
+            with self.subTest(text=text):
+                self.assertEqual(json_object(text), {"a": 1})
+
+    def test_anything_that_is_not_one_json_object_is_none(self) -> None:
+        for text in ("", "no braces", "{broken", "{not: json}", "[1, 2]", '"text"', "}{", '{"a": 1} and {"b": 2}'):
+            with self.subTest(text=text):
+                self.assertIsNone(json_object(text))
 
 
 if __name__ == "__main__":

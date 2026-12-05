@@ -13,7 +13,6 @@ from batonworks.hub.ext.bitnet import BitnetExtension
 from batonworks.hub.ext.bitnet.condense import BitnetCondenser
 from batonworks.hub.ext.bitnet.planner import BitnetPlanAssistant
 from batonworks.hub.ext.bitnet.setup import SETUP_EXTENSION, BitnetSetup
-from batonworks.hub.ext.bitnet.summarize import BitnetDraftSummarizer
 from batonworks.core.extensions import ACTIVITY_UI, BITNET
 from batonworks.hub.results.full_results import FullResultStore
 from batonworks.core.settings import BitnetSettings, Settings
@@ -37,22 +36,14 @@ class ServiceExtensionWiringTest(unittest.IsolatedAsyncioTestCase):
             processing_observer=None,
             audit=self.audit,
         )
-        self.job_runner = SimpleNamespace(
-            plan_assistant=None,
-            condenser=None,
-            summarizer=None,
-            processing_observer=None,
-            close=AsyncMock(),
-        )
 
     async def asyncTearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_bitnet_installs_and_wires_runtime_and_job_runner(self) -> None:
+    def test_bitnet_installs_and_wires_the_runtime(self) -> None:
         installed = service.install_extensions(
             frozenset({BITNET}),
             self.runtime,
-            job_runner=self.job_runner,
             root=self.root,
             audit=self.audit,
         )
@@ -63,16 +54,11 @@ class ServiceExtensionWiringTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(self.runtime.condenser, BitnetCondenser)
         self.assertIsInstance(self.runtime.full_results, FullResultStore)
         self.assertIs(self.runtime.processing_observer, ext.setup.processing_feed)
-        self.assertIs(self.job_runner.plan_assistant, self.runtime.plan_assistant)
-        self.assertIs(self.job_runner.condenser, self.runtime.condenser)
-        self.assertIsInstance(self.job_runner.summarizer, BitnetDraftSummarizer)
-        self.assertIs(self.job_runner.processing_observer, ext.setup.processing_feed)
 
     def test_no_bitnet_wires_core_condenser_and_leaves_llm_hooks_none(self) -> None:
         installed = service.install_extensions(
             frozenset(),
             self.runtime,
-            job_runner=self.job_runner,
             root=self.root,
             audit=self.audit,
         )
@@ -85,16 +71,11 @@ class ServiceExtensionWiringTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.runtime.processing_observer)
         self.assertIsInstance(self.runtime.condenser, RuleCondenser)
         self.assertIsInstance(self.runtime.full_results, FullResultStore)
-        self.assertIsNone(self.job_runner.plan_assistant)
-        self.assertIs(self.job_runner.condenser, self.runtime.condenser)
-        self.assertIsNone(self.job_runner.summarizer)
-        self.assertIsNone(self.job_runner.processing_observer)
 
     def test_activity_ui_and_bitnet_together_both_install(self) -> None:
         installed = service.install_extensions(
             frozenset({ACTIVITY_UI, BITNET}),
             self.runtime,
-            job_runner=self.job_runner,
             root=self.root,
             audit=self.audit,
         )

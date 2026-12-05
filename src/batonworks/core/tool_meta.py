@@ -16,6 +16,28 @@ def is_read_only_tool(tool: Any) -> bool:
     return getattr(annotations, "read_only_hint", None) is True
 
 
+# Tools that only refresh a documented encrypted local cache while a read run goes on. A run the user asked for may use
+# them without asking. Not here: bulk syncs, freshness probes, exports, and every tool that posts anywhere.
+CACHE_SYNC_TOOLS = frozenset({
+    "jira__sync_ticket", "pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes",
+    "pr__get_pr_file_context", "pr__get_pr_comments", "pr__get_pr_comment",
+})
+# A full re-download is not a routine read step, so it waits for the user: the argument that asks for it, by tool.
+FORCING_ARGUMENT = {"jira__sync_ticket": "force", "pr__get_pr_context_pack": "refresh"}
+
+
+def may_read_in_a_run(tool: Any) -> bool:
+    """True for a read-only tool and for a cache-sync tool: what an agent of a read run may be offered."""
+    name = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
+    return is_read_only_tool(tool) or name in CACHE_SYNC_TOOLS
+
+
+def forces_a_sync(tool: str, arguments: dict[str, Any] | None) -> bool:
+    """True when the call asks for a full re-download (`force` or `refresh` is anything but false)."""
+    argument = FORCING_ARGUMENT.get(tool)
+    return argument is not None and (arguments or {}).get(argument, False) is not False
+
+
 def cache_key(tool: str, arguments: dict[str, Any] | None) -> str | None:
     """Return a stable key for the call, or None when the arguments cannot be serialized."""
     try:

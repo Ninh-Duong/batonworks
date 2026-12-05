@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -102,6 +103,19 @@ class PipelineRulesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("pipelines/analyze-ticket.json: missing key", out.getvalue())
         self.assertTrue(out.getvalue().rstrip().endswith("agents_check=FAIL"))
+
+    def test_a_report_standard_without_a_built_in_default_fails_the_check(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name) / "pipelines"
+        folder.mkdir()
+        source = json.loads((ROOT / "pipelines" / "investigate.json").read_text(encoding="utf-8"))
+        (folder / "investigate.json").write_text(json.dumps({**source, "report_standard": "no-such-standard"}), encoding="utf-8")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = check_agents.main(skills=ROOT / "skills", pipelines=folder)
+        self.assertEqual(code, 1)
+        self.assertIn("pipelines/investigate.json: report_standard 'no-such-standard' has no default", out.getvalue())
 
 
 class TheShippedTreeTest(unittest.TestCase):

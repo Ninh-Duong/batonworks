@@ -4,7 +4,6 @@ import unittest
 from datetime import UTC, datetime, timedelta
 
 from batonworks.core.extensions import PlanHints
-from batonworks.agents.specialists import roles_for_servers
 from batonworks.core.textnorm import parse_window
 from batonworks.hub.planning.merge import merge_plan_arguments
 from batonworks.core.textnorm import fold
@@ -85,21 +84,6 @@ class PlanMergeTest(unittest.TestCase):
         merged, used = merge_plan_arguments(args, None)
         self.assertEqual(merged, args)
         self.assertFalse(used)
-
-    def test_roles_for_servers(self) -> None:
-        class FakeRoute:
-            def __init__(self, server_id: str) -> None:
-                self.server_id = server_id
-
-        routes = {
-            "logs__query": FakeRoute("logs-server"),
-            "jira__read": FakeRoute("jira-server"),
-            "unrelated__tool": FakeRoute("other-server"),
-        }
-        roles = roles_for_servers(["logs-server", "jira-server"], routes)
-        self.assertIn("logs", roles)
-        self.assertIn("jira", roles)
-        self.assertNotIn("source", roles)
 
 
 if __name__ == "__main__":

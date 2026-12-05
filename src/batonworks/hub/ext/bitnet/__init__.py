@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from ....core.audit import AuditLog
 from ...admin.api import DashboardExtension
@@ -15,7 +14,6 @@ from .planner import BitnetPlanAssistant
 from .processing import ProcessingFeed
 from .setup import BitnetSetup
 from .sidecar import Sidecar
-from .summarize import BitnetDraftSummarizer
 
 
 @dataclass
@@ -45,7 +43,7 @@ def _allowed_tools(runtime: HubRuntime) -> set[tuple[str, str]]:
     return {(r.server_id, r.tool_name) for r in routes if hasattr(r, "server_id") and hasattr(r, "tool_name")}
 
 
-def install(runtime: HubRuntime, job_runner: Any, *, root: Path, audit: AuditLog) -> BitnetExtension:
+def install(runtime: HubRuntime, *, root: Path, audit: AuditLog) -> BitnetExtension:
     settings = runtime.settings.bitnet
     processing = ProcessingFeed(_allowed_tools(runtime))
     runtime.processing_observer = processing
@@ -58,10 +56,5 @@ def install(runtime: HubRuntime, job_runner: Any, *, root: Path, audit: AuditLog
     runtime.full_results = FullResultStore(
         settings.full_result_max_entries, settings.full_result_ttl_seconds, max_bytes=settings.full_result_max_bytes,
     )
-    if job_runner is not None:
-        job_runner.processing_observer = processing
-        job_runner.plan_assistant = runtime.plan_assistant
-        job_runner.condenser = runtime.condenser
-        job_runner.summarizer = BitnetDraftSummarizer(client, settings)
     sidecar = Sidecar(root, settings, audit, log_dir=getattr(runtime, "child_log_dir", None))
     return BitnetExtension(sidecar, BitnetSetup(root, settings, audit, sidecar=sidecar, processing_feed=processing))

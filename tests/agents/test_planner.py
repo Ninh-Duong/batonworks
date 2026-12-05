@@ -8,7 +8,9 @@ from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool
 
-from batonworks.agents.planner import PlannerContext, PlannerExhausted, PlannerRejected, request_hints, run_planner
+from batonworks.agents.planner import (
+    PlannerContext, PlannerExhausted, PlannerRejected, request_hints, run_follow_up, run_planner,
+)
 from batonworks.agents.roster import AgentSpec
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 
@@ -134,6 +136,48 @@ class PlannerTest(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(RuntimeError):
             await run_planner(SPEC, Broken(), Hub(), "x", CONTEXT, validator())
+
+
+class FollowUpTest(unittest.IsolatedAsyncioTestCase):
+    """The Planner may ask a reader one more question; anything but a clean answer means no question (FR-035)."""
+
+    PAYLOAD = {"request": "why did request R-1 fail", "findings": [{"agent": "source", "summary": "retry in core.py"}],
+               "readers": ["source", "runtime"], "round": 2, "rounds_left": 1}
+
+    async def ask(self, *turns):
+        provider = Provider(*turns)
+        return await run_follow_up(SPEC, provider, self.PAYLOAD), provider
+
+    async def test_the_questions_come_back_as_agent_and_text_pairs(self) -> None:
+        asks, _ = await self.ask(ModelTurn(json.dumps({"follow_ups": [{"agent": "source", "question": "Where is the retry capped?"}]})))
+        self.assertEqual(asks, [("source", "Where is the retry capped?")])
+
+    async def test_an_empty_list_and_a_missing_one_mean_no_question(self) -> None:
+        for answer in ('{"follow_ups": []}', "{}", "[]", "not json", "{bad}", '{"follow_ups": "none"}'):
+            with self.subTest(answer=answer):
+                self.assertEqual((await self.ask(ModelTurn(answer)))[0], [])
+
+    async def test_an_item_without_an_agent_and_a_question_is_left_out(self) -> None:
+        answer = {"follow_ups": [{"agent": "source"}, {"question": "x"}, "y", {"agent": 3, "question": "z"},
+                                 {"agent": "runtime", "question": "Which request IDs failed?"}]}
+        asks, _ = await self.ask(ModelTurn("Sure:\n" + json.dumps(answer)))
+        self.assertEqual(asks, [("runtime", "Which request IDs failed?")])
+
+    async def test_a_model_that_fails_means_no_question(self) -> None:
+        class Failing:
+            async def complete(self, messages, tools, *, max_output_tokens=0):
+                raise RuntimeError("down")
+
+        self.assertEqual(await run_follow_up(SPEC, Failing(), self.PAYLOAD), [])
+
+    async def test_it_has_no_tools_and_is_told_it_is_a_follow_up(self) -> None:
+        _, provider = await self.ask(ModelTurn('{"follow_ups": []}'))
+        request = provider.requests[0]
+        self.assertEqual(request["tools"], [])
+        system, user = request["messages"]
+        self.assertEqual(system["content"], SPEC.prompt)
+        payload = json.loads(user["content"])
+        self.assertEqual((payload["mode"], payload["readers"], payload["round"]), ("follow_up", ["source", "runtime"], 2))
 
 
 if __name__ == "__main__":

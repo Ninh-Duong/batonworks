@@ -104,12 +104,10 @@ class ProcessingApiTest(unittest.IsolatedAsyncioTestCase):
         sent = await self.request(list(setup.routes()), [(b"authorization", b"Bearer admin-token")])
         self.assertEqual(sent[0]["status"], 404)
 
-    async def test_active_install_wires_same_feed_to_runtime_and_jobs(self) -> None:
+    async def test_active_install_wires_the_feed_to_the_runtime_and_the_setup(self) -> None:
         runtime = SimpleNamespace(settings=Settings(), config=SimpleNamespace(routes=()))
-        runner = SimpleNamespace()
         with patch("batonworks.hub.ext.bitnet.setup.read_install", return_value=None):
-            extension = install(runtime, runner, root=Path(self.tmp.name), audit=MagicMock())
-        self.assertIs(runtime.processing_observer, runner.processing_observer)
+            extension = install(runtime, root=Path(self.tmp.name), audit=MagicMock())
         self.assertIs(runtime.processing_observer, extension.setup.processing_feed)
         self.assertIn(STREAM, [route.path for route in extension.dashboard_extension().routes])
 

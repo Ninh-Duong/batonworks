@@ -7,6 +7,7 @@ imports `flow`.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -14,15 +15,17 @@ from typing import Any
 
 from ..core.hub_client import HubClient, HubError
 from ..core.settings import JobSettings
-from ..core.tool_meta import is_read_only_tool
+from ..core.tool_meta import CACHE_SYNC_TOOLS, forces_a_sync, may_read_in_a_run
 from ..llm.harness import Exchange
 from ..llm.loop import LoopError, StopLoop, minimize_model_content, run_model_loop, validate_tool_call
 from ..llm.providers import ModelProvider, ModelToolCall
 from .roster import AgentSpec
 
 KB_PREFIX = "kb__"
+PLAN_TASK_CHARS = 1500  # the hub refuses a plan task of more than 2000 characters; the whole task still goes to the model
 _ERROR_NOTE = "Error: {error}. No result was produced; adjust the call or answer with the evidence you have."
 _TOOL_ERROR = "The tool returned an error result:\n{text}"
+_FORCED = "a full re-download needs the user's approval, so it is not allowed in a run; use the cached data or say what is missing"
 
 
 @dataclass(frozen=True)
@@ -58,17 +61,21 @@ async def run_reader(
     take_call: Callable[[], str | None], record: Callable[[ReaderEvidence], Awaitable[None]],
     max_rounds: int = JobSettings().specialist_max_rounds, context_chars: int = JobSettings().context_chars,
     output_tokens: int = JobSettings().provider_output_tokens, result_chars: int = JobSettings().tool_result_chars,
+    redactor: Callable[[str], str] | None = None,
 ) -> ReaderOutcome:
     """Plan, read with the model's tool calls, and answer. `take_call` returns "calls" or "time" when the run budget is spent."""
+    syncs = sorted(name for name in CACHE_SYNC_TOOLS if name.startswith(tuple(f"{family}__" for family in spec.tool_families)))
     try:
-        await hub.plan(task.text, families=spec.tool_families, env=task.env, project=task.project, since=task.since, until=task.until)
-        tools = [tool for tool in await hub.list_tools() if is_read_only_tool(tool)]
+        await hub.plan(task.text[:PLAN_TASK_CHARS], families=spec.tool_families, env=task.env, project=task.project, since=task.since,
+                       until=task.until, writes=syncs)
+        tools = [tool for tool in await hub.list_tools() if may_read_in_a_run(tool)]
     except HubError as error:
         return ReaderOutcome("", None, (), 0, failed=str(error)[:300])
     if not any(tool.name.startswith(f"{spec.family}__") for tool in tools):
         return ReaderOutcome("", "No connected tools are available for this agent.", (), 0)
-    state = _State(spec, hub, tools, take_call, record, result_chars)
-    base = [{"role": "system", "content": spec.prompt}, {"role": "user", "content": minimize_model_content(task.text, limit=result_chars)}]
+    state = _State(spec, hub, tools, take_call, record, result_chars, redactor)
+    base = [{"role": "system", "content": spec.prompt},
+            {"role": "user", "content": minimize_model_content(task.text, limit=result_chars, redactor=redactor)}]
     try:
         loop = await run_model_loop(provider, base, tools, state.handle, max_rounds=max_rounds, context_chars=context_chars,
                                     output_tokens=output_tokens)
@@ -83,9 +90,9 @@ class _State:
     """One reader run: the tool calls it makes, the evidence ids it saved, and whether the budget stopped it."""
 
     def __init__(self, spec: AgentSpec, hub: HubClient, tools: list[Any], take_call: Callable[[], str | None],
-                 record: Callable[[ReaderEvidence], Awaitable[None]], result_chars: int) -> None:
+                 record: Callable[[ReaderEvidence], Awaitable[None]], result_chars: int, redactor: Callable[[str], str] | None) -> None:
         self.spec, self.hub, self.tools, self.take_call, self.record = spec, hub, tools, take_call, record
-        self.result_chars = result_chars
+        self.result_chars, self.redactor = result_chars, redactor
         self.ids: list[str] = []
         self.calls = 0
         self.hit: str | None = None
@@ -95,6 +102,8 @@ class _State:
             validate_tool_call(call, self.tools)
         except LoopError as error:
             return Exchange(call.call_id, "", _ERROR_NOTE.format(error=error)), None
+        if forces_a_sync(call.name, call.arguments):
+            return Exchange(call.call_id, "", _ERROR_NOTE.format(error=_FORCED)), None
         counted = not call.name.startswith(KB_PREFIX)
         if counted:
             self.hit = self.take_call()
@@ -102,7 +111,7 @@ class _State:
                 raise StopLoop
             self.calls += 1
         result = await self.hub.call(call.name, call.arguments)
-        text = minimize_model_content(result, limit=self.result_chars)
+        text = await asyncio.to_thread(minimize_model_content, result, limit=self.result_chars, redactor=self.redactor)  # off the loop
         if result.is_error:
             return Exchange(call.call_id, "", _TOOL_ERROR.format(text=text)), None
         source_id = f"{self.spec.name}-{uuid.uuid4().hex[:8]}" if counted else ""

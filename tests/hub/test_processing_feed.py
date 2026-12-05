@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import unittest
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,7 +15,6 @@ from batonworks.hub.batch import BatchCall, BatchItem
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.extensions import Condensed, PlanHints
 from batonworks.core.extensions import processing_step
-from batonworks.flow.runner import JobRunner
 from batonworks.hub.server import HubRuntime
 
 
@@ -140,19 +138,6 @@ class ProcessingProducerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events[-1].state, "failed")
         self.assertNotIn("private", repr(self.events))
 
-    async def test_job_planning_and_local_summary_report_outcomes(self) -> None:
-        store = MagicMock(clock=lambda: datetime.now(UTC))
-        runner = JobRunner(store=store, runtime=self.runtime, projects={}, agents={},
-                           processing_observer=self.observer,
-                           plan_assistant=SimpleNamespace(hints=AsyncMock(return_value=PlanHints(source="rules"))),
-                           summarizer=SimpleNamespace(summarize=AsyncMock(return_value="secret-output")))
-        request = {"project": "test", "question": "secret-question", "env": "dev"}
-        await runner._plan_job("secret-job", request)
-        await runner._summarize(request, [], False)
-        self.assertEqual(self.codes(), [("job_plan", "started", "local"), ("job_plan", "succeeded", "rules"),
-                                       ("local_summary", "started", "bitnet"), ("local_summary", "succeeded", "bitnet")])
-        self.assertNotIn("secret", repr(self.events))
-
     async def test_observer_failure_and_disabled_mode_preserve_results(self) -> None:
         self.assertIsNone(HubRuntime(self.runtime.config, MagicMock()).processing_observer)
         self.runtime.processing_observer = SimpleNamespace(processing_event=MagicMock(side_effect=RuntimeError))
@@ -169,16 +154,6 @@ class ProcessingProducerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.events[-1].error_code, code)
             self.assertEqual(self.events[-1].state, "failed")
         self.assertNotIn("secret", repr(self.events))
-
-    async def test_job_calls_share_runtime_events_and_specialist_condensation_is_observed(self) -> None:
-        runner = JobRunner(store=MagicMock(), runtime=self.runtime, projects={}, agents={},
-                           processing_observer=self.observer,
-                           condenser=SimpleNamespace(condense=AsyncMock(return_value=Condensed("private", 1, 2, "rules"))))
-        await runner._invoke_child("private-job", "logs", "test__read", {"private": True}, "private-source")
-        await runner._observed_condenser().condense("private-results", "private-question")
-        self.assertEqual(self.codes(), [("child_call", "started", "child"), ("child_call", "succeeded", "child"),
-                                       ("condense", "started", "local"), ("condense", "succeeded", "rules")])
-        self.assertNotIn("private", repr(self.events))
 
     async def test_denied_calls_emit_nothing_and_child_failures_have_fixed_categories(self) -> None:
         import asyncio

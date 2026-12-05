@@ -23,7 +23,8 @@ INPUT_KINDS = ("request", "kb", "task", "evidence", "criteria", "signatures", "p
 WRITE_ONLY_AGENTS = ("test", "writer")
 _CHOICE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _TOP_KEYS = ("id", "writes", "steps", "optional_agents", "gates", "budget", "final_choices")
-_OPTIONAL_KEYS = ("description", "requires")
+_OPTIONAL_KEYS = ("description", "requires", "report_standard", "follow_ups")
+DEFAULT_REPORT_STANDARD = "ticket-analysis"
 # What the user may have to supply, by the name the workflow uses; a pipeline lists what it cannot start without.
 INPUT_FIELDS = ("project", "env", "issue_key", "pr_url", "rcid", "service", "window_start", "window_end")
 _BUDGET_KEYS = ("max_seconds", "max_calls", "max_rounds_per_agent", "review_rounds")
@@ -69,6 +70,8 @@ class Pipeline:
     final_choices: tuple[str, ...]
     description: str = ""  # what the Planner reads to choose the pipeline
     requires: tuple[str, ...] = ()  # inputs without which the pipeline cannot start
+    report_standard: str = DEFAULT_REPORT_STANDARD  # the file of kb/standards/ (and of flow/defaults/) the report follows
+    follow_ups: int = 0  # how many extra rounds the Planner may send to a reader after the first
 
     def with_optional(self, agents: Iterable[str]) -> Pipeline:
         """This pipeline with the chosen optional readers added next to its first reader, and the steps that wait for
@@ -127,9 +130,15 @@ def parse_pipeline(data: Any, settings: FlowSettings | None = None, source: str 
     description = data.get("description", "")
     if not isinstance(description, str):
         problems.append("description must be text")
+    standard = data.get("report_standard", DEFAULT_REPORT_STANDARD)
+    if not isinstance(standard, str) or not _CHOICE.fullmatch(standard):
+        problems.append("report_standard must be the name of a standard (lower case letters, digits and hyphens)")
+    follow_ups = data.get("follow_ups", 0)
+    if isinstance(follow_ups, bool) or not isinstance(follow_ups, int) or not 0 <= follow_ups < max(budget.max_rounds_per_agent, 1):
+        problems.append("follow_ups must be a whole number from 0 to one below budget.max_rounds_per_agent")
     if problems:
         raise PipelineError(f"{source}: " + "; ".join(problems))
-    return Pipeline(data["id"], writes, steps, optional, gates, budget, choices, description.strip(), requires)
+    return Pipeline(data["id"], writes, steps, optional, gates, budget, choices, description.strip(), requires, standard, follow_ups)
 
 
 def load_pipelines(folder: Path = PIPELINES_ROOT, settings: FlowSettings | None = None) -> dict[str, Pipeline]:

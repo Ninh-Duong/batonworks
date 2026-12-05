@@ -195,8 +195,8 @@ class PartsTableTest(unittest.TestCase):
 
     def test_part_names_resolve_to_parts(self) -> None:
         expected = {
-            "core.settings": "core", "hub.planning.policy": "hub", "agents.specialists": "agents",
-            "flow.runner": "flow", "desktop.app": "desktop", "__main__": "app", "unknown.module": None, "": None,
+            "core.settings": "core", "hub.planning.policy": "hub", "agents.readers": "agents",
+            "flow.engine": "flow", "desktop.app": "desktop", "__main__": "app", "unknown.module": None, "": None,
         }
         for module, part in expected.items():
             with self.subTest(module=module):

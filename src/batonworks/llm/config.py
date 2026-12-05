@@ -14,8 +14,6 @@ from ..core.config import PRIVATE_ROOT, SECRET_PLACEHOLDER
 AGENT_NAMES = ("planner", "ticket", "source", "data", "runtime", "pr", "analyst", "test", "writer", "code-reviewer")
 # Names the file may still use for one release, and the agent each now means.
 LEGACY_NAMES = {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"}
-# The roles the investigation job runner still uses, until `investigate` runs on the flow engine (spec 011 Phase D).
-AGENT_ROLES = ("coordinator", "logs", "source", "jira", "pr", "sql")
 RUNNERS = ("claude-code", "codex")
 PROVIDERS = frozenset({"openai", "gemini", "anthropic", "opencode"})
 DEFAULT_OPENCODE_BASE_URL = "https://opencode.ai/zen/v1"
@@ -55,14 +53,14 @@ def load_agent_configs(
     path: str | Path | None = None,
     private_root: str | Path = PRIVATE_ROOT,
 ) -> dict[str, AgentConfig]:
-    """The ten agents' configuration, plus each old role name pointing at the agent it became.
+    """The ten agents' configuration, by their current names (an old name in the file is read as the agent it became).
 
     A Writer and Code reviewer that share a model are refused (FR-014); `read_agent_report` returns that case as data.
     """
     report = read_agent_report(path=path, private_root=private_root)
     if report.conflict:
         raise AgentConfigError(report.conflict)
-    return {**report.configs, **{old: report.configs[new] for old, new in LEGACY_NAMES.items()}}
+    return dict(report.configs)
 
 
 def read_agent_report(

@@ -44,8 +44,9 @@ class HubSession:
         for key, value in (("env", env), ("project", project), ("since", since), ("until", until)):
             if value is not None:
                 arguments[key] = value
-        if writes:
-            arguments["writes"] = list(writes)
+        offered = [name for name in writes if name in self._runtime.routes]  # a child that lacks a sync tool is not refused
+        if offered:
+            arguments["writes"] = offered
         result = await self._call_hub(PLAN_TOOL, arguments)
         text = _text(result)
         match = _PLAN_ID.search(text)

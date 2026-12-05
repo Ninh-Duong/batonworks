@@ -1,0 +1,20 @@
+{
+  "id": "review-pr",
+  "writes": false,
+  "steps": [
+    {"id": "plan", "agent": "planner", "input": ["request", "kb"]},
+    {"id": "pr", "agent": "pr", "parallel_group": "read", "needs": ["plan"], "input": ["task"]},
+    {"id": "review", "agent": "code-reviewer", "needs": ["pr"], "input": ["diff"]},
+    {"id": "analyze", "agent": "analyst", "needs": ["pr", "review"], "input": ["evidence", "kb"]}
+  ],
+  "optional_agents": [
+    {"agent": "ticket", "when": "the pull request or the request names a Jira issue", "requires": ["issue_key"]}
+  ],
+  "description": "Review one Bitbucket pull request: read its diff and review comments (and the Jira issue it belongs to), review the diff, and report findings with file and line citations. It posts nothing to Bitbucket or Jira.",
+  "requires": ["pr_url", "project"],
+  "report_standard": "pr-review",
+  "follow_ups": 1,
+  "gates": [],
+  "budget": {"max_seconds": 600, "max_calls": 30, "max_rounds_per_agent": 8, "review_rounds": 0},
+  "final_choices": ["investigate-more", "stop"]
+}

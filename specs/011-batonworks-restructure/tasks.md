@@ -370,25 +370,39 @@ Nothing is committed or pushed until the user asks.
 
 **Goal**: The job service runs on the engine, the fixed role rule is gone, and pull request review is read-only.
 
-- [ ] T078 [US6] Test: port the existing job tests so that `hub__submit_issue`, `hub__get_job`, `hub__get_job_detail`, `hub__provide_job_input` and `hub__cancel_job` run against the `investigate` pipeline — `tests/flow/test_job_*.py` — fails before T079
-- [ ] T079 [US6] Implement:
+**Status (2026-12-05)**: T078 to T084 are built and checked together; T085 (Gate D) waits for the final QC run, `smoke.py`, the independent review and the version question.
+
+- Decisions of the user, taken before this phase was built: (1) readers may use the cache-sync tools (`CACHE_SYNC_TOOLS` in `core/tool_meta.py`: the Jira ticket sync and the PR context, search, diff, file and comment readers); their plan declares them in `writes`, a forced re-download (`force`, `refresh`) is refused, and bulk syncs, probes, exports and anything that posts are never offered; (2) the pending-write approvals keep their store, admin API and Status card, but nothing makes a new one (agents only read).
+- Differences from the plan: `flow/investigate.py` was not needed (the investigation is `pipelines/investigate.json` plus the `Team`), `flow/compat_jobs.py` holds `CompatJobs`, and the old job tests were not ported line by line: the ones for the retired internals (`roles_for`, the deterministic specialists and the offline BitNet summary, `SpecialistExecutor`, the coordinator, the queue, the live approval waits) were removed, and every behavior a client sees has a test in `tests/flow/test_compat_jobs.py`, `test_pending_approvals.py`, `test_job_platform.py`, `test_team_limits.py` and `tests/app/test_flow_wiring.py`.
+- There is no queue now: a new run is refused when `jobs.maxActive` runs work (`jobs.maxQueued` stays in settings and does nothing). `flow/coordinator.py` was deleted, not renamed (the Analyst replaced it), and so were `flow/runner.py`, `flow/investigation.py`, `flow/policy.py` and `agents/specialists.py`; `AGENT_ROLES` and the old-name aliases of `load_agent_configs` went with them.
+- Found while porting: Phase C had not wired several `settings.jobs` tunables into the new agents (context, token and result sizes, prompt cache, provider timeout, the closing report time) and had dropped the masking of configured agent keys. `Team` and `build_flow` now pass them on, with tests.
+- Left in place, unused: the BitNet draft summarizer and the `job_plan` and `local_summary` operation codes (they are spread over the desktop texts and docs).
+- New pipeline keys `report_standard` and `follow_ups`; new standards `kb/standards/investigation.md` and `pr-review.md` (with built-in defaults); `scripts/check_agents.py` also checks that each pipeline's standard has a default.
+
+- [x] T078 [US6] Test: port the existing job tests so that `hub__submit_issue`, `hub__get_job`, `hub__get_job_detail`, `hub__provide_job_input` and `hub__cancel_job` run against the `investigate` pipeline — `tests/flow/test_job_*.py` — fails before T079
+- [x] T079 [US6] Implement:
   - `pipelines/investigate.json`;
   - `flow/investigate.py` (from `investigation.py`);
   - `flow/compat_jobs.py` (maps `job_id` to `run_id`, from `runner.py`);
   - the Planner chooses the readers instead of `roles_for`.
 
   — verify: T078 passes (AC-7)
-- [ ] T080 [US6] Test and implement Planner follow-up questions to a reader within the run budget (FR-035) — `flow/engine.py`, `tests/flow/test_follow_up.py`
-- [ ] T081 [US6] Test: `review-pr`:
+- [x] T080 [US6] Test and implement Planner follow-up questions to a reader within the run budget (FR-035) — `flow/engine.py`, `tests/flow/test_follow_up.py`
+- [x] T081 [US6] Test: `review-pr`:
   - PR and Ticket readers run, then the Code reviewer on the PR diff evidence, then the Analyst;
   - the report cites files and lines;
   - no plan in the run contains a write tool, and nothing is posted.
 
   — `tests/flow/test_review_pr.py` — fails before T082
-- [ ] T082 [US6] Implement `pipelines/review-pr.json` and `agents/code_reviewer.py`: provider loop, no tools, structured findings, and uncited findings dropped (R4) — verify: T081 passes
-- [ ] T083 [US6] Remove `roles_for`, the old `JobRunner` execution path and the leftovers of `flow/coordinator.py`, keeping the pending-write approvals. Rename `coordinator.py` → `synthesis.py` if it is still used. — verify: QC passes, `test_module_boundaries` passes
-- [ ] T084 [US6] Docs: `docs/operations/shared-agent-hub.md` now describes the `investigate` pipeline; update the investigation section of `docs/client-rules.md` — verify: `check_docs.py` passes
+- [x] T082 [US6] Implement `pipelines/review-pr.json` and `agents/code_reviewer.py`: provider loop, no tools, structured findings, and uncited findings dropped (R4) — verify: T081 passes
+- [x] T083 [US6] Remove `roles_for`, the old `JobRunner` execution path and the leftovers of `flow/coordinator.py`, keeping the pending-write approvals. Rename `coordinator.py` → `synthesis.py` if it is still used. — verify: QC passes, `test_module_boundaries` passes
+- [x] T084 [US6] Docs: `docs/operations/shared-agent-hub.md` now describes the `investigate` pipeline; update the investigation section of `docs/client-rules.md` — verify: `check_docs.py` passes
 - [ ] T085 **Gate D**: `/ponytail`, `package_qc.py`, `smoke.py`, AC-7, then the version question
+  - 2026-12-05: everything passes except the same two upstream checks in `smoke.py` as before (logs dev and prod, sqlserver), which the user must confirm. The version was raised to 0.14.0 by the user's decision (the job tools lose their queue and the offline BitNet draft, and `job_id` becomes a run ID).
+  - `package_qc.py` passes: 1906 tests, coverage 93%, leaks, standards, docs, agents, compile. `smoke.py`: Hub, jira, pr and source pass.
+  - AC-7: `tests/flow/test_compat_jobs.py` runs the six `hub__*` job tools against the real hub, sessions, skill files, `investigate` pipeline and engine (fake children and models).
+  - Independent review (two agents that did not build the code): the correctness review confirmed seven defects, all fixed with regression tests: the Planner overriding the caller's project and environment, parallel starts passing the run cap, a long question making the hub refuse every reader's plan, redaction cutting the Planner's input to 6000 characters, a failed follow-up failing the run, the Code reviewer crashing on an odd JSON shape or accepting a weak citation and silently dropping pages that did not fit, and a start cancelled while planning leaving a stuck run. It also led to: a job waiting for something other than the environment, the closing report timing out with a step left `running`, sibling steps not cancelled when one raised, and a choice losing the run's inputs. The ponytail review's safe cuts were applied (`json_object` shared helper, simpler Code reviewer, follow-up pairs as tuples, two unused store methods, the redaction wiring).
+  - Left for later, not applied: `store_call` is `asyncio.to_thread` (48 calls in 5 files); the text join of a result exists in five places; `AgentSpec.responsibility`, `writes`, `inputs` and `output` are read nowhere; the BitNet draft summarizer, the `DraftSummarizer` protocol, the three `bitnet.summary*` settings, the `job_plan` and `local_summary` codes, and the settings `jobs.maxQueued`, `approvalCodeMinutes` and `coordinatorSummaryChars` are read by nothing (the loader rejects unknown keys, so removing a setting needs a deprecation release); `get_job` cannot show a run whose report cannot be decrypted (the old job returned `summary_unavailable`).
 
 ---
 

@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..agents.roster import READERS
 from ..core.audit_events import FLOW_RUN_STATE
 from ..core.projects import ProjectConfig, validate_project_env
 from ..core.settings import JobSettings
@@ -28,6 +29,8 @@ from .store import JobStore
 
 PLANNER_AGENT = "planner"
 REPORT_AGENT = "analyst"
+DIFF_AGENT = "pr"  # the reader whose evidence is the diff a reviewer reads
+MAX_FOLLOW_UP_CHARS = 500
 CHOICE_LABELS = {"implement": "Implement it", "investigate-more": "Investigate more", "write-tests": "Write test cases only",
                  "stop": "Stop"}
 # The pipeline a choice starts; `stop` starts none. A choice whose pipeline is not installed keeps the question.
@@ -82,14 +85,31 @@ class PlanRequest:
     env: str | None
     pipelines: Mapping[str, Pipeline]
     pipeline: str | None = None  # set when a choice already picked the pipeline
+    inputs: Mapping[str, str] = field(default_factory=dict)  # values the caller gives (a Jira key, a time window)
+
+
+@dataclass(frozen=True)
+class FollowUpRequest:
+    """What the Planner sees to decide on follow-ups: the findings so far, and the readers it may ask."""
+    request: str
+    workflow: Workflow
+    findings: list[dict[str, Any]]
+    readers: tuple[str, ...]
+    round: int  # the round the answers would be: 2 for the first follow-up
+    rounds_left: int
 
 
 class PlanFailed(Exception):
     """The Planner could not make a valid workflow; the text explains it to the user."""
 
 
+class TooManyRuns(ValueError):
+    """`jobs.maxActive` runs are working already; the text says how many."""
+
+
 AgentFn = Callable[[AgentCall], Awaitable[AgentResult]]
 PlannerFn = Callable[[PlanRequest], Awaitable[Workflow]]
+FollowUpFn = Callable[[FollowUpRequest], Awaitable[list[tuple[str, str]]]]  # (reader, question) pairs
 
 
 @dataclass
@@ -97,7 +117,7 @@ class _Progress:
     partial: bool = False
     failed: bool = False
     budget_kind: str | None = None
-    in_flight: set[str] = field(default_factory=set)
+    in_flight: dict[str, int] = field(default_factory=dict)  # step id -> the round it is in
     finished: set[str] = field(default_factory=set)
 
     @property
@@ -124,36 +144,67 @@ class FlowEngine:
         self, store: JobStore, pipelines: Mapping[str, Pipeline], agents: Mapping[str, AgentFn], planner: PlannerFn, *,
         projects: Mapping[str, ProjectConfig] | None = None, audit: Any = None, clock: Callable[[], float] = time.monotonic,
         closing_seconds: float = JobSettings().coordinator_seconds, max_window_hours: int = JobSettings().max_window_hours,
-        max_active: int = JobSettings().max_active,
+        max_active: int = JobSettings().max_active, follow_up: FollowUpFn | None = None,
     ) -> None:
         self.store, self.pipelines, self.agents, self.planner = store, pipelines, agents, planner
         self.projects, self.audit, self.clock = projects, audit, clock
         self.closing_seconds, self.max_window_hours, self.max_active = closing_seconds, max_window_hours, max_active
+        self.follow_up = follow_up
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._planning: set[object] = set()  # a start that has not spawned its run yet
 
     @property
     def active_runs(self) -> int:
-        return sum(1 for task in self._tasks.values() if not task.done())
+        return len(self._planning) + sum(1 for task in self._tasks.values() if not task.done())
 
     # --- the calls a client makes ----------------------------------------------------------------------------
 
-    async def start(self, request: str, *, project: str | None = None, env: str | None = None, pipeline: str | None = None) -> dict[str, Any]:
+    async def start(
+        self, request: str, *, project: str | None = None, env: str | None = None, pipeline: str | None = None,
+        inputs: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Plan the request and return the run as `status` shows it (with the workflow); a read-only run then goes on alone."""
         if self.active_runs >= self.max_active:
-            raise ValueError(f"{self.active_runs} runs are working already (the limit is {self.max_active}). "
-                             "Wait for one to finish, or cancel one.")
-        run_id = await store_call(self.store.create_run, "", request, project=project, env=env)
-        self._announce(run_id, None, "planning")
+            raise TooManyRuns(f"{self.active_runs} runs are working already (the limit is {self.max_active}). "
+                              "Wait for one to finish, or cancel one.")
+        slot = object()
+        self._planning.add(slot)  # no await between the check above and this line
+        run_id: str | None = None
         try:
-            plan = await self.planner(PlanRequest(run_id, request, project, env, self.pipelines, pipeline))
+            run_id = await store_call(self.store.create_run, "", request, project=project, env=env)
+            self._announce(run_id, None, "planning")
+            await self._plan_and_continue(run_id, request, PlanRequest(run_id, request, project, env, self.pipelines, pipeline, dict(inputs or {})))
+            return await self.status(run_id)
+        except asyncio.CancelledError:
+            if run_id is not None:
+                await asyncio.shield(self._abandon_planning(run_id))  # the caller gave up: the run must not stay in planning
+            raise
+        finally:
+            self._planning.discard(slot)
+
+    async def _plan_and_continue(self, run_id: str, request: str, plan_request: PlanRequest) -> None:
+        plan, problem, failed = None, "", False
+        try:
+            plan = await self.planner(plan_request)
         except PlanFailed as failure:
-            await self._ask_choice(run_id, str(failure), ("stop",))
+            problem = str(failure)
         except Exception as error:
-            await self._ask_choice(run_id, f"The Planner could not answer ({type(error).__name__}). Check its model in "
-                                           "config/private/agents.json, then try again.", ("stop",), failed=True)
-        else:
-            await self._after_plan(run_id, request, plan)
-        return await self.status(run_id)
+            problem, failed = f"The Planner could not answer ({type(error).__name__}). Check its model in config/private/agents.json, then try again.", True
+        try:
+            if plan is None:
+                await self._ask_choice(run_id, problem, ("stop",), failed=failed)
+            else:
+                await self._after_plan(run_id, request, plan)
+        except ValueError:
+            if (await store_call(self.store.get_run, run_id))["state"] != "cancelled":  # cancelled while planning: nothing more to do
+                raise
+
+    async def _abandon_planning(self, run_id: str) -> None:
+        try:
+            if (await store_call(self.store.get_run, run_id))["state"] == "planning":
+                await self._set_state(run_id, "cancelled")
+        except Exception:  # nothing more can be done for this run (the store may be closing); the cancel must still reach the caller
+            pass
 
     async def answer(self, run_id: str, *, choice: str | None = None, input: dict[str, Any] | None = None) -> dict[str, Any]:
         if (choice is None) == (input is None):
@@ -264,7 +315,8 @@ class FlowEngine:
         target = CHOICE_TARGETS.get(choice)
         if target not in self.pipelines:
             return {**await self.status(run["run_id"]), "note": f"The {target} pipeline is not available in this version."}
-        started = await self.start(run["request"], project=run["project"], env=run["env"], pipeline=target)
+        given = Workflow.from_json(run["workflow"]).inputs if run["workflow"] else {}
+        started = await self.start(run["request"], project=run["project"], env=run["env"], pipeline=target, inputs=given)
         await self._set_state(run["run_id"], "done")
         return started
 
@@ -328,23 +380,62 @@ class FlowEngine:
             steps = tuple(step for step in wave if step.agent != PLANNER_AGENT)
             if steps and not ctx.progress.stopped:
                 await self._run_wave(ctx, steps)
+                await self._follow_up(ctx, tuple(s for s in steps if s.agent in READERS))
         if ctx.progress.partial and not ctx.progress.failed:
             await self._close_partial(ctx)
         await self._conclude(ctx)
 
-    async def _run_wave(self, ctx: _Run, steps: tuple[Step, ...]) -> None:
+    async def _run_wave(self, ctx: _Run, steps: tuple[Step, ...], round_number: int = 1, questions: Mapping[str, str] | None = None) -> None:
         if ctx.budget.exceeded:
             ctx.progress.partial, ctx.progress.budget_kind = True, ctx.budget.exceeded
             return
         try:
-            async with asyncio.timeout(ctx.budget.remaining_seconds):
-                await asyncio.gather(*(self._run_step(ctx, step) for step in steps))
+            await self._together(ctx, steps, ctx.budget.remaining_seconds, round_number, questions)
         except TimeoutError:
             ctx.progress.partial, ctx.progress.budget_kind = True, "time"
-            for step_id in sorted(ctx.progress.in_flight):
-                await store_call(self.store.save_step, ctx.run_id, step_id, agent=self._agent_of(ctx, step_id), state="skipped",
-                                 output={"stopped": "the run's time budget ran out"})
-            ctx.progress.in_flight.clear()
+            await self._skip_in_flight(ctx)
+
+    async def _together(self, ctx: _Run, steps: tuple[Step, ...], seconds: float, round_number: int = 1, questions: Mapping[str, str] | None = None) -> None:
+        """Run the steps at the same time for at most `seconds`; one that raises, or the timeout, cancels the others."""
+        async with asyncio.timeout(seconds), asyncio.TaskGroup() as group:
+            for step in steps:
+                group.create_task(self._run_step(ctx, step, round_number, (questions or {}).get(step.id)))
+
+    async def _skip_in_flight(self, ctx: _Run) -> None:
+        for step_id, in_round in sorted(ctx.progress.in_flight.items()):
+            await store_call(self.store.save_step, ctx.run_id, step_id, agent=self._agent_of(ctx, step_id), state="skipped",
+                             round=in_round, output={"stopped": "the run's time budget ran out"})
+        ctx.progress.in_flight.clear()
+
+    async def _follow_up(self, ctx: _Run, readers: tuple[Step, ...]) -> None:
+        """The Planner may send more questions to the readers that just ran, for the rounds the pipeline allows (FR-035)."""
+        if not readers or not ctx.pipeline.follow_ups or self.follow_up is None:
+            return
+        for round_number in range(2, ctx.pipeline.follow_ups + 2):
+            if ctx.progress.stopped or ctx.budget.exceeded:
+                return
+            asked = await self._ask_follow_ups(ctx, readers, round_number)
+            if not asked:
+                return
+            await self._run_wave(ctx, tuple(step for step in readers if step.id in asked), round_number, asked)
+
+    async def _ask_follow_ups(self, ctx: _Run, readers: tuple[Step, ...], round_number: int) -> dict[str, str]:
+        """Step id -> the question, one for each reader at most; a Planner that fails or names a stranger asks nothing."""
+        findings = await self._findings(ctx, tuple(step.id for step in readers))
+        request = FollowUpRequest(ctx.run["request"], ctx.workflow, findings, tuple(s.agent or "" for s in readers),
+                                  round_number, ctx.pipeline.follow_ups - round_number + 2)
+        try:
+            asks = await self.follow_up(request)
+        except Exception as error:
+            _LOG.warning("run %s: the follow-up question failed on %s", ctx.run_id, type(error).__name__)
+            return {}
+        by_agent = {step.agent: step.id for step in readers}
+        chosen: dict[str, str] = {}
+        for agent, question in asks:
+            step_id = by_agent.get(agent)
+            if step_id is not None and step_id not in chosen and question.strip():
+                chosen[step_id] = question.strip()[:MAX_FOLLOW_UP_CHARS]  # the reader's plan text has a hub limit
+        return chosen
 
     async def _close_partial(self, ctx: _Run) -> None:
         """After a budget hit, the report agents still write from what exists (a partial report)."""
@@ -352,31 +443,33 @@ class FlowEngine:
         if not steps or not await self._findings(ctx, tuple(s for step in steps for s in step.needs)):
             return
         try:
-            async with asyncio.timeout(self.closing_seconds):
-                await asyncio.gather(*(self._run_step(ctx, step) for step in steps))
+            await self._together(ctx, steps, self.closing_seconds)
         except TimeoutError:
-            ctx.progress.in_flight.clear()
+            await self._skip_in_flight(ctx)
 
-    async def _run_step(self, ctx: _Run, step: Step) -> None:
+    async def _run_step(self, ctx: _Run, step: Step, round_number: int = 1, question: str | None = None) -> None:
         agent = self.agents.get(step.agent or "")
         if agent is None:
-            await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent or "", state="skipped")
+            await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent or "", state="skipped", round=round_number)
             return
         inputs = await self._inputs(ctx, step)
+        if question is not None:
+            inputs["follow_up"] = question
         input_text = json.dumps({"step": step.id, "agent": step.agent, "workflow": ctx.workflow.to_json(), "inputs": inputs},
                                 sort_keys=True, ensure_ascii=False, default=str)
-        await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent, state="running", input_text=input_text)
-        ctx.progress.in_flight.add(step.id)
+        await store_call(self.store.save_step, ctx.run_id, step.id, agent=step.agent, state="running", input_text=input_text,
+                         round=round_number)
+        ctx.progress.in_flight[step.id] = round_number
         started = self.clock()
         result = await self._attempts(agent, self._call(ctx, step, inputs))
-        ctx.progress.in_flight.discard(step.id)
+        ctx.progress.in_flight.pop(step.id, None)
         ctx.progress.finished.add(step.id)
         await store_call(
             self.store.save_step, ctx.run_id, step.id, agent=step.agent, state="failed" if result.failed else "ok",
             input_text=input_text, output={"error": result.failed} if result.failed else result.output, calls=result.calls,
-            duration_ms=int((self.clock() - started) * 1000),
+            duration_ms=int((self.clock() - started) * 1000), round=round_number,
         )
-        await self._after_step(ctx, step, result)
+        await self._after_step(ctx, step, result, round_number)
 
     def _call(self, ctx: _Run, step: Step, inputs: dict[str, Any]) -> AgentCall:
         async def add_evidence(item: Evidence) -> None:
@@ -397,9 +490,9 @@ class FlowEngine:
                 break
         return result
 
-    async def _after_step(self, ctx: _Run, step: Step, result: AgentResult) -> None:
+    async def _after_step(self, ctx: _Run, step: Step, result: AgentResult, round_number: int = 1) -> None:
         if result.failed:
-            ctx.progress.failed = True
+            ctx.progress.failed = ctx.progress.failed or round_number == 1  # a follow-up only adds to round one
         elif result.budget_hit:
             ctx.progress.partial, ctx.progress.budget_kind = True, ctx.progress.budget_kind or result.budget_hit
         if step.agent == REPORT_AGENT and not result.failed and isinstance(result.output, str):
@@ -412,20 +505,35 @@ class FlowEngine:
             inputs["request"] = ctx.run["request"]
         if "evidence" in step.input:
             inputs["evidence"] = await self._findings(ctx, step.needs)
+        if "diff" in step.input:
+            inputs["diff"] = await self._diff(ctx, step.needs)
+        if step.agent == REPORT_AGENT:
+            inputs["standard"] = ctx.pipeline.report_standard
         return inputs
+
+    async def _diff(self, ctx: _Run, step_ids: tuple[str, ...]) -> list[dict[str, str]]:
+        """The text of the pull request reader's evidence (diffs, files, comments), when a needed step is that reader."""
+        if not any(self._agent_of(ctx, step_id) == DIFF_AGENT for step_id in step_ids):
+            return []
+        return await store_call(self.store.list_evidence_texts, ctx.run_id, DIFF_AGENT)
 
     async def _findings(self, ctx: _Run, step_ids: tuple[str, ...]) -> list[dict[str, Any]]:
         """For each needed reader: its summary, its limitation, and the evidence it saved (also when it was stopped)."""
-        steps = {s["step_id"]: s for s in await store_call(self.store.list_steps, ctx.run_id)}
+        rounds: dict[str, list[dict[str, Any]]] = {}
+        for saved in sorted(await store_call(self.store.list_steps, ctx.run_id), key=lambda s: s["round"]):
+            rounds.setdefault(saved["step_id"], []).append(saved.get("output") or {})
         evidence = await store_call(self.store.list_evidence, ctx.run_id)
         found = []
         for step_id in dict.fromkeys(step_ids):
             agent = self._agent_of(ctx, step_id)
-            output = (steps.get(step_id) or {}).get("output") or {}
+            outputs = rounds.get(step_id, [])
+            summary = "\n\n".join(o["summary"] for o in outputs if o.get("summary"))
+            limitation = next((o["limitation"] for o in reversed(outputs) if o.get("limitation")), None)
+            if limitation is None and any(o.get("error") for o in outputs[1:]):
+                limitation = "A follow-up question to this agent failed, so its answer may be incomplete."
             items = [{"source_id": e["source_id"], "tool": e["tool"]} for e in evidence if e["agent"] == agent]
-            if items or output.get("summary"):
-                found.append({"agent": agent, "summary": output.get("summary", ""), "limitation": output.get("limitation"),
-                              "evidence": items})
+            if items or summary:
+                found.append({"agent": agent, "summary": summary, "limitation": limitation, "evidence": items})
         return found
 
     def _agent_of(self, ctx: _Run, step_id: str) -> str:

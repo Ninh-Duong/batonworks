@@ -233,5 +233,54 @@ class ShippedFilesTest(unittest.TestCase):
         self.assertEqual({o.agent for o in analyze.optional_agents}, {"data", "runtime", "pr"})
 
 
+class ReportStandardAndFollowUpsTest(unittest.TestCase):
+    def test_they_default_to_the_ticket_standard_and_no_follow_up(self) -> None:
+        pipeline = parse_pipeline(GOOD)
+        self.assertEqual((pipeline.report_standard, pipeline.follow_ups), ("ticket-analysis", 0))
+
+    def test_a_pipeline_may_name_its_standard_and_allow_follow_ups(self) -> None:
+        pipeline = parse_pipeline(changed(report_standard="pr-review", follow_ups=2))
+        self.assertEqual((pipeline.report_standard, pipeline.follow_ups), ("pr-review", 2))
+
+    def test_a_standard_name_must_be_a_plain_file_name(self) -> None:
+        for bad in ("../secret", "Report", "a/b", "", 3):
+            with self.subTest(bad=bad), self.assertRaisesRegex(PipelineError, "report_standard"):
+                parse_pipeline(changed(report_standard=bad))
+
+    def test_follow_ups_stay_below_the_rounds_of_an_agent(self) -> None:
+        parse_pipeline(changed(follow_ups=7))  # max_rounds_per_agent is 8
+        for bad in (8, -1, True, 1.5, "1"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(PipelineError, "follow_ups"):
+                parse_pipeline(changed(follow_ups=bad))
+
+
+class ShippedStandardsTest(unittest.TestCase):
+    """Each shipped pipeline names a report standard, and the kb file equals the built-in default."""
+
+    def test_every_standard_a_pipeline_names_exists_in_the_kb_and_as_a_default_with_the_same_text(self) -> None:
+        from batonworks.core.config import KB_ROOT, PIPELINES_ROOT
+        from batonworks.flow.team import DEFAULTS
+
+        for pipeline in load_pipelines(PIPELINES_ROOT).values():
+            with self.subTest(pipeline=pipeline.id):
+                kb_file = KB_ROOT / "standards" / f"{pipeline.report_standard}.md"
+                default = DEFAULTS / f"{pipeline.report_standard}.md"
+                self.assertEqual(kb_file.read_text(encoding="utf-8"), default.read_text(encoding="utf-8"))
+
+    def test_the_three_read_only_pipelines_are_shipped_with_their_choices_and_budgets(self) -> None:
+        from batonworks.core.config import PIPELINES_ROOT
+
+        pipelines = load_pipelines(PIPELINES_ROOT)
+        self.assertEqual(sorted(pipelines), ["analyze-ticket", "investigate", "review-pr"])
+        investigate, review = pipelines["investigate"], pipelines["review-pr"]
+        self.assertEqual((investigate.requires, investigate.follow_ups, investigate.report_standard), (("project", "env"), 2, "investigation"))
+        self.assertEqual((investigate.budget.max_seconds, investigate.budget.max_calls, investigate.budget.max_rounds_per_agent), (900, 30, 8))
+        self.assertEqual({o.agent for o in investigate.optional_agents}, {"ticket", "pr", "data"})
+        self.assertEqual((review.requires, review.follow_ups, review.report_standard), (("pr_url", "project"), 1, "pr-review"))
+        self.assertEqual([s.agent for s in review.steps], ["planner", "pr", "code-reviewer", "analyst"])
+        for pipeline in (investigate, review):
+            self.assertEqual((pipeline.writes, pipeline.gates, "stop" in pipeline.final_choices), (False, (), True))
+
+
 if __name__ == "__main__":
     unittest.main()

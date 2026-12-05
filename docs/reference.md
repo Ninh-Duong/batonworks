@@ -30,8 +30,8 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/dashboard/api/status` | admin token | Hub and child states, plus activity and extension state when enabled |
 | POST | `/dashboard/api/control/{command}` | admin token | `restart` or `stop` through `batonctl` in the background (404 for another command, 503 off Windows) |
 | POST | `/dashboard/api/service/shutdown` | admin token | Graceful stop; `batonctl stop` uses it |
-| GET | `/dashboard/api/jobs/pending` | admin token only | List pending investigation writes (`job_id`, `tool_name`, `agent`, `expires_at`, `argument_keys`) |
-| POST | `/dashboard/api/jobs/{job_id}/decision` | admin token only | `{"action": "approve"\|"reject"}`: approve or reject a pending investigation write |
+| GET | `/dashboard/api/jobs/pending` | admin token only | List pending writes that an earlier version left (`job_id`, `tool_name`, `agent`, `expires_at`, `argument_keys`); agents create no new ones |
+| POST | `/dashboard/api/jobs/{job_id}/decision` | admin token only | `{"action": "approve"\|"reject"}`: approve or reject a pending write; an approved write runs once, exactly as stored |
 | POST | `/dashboard/api/security/pins/accept` | admin token only | `{"server_id"?: str}`: accept changed tool definitions for one or all connected children |
 | GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, and whether the config is editable: booleans, IDs, and per child a `state` (`unchecked` for an enabled child that has gaps in its Hub file but never reports through `config_status`, else `checked`) |
 | POST | `/dashboard/api/settings/tracking` | admin token only | `{"enabled": bool}`: the activity UI at the next start |
@@ -69,8 +69,8 @@ The client token gets `403` on every `/dashboard` API route. Job inspection rema
 | `flow__answer` | client token (shared service) | Answer the run's question: a `choice` it offered, or the missing `input`. A choice that starts another pipeline returns its new `run_id`. It cannot approve a gate. |
 | `flow__cancel` | client token (shared service) | Cancel a run that has not finished. |
 | `hub__list_projects` | client token (shared service) | List registered project aliases, allowed environments, default environment, and optional SQL database hints without local roots. |
-| `hub__submit_issue` | client token (shared service) | Start an asynchronous cross-system investigation job using configured `logs`, `source`, `jira`, `pr`, and `sql` specialists. |
-| `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, pending approval metadata, and timeline events. |
+| `hub__submit_issue` | client token (shared service) | Start an asynchronous investigation: a run of the `investigate` pipeline, in which the Planner chooses the readers it needs (logs and source always; Jira, PR and SQL when the request needs them) and the Analyst writes the report. Returns the `job_id` (the run ID). At most `jobs.maxActive` investigations run at once; more are refused (`The investigation queue is full: ...`), and there is no queue. |
+| `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, and timeline events (and, for a job an earlier version stored, its pending approval metadata). |
 | `hub__get_job_detail` | client token (shared service) | Read one bounded page of an encrypted stored tool result by `job_id` and `source_id`. |
 | `hub__provide_job_input` | client token (shared service) | Supply a validated environment to an investigation job waiting in `awaiting_input`. |
-| `hub__cancel_job` | client token (shared service) | Cancel a queued, waiting, or running investigation job. |
+| `hub__cancel_job` | client token (shared service) | Cancel a queued, waiting, or running investigation job (a job an earlier version stored can be cancelled too). |

@@ -15,7 +15,7 @@ from ..core.extensions import ACTIVITY_UI, BITNET, KNOWN_EXTENSIONS, read_launch
 from ..hub.http import create_http_app
 from ..llm.config import load_agent_configs
 from ..hub.admin.api import create_dashboard_routes
-from ..flow.runner import JobRunner
+from ..flow.compat_jobs import CompatJobs
 from .flow_wiring import FlowWiring, build_flow
 from ..flow.store import JobStore
 from ..ops.preflight import refresh_windows_path
@@ -46,19 +46,15 @@ async def run_http() -> None:
         try:
             async with AsyncExitStack() as stack:
                 await runtime.connect(stack)
-                job_runner = JobRunner(
-                    store=job_store, runtime=runtime, projects=projects, agents=agent_configs, limits=settings.jobs,
-                    condense_min_chars=settings.bitnet.condense_min_chars,
-                    condense_timeout_seconds=settings.bitnet.condense_timeout_seconds,
-                )
-                job_runner.resume_queued_jobs()
-                job_runner.watch_pending_approvals()
-                hub_root = HUB_ROOT
-                extensions = install_extensions(
-                    requested, runtime, job_store, audit, job_runner=job_runner, root=hub_root,
-                )
-                tokens = (service_config.token, admin_token)
                 flow = build_flow(runtime, job_store, agent_configs, projects, settings)
+                job_runner = CompatJobs(
+                    engine=flow.engine if flow else None, store=job_store, runtime=runtime, projects=projects,
+                    agents=agent_configs, limits=settings.jobs,
+                )
+                job_runner.settle_legacy_jobs()
+                job_runner.watch_pending_approvals()
+                extensions = install_extensions(requested, runtime, job_store, audit, root=HUB_ROOT)
+                tokens = (service_config.token, admin_token)
                 await _serve(runtime, job_runner, extensions, service_config.host, service_config.port, tokens, job_store, flow)
         finally:
             job_store.close()
@@ -67,7 +63,7 @@ async def run_http() -> None:
 
 
 async def _serve(
-    runtime: HubRuntime, job_runner: JobRunner, extensions: dict[str, Any] | Any, host: str, port: int,
+    runtime: HubRuntime, job_runner: CompatJobs, extensions: dict[str, Any] | Any, host: str, port: int,
     tokens: tuple[str, str], job_store: JobStore, flow: FlowWiring | None = None,
 ) -> None:
     """`tokens` is (client token, admin token)."""
@@ -115,7 +111,6 @@ def install_extensions(
     store: JobStore | None = None,
     audit: AuditLog | None = None,
     *,
-    job_runner: JobRunner | None = None,
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Install the extensions requested for this start; the default is none (fast mode)."""
@@ -131,15 +126,13 @@ def install_extensions(
     if BITNET in requested:
         from ..hub.ext.bitnet import install as install_bitnet
 
-        installed[BITNET] = install_bitnet(runtime, job_runner, root=hub_root, audit=audit)
+        installed[BITNET] = install_bitnet(runtime, root=hub_root, audit=audit)
     else:
         # Only BitNet's install state and route, so the desktop app can offer the install; no tool-call hooks.
         from ..hub.ext.bitnet import install_setup
         from ..hub.ext.bitnet.setup import SETUP_EXTENSION
 
         enable_core_condenser(runtime)
-        if job_runner is not None:
-            job_runner.condenser = runtime.condenser
         installed[SETUP_EXTENSION] = install_setup(runtime, root=hub_root, audit=audit)
     return installed
 
@@ -161,7 +154,7 @@ def _open_job_store(retention_days: int) -> JobStore:
 
 
 def _build_http_app(
-    runtime: HubRuntime, job_runner: JobRunner, tokens: tuple[str, str], host: str, port: int,
+    runtime: HubRuntime, job_runner: CompatJobs, tokens: tuple[str, str], host: str, port: int,
     shutdown_event: asyncio.Event, extensions: dict[str, Any] | Any = None, flow: FlowWiring | None = None,
 ):
     ext_map = extensions if isinstance(extensions, dict) else ({ACTIVITY_UI: extensions} if extensions is not None else {})

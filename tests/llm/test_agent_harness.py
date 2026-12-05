@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import inspect
 import json
 import unittest
 from types import SimpleNamespace
 
 from mcp.types import CallToolResult, TextContent
 
-from batonworks.agents import specialists
+from batonworks.agents.readers import run_reader, ReaderTask
+from batonworks.agents.roster import AgentSpec
+from batonworks.llm import loop
 from batonworks.llm.harness import ContextBudget, Exchange
 from batonworks.llm.providers import AnthropicProvider, ModelProvider, ModelToolCall, ModelTurn, OpenAIProvider
-from batonworks.agents.specialists import SpecialistExecutor
 from batonworks.core.settings import JobSettings
 
 
@@ -105,57 +107,59 @@ def _query_turns(count: int) -> list[ModelTurn]:
     return [*turns, ModelTurn(text="All checked", tool_calls=())]
 
 
-def _logs_runtime() -> SimpleNamespace:
-    tool = SimpleNamespace(name="logs__query", annotations=SimpleNamespace(read_only_hint=True))
-    return SimpleNamespace(public_tools=[tool], audit=None)
+SPEC = AgentSpec("runtime", "read-logs", ("logs",), "none", ("task", "kb"), "reader-evidence", "You are the logs specialist.")
 
 
-class SpecialistContextBudgetTest(unittest.IsolatedAsyncioTestCase):
+class _Hub:
+    """A hub client with one read-only logs tool, whose result text is a function of the call's arguments."""
+
+    def __init__(self, text_for=lambda arguments: "rows") -> None:
+        self.text_for = text_for
+
+    async def plan(self, task: str, **options) -> str:
+        return "plan-1"
+
+    async def list_tools(self) -> list:
+        return LOG_TOOLS
+
+    async def call(self, name: str, arguments) -> CallToolResult:
+        return CallToolResult(content=[TextContent(type="text", text=self.text_for(arguments))], is_error=False)
+
+
+async def _read(provider: ModelProvider, hub: _Hub | None = None, **options):
+    async def record(item) -> None:
+        pass
+
+    return await run_reader(SPEC, provider, hub or _Hub(), ReaderTask("Analyze logs"), take_call=lambda: None, record=record, **options)
+
+
+class ReaderContextBudgetTest(unittest.IsolatedAsyncioTestCase):
     async def test_transcript_stays_within_context_chars_over_ten_rounds(self) -> None:
         provider = _RecordingProvider(_query_turns(10))
-
-        async def fake_call(job_id, role, name, arguments, tool, source_id) -> CallToolResult:
-            text = f"row {arguments['n']}\n" + "x" * 1000
-            return CallToolResult(content=[TextContent(type="text", text=text)], is_error=False)
-
-        executor = SpecialistExecutor(
-            runtime=_logs_runtime(), provider=provider, save_result=lambda *args: None, call_tool=fake_call,
-            max_rounds=11, context_chars=3000,
-        )
-        result = await executor.run("job-1", "logs", "Analyze logs")
-        self.assertEqual(result.summary, "All checked")
+        hub = _Hub(lambda arguments: f"row {arguments['n']}\n" + "x" * 1000)
+        outcome = await _read(provider, hub, max_rounds=11, context_chars=3000)
+        self.assertEqual(outcome.summary, "All checked")
         self.assertEqual(len(provider.sizes), 11)
         self.assertLessEqual(max(provider.sizes), 3000, provider.sizes)
-        first_ref = result.evidence_refs[0].source_id
+        first_ref = outcome.evidence_ids[0]
         self.assertIn(f"[cleared; evidence {first_ref}:", str(provider.transcripts[-1]))
-        self.assertEqual(len(result.evidence_refs), 10)
+        self.assertEqual(len(outcome.evidence_ids), 10)
 
 
-class SpecialistLimitsTest(unittest.IsolatedAsyncioTestCase):
-    async def test_tool_result_chars_truncates_the_text_the_model_reads(self) -> None:
+class ReaderLimitsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_result_chars_truncates_the_text_the_model_reads(self) -> None:
         call = ModelToolCall("call-0", "logs__query", {})
         provider = _RecordingProvider([ModelTurn(text="", tool_calls=(call,)), ModelTurn(text="Done", tool_calls=())])
-
-        async def fake_call(job_id, role, name, arguments, tool, source_id) -> CallToolResult:
-            return CallToolResult(content=[TextContent(type="text", text="word " * 200)], is_error=False)
-
-        executor = SpecialistExecutor(
-            runtime=_logs_runtime(), provider=provider, save_result=lambda *args: None, call_tool=fake_call,
-            tool_result_chars=100,
-        )
-        await executor.run("job-1", "logs", "Analyze logs")
+        await _read(provider, _Hub(lambda arguments: "word " * 200), result_chars=100)
         tool_messages = [m for m in provider.transcripts[-1] if m["role"] == "tool"]
         self.assertEqual(len(tool_messages[0]["content"]), 100)
 
     def test_limits_default_to_the_settings_values(self) -> None:
-        executor = SpecialistExecutor(
-            runtime=_logs_runtime(), provider=_RecordingProvider([]),
-            save_result=lambda *args: None, call_tool=lambda *args: None,
-        )
-        self.assertEqual(executor.max_rounds, JobSettings().specialist_max_rounds)
-        self.assertEqual(executor.tool_result_chars, JobSettings().tool_result_chars)
-        self.assertEqual(executor.context_chars, JobSettings().context_chars)
-        self.assertEqual(specialists.MAX_TOOL_RESULT_CHARS, JobSettings().tool_result_chars)
+        defaults = {name: parameter.default for name, parameter in inspect.signature(run_reader).parameters.items()}
+        self.assertEqual(defaults["max_rounds"], JobSettings().specialist_max_rounds)
+        self.assertEqual(defaults["result_chars"], JobSettings().tool_result_chars)
+        self.assertEqual(defaults["context_chars"], JobSettings().context_chars)
+        self.assertEqual(loop.MAX_TOOL_RESULT_CHARS, JobSettings().tool_result_chars)
 
 
 class _FakeCreate:
@@ -219,15 +223,11 @@ class AnthropicPromptCacheTest(unittest.IsolatedAsyncioTestCase):
         await provider.complete([USER_MESSAGE], [])
         self.assertEqual(client.calls.requests[0]["system"], "")
 
-    async def test_stable_prefix_is_the_same_for_two_jobs(self) -> None:
+    async def test_stable_prefix_is_the_same_for_two_runs(self) -> None:
         client = HarnessFakeClient()
         provider = AnthropicProvider("test-model", "test-only-key", client=client, prompt_cache=True)
-        executor = SpecialistExecutor(
-            runtime=SimpleNamespace(public_tools=LOG_TOOLS, audit=None), provider=provider,
-            save_result=lambda *args: None, call_tool=lambda *args: None,
-        )
-        await executor.run("job-1", "logs", "Analyze logs")
-        await executor.run("job-2", "logs", "Analyze logs")
+        await _read(provider)
+        await _read(provider)
         first, second = client.calls.requests
         self.assertEqual(json.dumps(first["tools"]), json.dumps(second["tools"]))
         self.assertEqual(json.dumps(first["system"]), json.dumps(second["system"]))

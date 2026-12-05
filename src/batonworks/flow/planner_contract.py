@@ -6,12 +6,12 @@ is not registered. A missing input is never guessed: it becomes a question.
 """
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..core.projects import ProjectConfig
+from ..llm.loop import json_object
 from .pipelines import INPUT_FIELDS, Pipeline
 
 # The inputs a request may give besides the project and the environment.
@@ -110,12 +110,8 @@ def fill_hints(workflow: Workflow, hints: Mapping[str, str]) -> Workflow:
 
 
 def _json_object(text: str) -> dict[str, Any]:
-    start, end = text.find("{"), text.rfind("}")
-    try:
-        data = json.loads(text[start:end + 1]) if 0 <= start < end else None
-    except ValueError:
-        data = None
-    if not isinstance(data, dict):
+    data = json_object(text)
+    if data is None:
         raise WorkflowInvalid("the answer is not a JSON object: answer with one JSON object and nothing else")
     return data
 

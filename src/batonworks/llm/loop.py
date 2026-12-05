@@ -83,6 +83,16 @@ async def run_model_loop(
     return outcome
 
 
+def json_object(text: str) -> dict[str, Any] | None:
+    """The JSON object in a model's answer (words or a code fence around it are ignored), or None when there is none."""
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        data = json.loads(text[start:end + 1]) if 0 <= start < end else None
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def validate_tool_call(call: ModelToolCall, tools: list[Any]) -> Any:
     """The offered tool the call names, with its arguments checked against the tool's schema; else a LoopError."""
     tool = next((item for item in tools if getattr(item, "name", None) == call.name), None)

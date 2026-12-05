@@ -231,7 +231,7 @@ def retired_problems(files: Iterable[Path]) -> list[str]:
 
 def mcp_tool_problems() -> list[str]:
     from batonworks.hub.batch import BATCH_TOOL
-    from batonworks.flow.tools import JOB_TOOLS
+    from batonworks.flow.compat_jobs import JOB_TOOLS
     from batonworks.hub.planning.policy import PLAN_TOOL
     from batonworks.hub.planning.workflow_runtime import WORKFLOW_TOOL
     from batonworks.hub.results.runtime import FULL_RESULT_TOOL

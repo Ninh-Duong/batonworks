@@ -241,17 +241,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
             if cursor.rowcount == 0:
                 raise KeyError(job_id)
 
-    def update_request(self, job_id: str, **changes: Any) -> None:
-        request = self.get_request(job_id)
-        request.update(changes)
-        with self._lock, self._connection:
-            cursor = self._connection.execute(
-                "UPDATE jobs SET request_blob=?,updated_at=? WHERE job_id=?",
-                (self._seal(request), self._timestamp(), job_id),
-            )
-            if cursor.rowcount == 0:
-                raise KeyError(job_id)
-
     def save_encrypted_result(self, job_id: str, source_id: str, result: Any) -> None:
         now = self._timestamp()
         body = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -455,25 +444,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
                 "UPDATE jobs SET state='running',updated_at=? WHERE job_id=?", (now, job_id)
             )
             self._insert_event(job_id, "job.approved", None, row["tool_name"], None, "awaiting_approval", "running")
-            return True
-
-    def expire_pending_call(self, job_id: str) -> bool:
-        """Drop a pending write nobody approved and let the job continue; False when it was approved or is gone."""
-        with self._lock, self._connection:
-            row = self._connection.execute(
-                "SELECT agent,tool_name,approved FROM pending_calls WHERE job_id=?", (job_id,)
-            ).fetchone()
-            if row is None or row["approved"]:
-                return False
-            self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
-            job = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if job is not None and job["state"] == "awaiting_approval":
-                self._connection.execute(
-                    "UPDATE jobs SET state='running',updated_at=? WHERE job_id=?", (self._timestamp(), job_id)
-                )
-                self._insert_event(
-                    job_id, "approval.expired", row["agent"], row["tool_name"], None, "awaiting_approval", "running",
-                )
             return True
 
     def reject_pending_call(self, job_id: str) -> bool:

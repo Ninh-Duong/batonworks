@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from batonworks.llm.config import (
-    AGENT_NAMES, AGENT_ROLES, DEFAULT_OPENCODE_BASE_URL, LEGACY_NAMES, PROVIDERS, AgentConfigError, load_agent_configs,
+    AGENT_NAMES, DEFAULT_OPENCODE_BASE_URL, LEGACY_NAMES, PROVIDERS, AgentConfigError, load_agent_configs,
     read_agent_report,
 )
 
@@ -63,9 +63,8 @@ class AgentConfigTest(unittest.TestCase):
         configs = self.load()
         for old, new in LEGACY_NAMES.items():
             self.assertEqual(configs[new].model, f"old-{new}", new)
-            self.assertIs(configs[old], configs[new])  # the job runner still asks for the old name
+            self.assertNotIn(old, configs)  # nothing asks for an old name any more
         self.assertEqual(LEGACY_NAMES, {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"})
-        self.assertEqual(set(AGENT_ROLES), set(LEGACY_NAMES) | {"source", "pr"})
 
     def test_the_report_lists_the_old_names_in_use(self) -> None:
         self.write({"coordinator": entry(), "planner": entry()})
@@ -109,7 +108,7 @@ class AgentConfigTest(unittest.TestCase):
 
     def test_different_or_unset_models_are_no_conflict(self) -> None:
         self.write({"writer": {"runner": "codex", "model": "a"}, "code-reviewer": entry(model="b")})
-        self.assertEqual(len(self.load()), len(AGENT_NAMES) + len(LEGACY_NAMES))
+        self.assertEqual(len(self.load()), len(AGENT_NAMES))
         self.write({"writer": {"runner": "codex", "model": ""}, "code-reviewer": entry(model="")})
         self.assertIsNone(read_agent_report(path=self.path, private_root=self.root).conflict)
 
