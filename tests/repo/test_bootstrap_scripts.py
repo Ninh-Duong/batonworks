@@ -237,15 +237,14 @@ class BootstrapScriptsTest(unittest.TestCase):
     def test_install_leaves_the_desktop_app_to_its_own_installer(self) -> None:
         script = (HUB_ROOT / "scripts" / "batonctl.ps1").read_text(encoding="utf-8")
         self.assertNotIn("Register-StatusAppTask", script)
-        remove = script[script.index("function Remove-LegacyStatusAppTask"):script.index("function Get-InstalledStatusApp")]
-        self.assertIn('$statusAppTaskName = "batonworks-status"', script)
-        self.assertIn("Unregister-ScheduledTask -TaskName $statusAppTaskName -Confirm:$false", remove)
+        self.assertNotIn("Remove-LegacyStatusAppTask", script)  # no version ever registered a task named batonworks-status
+        self.assertNotIn("$statusAppTaskName", script)
         install = script[script.index('"install" {'):script.index('"status" {')]
-        self.assertLess(install.index("Register-HubTask"), install.index("Remove-LegacyStatusAppTask"))
         # The running service locks its entry-point exe, so it stops before the environment sync.
         self.assertLess(install.index("Stop-HubTask"), install.index("Initialize-HubEnvironment"))
         self.assertLess(install.index("Start-HubTask"), install.index("Open-StatusApp"))
-        self.assertIn('"preflight", "app", "autostart", "update", "approvals"', script)
+        self.assertIn('"preflight", "app", "autostart", "update", "pins", "migrate"', script)
+        self.assertNotIn("approvals", script)
         self.assertIn('if ($Install) { Install-StatusApp } else { Open-StatusApp; Write-StatusAppHint }', script)
 
     def test_app_opens_the_installed_exe_or_else_runs_from_source(self) -> None:
@@ -309,7 +308,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         trigger = script[script.index("function New-LogonTrigger"):script.index("function Register-HubTask")]
         self.assertIn("New-ScheduledTaskTrigger -AtLogOn -User $UserId", trigger)
         self.assertIn("$trigger.Enabled = -not $wasOff", trigger)
-        hub = script[script.index("function Register-HubTask"):script.index("function Remove-LegacyStatusAppTask")]
+        hub = script[script.index("function Register-HubTask"):script.index("function Stop-OldHub")]
         self.assertIn("New-LogonTrigger -Name $taskName", hub)
         command = script[script.index('"autostart" {'):]
         self.assertLess(command.index("Set-Autostart"), command.index("Write-Autostart"))
@@ -1091,7 +1090,7 @@ class SetupReliabilityHelpersTest(unittest.TestCase):
 
     def test_each_long_batonctl_step_says_what_it_is_doing_before_and_after(self) -> None:
         script = BATONCTL.read_text(encoding="utf-8")
-        register = script[script.index("function Register-HubTask"):script.index("function Remove-LegacyStatusAppTask")]
+        register = script[script.index("function Register-HubTask"):script.index("function Stop-OldHub")]
         self.assertLess(register.index("Registering the Hub's sign-in task"), register.index("Register-ScheduledTask"))
         self.assertLess(register.index("Register-ScheduledTask"), register.index("Registered the Hub's sign-in task"))
         start = script[script.index("function Start-HubTask"):script.index("function Wait-HubHealthy")]
@@ -1424,7 +1423,11 @@ class DesktopPackagingTest(unittest.TestCase):
         build = load_build_script()
         foreign_path = "foreign-native-dlls"
         system_root = "windows"
+        # The build folders are temporary, so the test neither names nor touches the checkout's dist/ and build/.
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with (
+            patch.object(build, "BUILD", tmp / "build"),
+            patch.object(build, "DIST", tmp / "dist"),
             patch.object(build, "os", SimpleNamespace(environ={"PATH": foreign_path, "SystemRoot": system_root},
                                                          pathsep=os.pathsep)),
             patch.object(build, "find_iscc", return_value=Path("ISCC.exe")),

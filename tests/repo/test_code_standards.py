@@ -29,22 +29,6 @@ class FunctionLengthCheckTest(unittest.TestCase):
         source = f"def short():\n    return 1\n\n\ndef long():\n{body}\n"
         self.assertEqual(standards.long_python_functions(source, limit=5), [(5, "long", 6)])
 
-    def test_js_top_level_functions_are_measured_to_their_closing_brace(self) -> None:
-        lines = [
-            "export async function load(path) {",
-            "  const a = 1;",
-            "  if (a) {",
-            "    return a;",
-            "  }",
-            "}",
-            "function tiny() { return 1; }",
-            "function ok() {",
-            "  return 2;",
-            "}",
-        ]
-        self.assertEqual(standards.long_js_functions(lines, limit=4), [(1, "load", 6)])
-        self.assertEqual(standards.long_js_functions(lines, limit=6), [])
-
 
 class TestCoverageCheckTest(unittest.TestCase):
     def test_module_names_skip_package_markers(self) -> None:

@@ -15,6 +15,7 @@ from unittest.mock import patch
 from batonworks.hub.ext.bitnet import installer
 from batonworks.hub.ext.bitnet.installer import Installer, InstallError
 from batonworks.hub.ext.bitnet.sidecar import read_install
+from batonworks.core.config import HUB_ROOT
 from batonworks.core.settings import BitnetSettings
 
 API = "https://api.github.com/repos/owner/batonworks/releases"
@@ -203,6 +204,13 @@ class InstallerTest(unittest.TestCase):
 
     def test_hub_version_reads_the_package(self) -> None:
         self.assertIsInstance(installer.hub_version(), (str, type(None)))
+
+    def test_every_error_code_has_a_message_in_both_desktop_locales(self) -> None:
+        for language in ("en", "vi"):
+            keys = json.loads((HUB_ROOT / "src" / "batonworks" / "desktop" / "locales" / f"{language}.json").read_text(encoding="utf-8"))
+            for code in installer.ERROR_CODES:
+                with self.subTest(language=language, code=code):
+                    self.assertIn(f"desktop.bitnet.error.{code}", keys)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent
 
 from ..core.audit import SENSITIVE_FIELD_RE, SUMMARY_REDACTION_MARGIN, redact
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from .harness import ContextBudget, Exchange
 from .providers import ModelProvider, ModelToolCall, ModelTurn
 
@@ -54,7 +54,7 @@ HandleCall = Callable[[ModelToolCall], Awaitable[tuple[Exchange, Any]]]
 
 async def run_model_loop(
     provider: ModelProvider, base: list[dict[str, Any]], tools: list[Any], handle_call: HandleCall, *,
-    max_rounds: int = JobSettings().specialist_max_rounds, context_chars: int = JobSettings().context_chars,
+    max_rounds: int = FlowSettings().max_rounds_per_agent, context_chars: int = JobSettings().context_chars,
     output_tokens: int = JobSettings().provider_output_tokens,
 ) -> LoopOutcome:
     """Run up to `max_rounds` model turns. A turn with no tool call ends the loop with its text.

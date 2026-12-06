@@ -31,14 +31,14 @@ class ServiceShutdownTest(unittest.TestCase):
 
 
 class ServiceExtensionLifecycleTest(unittest.TestCase):
-    def test_activity_ui_starts_before_serving_and_flushes_after_the_job_runner_closes(self) -> None:
+    def test_activity_ui_starts_before_serving_and_flushes_when_serving_ends(self) -> None:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from batonworks.app import service
 
         order = MagicMock()
         runtime = SimpleNamespace(audit=MagicMock(), config=SimpleNamespace(servers={}), public_tools=[], settings=Settings())
-        jobs = SimpleNamespace(tool_definitions=lambda: [], close=AsyncMock(side_effect=lambda: order.runner_close()))
+        jobs = SimpleNamespace(tool_definitions=lambda: [])
         ui = SimpleNamespace(
             start=order.ui_start, close=AsyncMock(side_effect=lambda: order.ui_close()), close_listeners=order.listeners,
         )
@@ -51,7 +51,7 @@ class ServiceExtensionLifecycleTest(unittest.TestCase):
                 patch.object(service, "_serve_until_stopped", serve):
             asyncio.run(service._serve(runtime, jobs, ui, "127.0.0.1", 8765, "token", object()))
         self.assertEqual(
-            [name for name, *_ in order.mock_calls], ["ui_start", "serve", "runner_close", "ui_close"],
+            [name for name, *_ in order.mock_calls], ["ui_start", "serve", "ui_close"],
         )
         self.assertIs(order.serve.call_args.args[0], order.listeners)
         started = runtime.audit.write.call_args_list[0]

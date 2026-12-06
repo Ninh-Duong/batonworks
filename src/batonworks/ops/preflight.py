@@ -231,19 +231,16 @@ def check_server(server: ServerConfig, *, install: bool, runner: Runner = run_hi
 
 
 def check_bitnet(
-    install: bool,
     *,
-    runner: Runner = run_hidden,
     saved: Callable[[], frozenset[str]] = saved_extensions,
     root: Path | None = None,
-    model: str = "BitNet-b1.58-2B-4T",
 ) -> CheckResult | None:
-    if BITNET not in saved():
-        return None
     """Report only: the desktop app installs BitNet (Settings → Hub), with progress, while the Hub runs.
 
     A start never downloads the runtime and model (about 1.2 GB) on its own, so it is never held up.
     """
+    if BITNET not in saved():
+        return None
     hub_root = root or HUB_ROOT
     install_json = hub_root / "vendor" / "bitnet" / "install.json"
     if install_json.is_file():
@@ -260,12 +257,11 @@ def run_preflight(
     platform: str = sys.platform,
     saved: Callable[[], frozenset[str]] = saved_extensions,
     root: Path | None = None,
-    model: str = "BitNet-b1.58-2B-4T",
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     for server in config.servers.values():
         results.extend(check_server(server, install=install, runner=runner, which=which, platform=platform))
-    bitnet_res = check_bitnet(install=install, runner=runner, saved=saved, root=root, model=model)
+    bitnet_res = check_bitnet(saved=saved, root=root)
     if bitnet_res is not None:
         results.append(bitnet_res)
     return results
@@ -291,10 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="install missing runtimes with winget and prepare child dependencies")
     args = parser.parse_args(argv)
     refresh_windows_path()
-    from ..core.settings import load_settings
-
-    settings = load_settings()
-    results = run_preflight(load_config(), install=args.install, model=settings.bitnet.model)
+    results = run_preflight(load_config(), install=args.install)
     report(results, AuditLog())
     return 0 if all(result.ok for result in results if result.server_id != "bitnet") else 1
 

@@ -79,7 +79,7 @@ class ResourcesMixin:
         return wrap(server_id, page)
 
     async def _gather_resources(self, ctx: ServerRequestContext, method: str, wrap: Any) -> list[Any]:
-        # ponytail: single fan-out helper shared by resources/list and resources/templates/list.
+        # single fan-out helper shared by resources/list and resources/templates/list.
         if self.observers:
             self.notify_client(ctx)
         server_ids = [sid for sid in self.config.servers if sid in self.clients]

@@ -415,7 +415,7 @@ def _load_stdio_server(
     if not Path(command).is_absolute() and ("/" in command or "\\" in command):
         command = str((cwd / command).resolve())
     env = _parse_env(local.get("env", {}), server_id)
-    command = _apply_hub_venv(server_id, command, cwd, env, local, context)
+    command = _apply_hub_venv(server_id, command, cwd, env, local)
     return ServerConfig(
         server_id=server_id,
         command=command,
@@ -534,9 +534,7 @@ def _prepend_pythonpath(env: dict[str, str], entry: Path) -> None:
     env["PYTHONPATH"] = str(entry) + (os.pathsep + inherited if inherited else "")
 
 
-def _apply_hub_venv(
-    server_id: str, command: str, cwd: Path, env: dict[str, str], local: dict[str, Any], context: _LoadContext,
-) -> str:
+def _apply_hub_venv(server_id: str, command: str, cwd: Path, env: dict[str, str], local: dict[str, Any]) -> str:
     """Run Python children that share this repo's dependencies on the Hub's own venv."""
     use_hub_venv = local.get("useHubVenv")
     if use_hub_venv is not None and not isinstance(use_hub_venv, bool):
@@ -544,16 +542,7 @@ def _apply_hub_venv(
     python_path = _parse_python_path(local.get("pythonPath"), cwd, server_id)
     if python_path is not None:
         _prepend_pythonpath(env, python_path)
-    if use_hub_venv is not None:
-        return _hub_python() if use_hub_venv else command
-    # ponytail: legacy fallback for pre-008 private configs written before useHubVenv existed.
-    if server_id == "mcp-jira-sync" and context.automatic and server_id not in context.explicit_files:
-        return _hub_python()
-    if server_id == "mcp-read-source":
-        if python_path is None:
-            _prepend_pythonpath(env, cwd / "src")
-        return _hub_python()
-    return command
+    return _hub_python() if use_hub_venv else command
 
 
 def _parse_prepare(value: Any, server_id: str) -> PrepareSpec | None:

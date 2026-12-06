@@ -30,8 +30,6 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/dashboard/api/status` | admin token | Hub and child states, plus activity and extension state when enabled |
 | POST | `/dashboard/api/control/{command}` | admin token | `restart` or `stop` through `batonctl` in the background (404 for another command, 503 off Windows) |
 | POST | `/dashboard/api/service/shutdown` | admin token | Graceful stop; `batonctl stop` uses it |
-| GET | `/dashboard/api/jobs/pending` | admin token only | List pending writes that an earlier version left (`job_id`, `tool_name`, `agent`, `expires_at`, `argument_keys`); agents create no new ones |
-| POST | `/dashboard/api/jobs/{job_id}/decision` | admin token only | `{"action": "approve"\|"reject"}`: approve or reject a pending write; an approved write runs once, exactly as stored |
 | POST | `/dashboard/api/security/pins/accept` | admin token only | `{"server_id"?: str}`: accept changed tool definitions for one or all connected children |
 | GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, and whether the config is editable: booleans, IDs, and per child a `state` (`unchecked` for an enabled child that has gaps in its Hub file but never reports through `config_status`, else `checked`) |
 | POST | `/dashboard/api/settings/tracking` | admin token only | `{"enabled": bool}`: the activity UI at the next start |
@@ -49,7 +47,7 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | GET | `/dashboard/api/activity` | admin token | Activity UI only: one day's calls (`date`, `limit`, `offset`, filters) |
 | GET | `/dashboard/api/activity/stream` | admin token | Activity UI only: live call events (server-sent events, keep-alive every 15 s) |
 
-The client token gets `403` on every `/dashboard` API route. Job inspection remains an MCP job feature; write approvals are admin-only (the routes above); no browser interface is provided.
+The client token gets `403` on every `/dashboard` API route. Job inspection remains an MCP job feature; no browser interface is provided.
 
 ### Gate routes
 

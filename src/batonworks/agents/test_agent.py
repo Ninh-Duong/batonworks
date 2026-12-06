@@ -19,7 +19,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ..core.hub_client import HubClient
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from ..core.tool_meta import is_read_only_tool
 from ..llm.harness import Exchange
 from ..llm.loop import LoopError, json_object, minimize_model_content, run_model_loop, validate_tool_call
@@ -84,7 +84,7 @@ def build_test_request(task: TestTask) -> str:
 
 async def run_test_agent(
     spec: AgentSpec, provider: ModelProvider, hub: HubClient, task: TestTask, *,
-    max_rounds: int = JobSettings().specialist_max_rounds, output_tokens: int = OUTPUT_TOKENS,
+    max_rounds: int = FlowSettings().max_rounds_per_agent, output_tokens: int = OUTPUT_TOKENS,
     result_chars: int = JobSettings().tool_result_chars, redactor: Callable[[str], str] | None = None,
 ) -> TestFiles:
     """Ask for test files; return the checked answer, or raise TestAgentFailed when two answers in a row are invalid."""

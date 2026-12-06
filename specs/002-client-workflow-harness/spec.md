@@ -2,7 +2,7 @@
 
 **Created**: 2026-11-22
 **Feature Branch**: `002-client-workflow-harness`
-**Status**: Approved for implementation
+**Status**: Implemented
 **Input**: Implement the reviewed client-controlled harness, prioritizing correct process with rcid-bug as the pilot.
 
 ## User Scenarios & Testing

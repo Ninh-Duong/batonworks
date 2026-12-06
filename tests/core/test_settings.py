@@ -10,7 +10,7 @@ from unittest.mock import patch
 from batonworks.core import config
 from batonworks.core.config import ConfigError
 from batonworks.core.settings import (
-    RETIRED_SETTINGS, BatchSettings, BitnetSettings, JobSettings, Settings, load_settings, parse_settings,
+    RETIRED_SETTINGS, BatchSettings, BitnetSettings, JobSettings, PolicySettings, Settings, load_settings, parse_settings,
 )
 
 
@@ -18,7 +18,7 @@ class SettingsTest(unittest.TestCase):
     def test_an_empty_block_keeps_every_default(self) -> None:
         self.assertEqual(parse_settings({}), Settings())
         self.assertEqual(Settings().http.port, 8765)
-        self.assertEqual(Settings().jobs.max_job_seconds, 900)
+        self.assertEqual(Settings().flow.max_seconds, 900)
         self.assertEqual(Settings().jobs.max_window_hours, 168)
         self.assertEqual(Settings().bitnet.port, 8766)
         self.assertEqual(Settings().bitnet.condense_min_chars, 9000)
@@ -27,9 +27,11 @@ class SettingsTest(unittest.TestCase):
 
     def test_browser_pairing_settings_are_removed(self) -> None:
         self.assertFalse(hasattr(Settings(), "dashboard"))
-        self.assertEqual(parse_settings({"dashboard": {"pairingSeconds": 120}}), Settings())
-        with self.assertRaisesRegex(ConfigError, r"settings\.dashboard must be an object"):
-            parse_settings({"dashboard": 12})
+        for value in ({"pairingSeconds": 120}, 12):
+            with self.subTest(value=value), self.assertLogs("batonworks.core.settings", "WARNING") as logs:
+                self.assertEqual(parse_settings({"dashboard": value}), Settings())
+            self.assertEqual([record.getMessage() for record in logs.records],
+                             ["setting group dashboard is no longer used; remove it"])
 
     def test_camel_case_keys_override_only_what_they_name(self) -> None:
         settings = parse_settings({
@@ -58,7 +60,7 @@ class SettingsTest(unittest.TestCase):
             "settings.http.port must be between 1024 and 65535": {"http": {"port": 80}},
             "settings.bitnet.port must be between 1024 and 65535": {"bitnet": {"port": 80}},
             "settings.batch.maxCalls must be at least 2": {"batch": {"maxCalls": 1}},
-            "settings.jobs.maxJobSeconds must be positive": {"jobs": {"maxJobSeconds": 0}},
+            "settings.flow.maxSeconds must be positive": {"flow": {"maxSeconds": 0}},
             "settings.children.reconnectMaxSeconds must be a number": {"children": {"reconnectMaxSeconds": float("inf")}},
         }
         for message, raw in cases.items():
@@ -88,7 +90,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.children.startup_wait_seconds, 10.0)
         self.assertEqual(settings.policy.repeat_after_seconds, 0.0)
         self.assertEqual(settings.jobs.coordinator_seconds, 90.0)
-        self.assertEqual(settings.jobs.specialist_max_rounds, 8)
+        self.assertEqual(settings.flow.max_rounds_per_agent, 8)
         self.assertEqual(settings.jobs.tool_result_chars, 6000)
         self.assertEqual(settings.jobs.context_chars, 48000)
         self.assertIs(settings.jobs.prompt_cache, True)
@@ -195,7 +197,9 @@ class RetiredSettingsTest(unittest.TestCase):
             parse_settings({"jobs": {"maxQueued": 5, "maxActive": 2.5}})
 
     def test_the_removed_fields_no_longer_exist(self) -> None:
-        removed = {JobSettings: ("max_queued", "approval_code_minutes", "coordinator_summary_chars"),
+        removed = {JobSettings: ("max_queued", "approval_code_minutes", "coordinator_summary_chars", "max_child_calls",
+                                 "specialist_max_rounds", "max_job_seconds"),
+                   PolicySettings: ("workflow_initial_window_seconds",),
                    BitnetSettings: ("summary_input_chars", "summary_output_tokens", "summary_timeout_seconds")}
         for cls, names in removed.items():
             present = {item.name for item in fields(cls)}

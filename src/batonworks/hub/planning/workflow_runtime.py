@@ -117,7 +117,7 @@ class WorkflowRuntimeMixin:
 
     @asynccontextmanager
     async def _acquire_workflow_lock(self, workflow: Any) -> AsyncIterator[None]:
-        # ponytail: serialize concurrent workflow calls within a bounded wait instead of refusing immediately.
+        # serialize concurrent workflow calls within a bounded wait instead of refusing immediately.
         await asyncio.wait_for(workflow.lock.acquire(), timeout=self.settings.policy.workflow_lock_timeout_seconds)
         try:
             yield

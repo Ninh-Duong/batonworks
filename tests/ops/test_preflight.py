@@ -288,25 +288,26 @@ class PathRefreshTest(unittest.TestCase):
 
 class BitnetPreflightTest(unittest.TestCase):
     def test_extension_off_returns_none(self) -> None:
-        result = preflight.check_bitnet(install=True, saved=lambda: frozenset())
+        result = preflight.check_bitnet(saved=lambda: frozenset())
         self.assertIsNone(result)
 
     def test_install_never_downloads_or_builds(self) -> None:
         """The desktop app installs BitNet; a start (preflight --install) only reports, so it is never held up."""
         runner = MagicMock()
         with tempfile.TemporaryDirectory() as td:
-            result = preflight.check_bitnet(
-                install=True, runner=runner, root=Path(td), saved=lambda: frozenset({"bitnet"}),
-            )
+            config = HubConfig(Path(td) / "hub.json", {}, ())
+            results = preflight.run_preflight(config, install=True, runner=runner, root=Path(td),
+                                              saved=lambda: frozenset({"bitnet"}))
         runner.assert_not_called()
-        self.assertIsNotNone(result)
+        self.assertEqual(len(results), 1)
+        result = results[0]
         self.assertFalse(result.ok)
         self.assertEqual(result.server_id, "bitnet")
         self.assertIn("desktop app", result.detail)
 
     def test_missing_bitnet_keeps_the_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            result = preflight.check_bitnet(install=True, root=Path(td), saved=lambda: frozenset({"bitnet"}))
+            result = preflight.check_bitnet(root=Path(td), saved=lambda: frozenset({"bitnet"}))
         self.assertIsNotNone(result)
         self.assertFalse(result.ok)
 
@@ -323,9 +324,7 @@ class BitnetPreflightTest(unittest.TestCase):
     def test_no_install_reports_only(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            res1 = preflight.check_bitnet(
-                install=False, root=root, saved=lambda: frozenset({"bitnet"}),
-            )
+            res1 = preflight.check_bitnet(root=root, saved=lambda: frozenset({"bitnet"}))
             self.assertIsNotNone(res1)
             self.assertFalse(res1.ok)
             self.assertIn("not installed", res1.detail)
@@ -333,9 +332,7 @@ class BitnetPreflightTest(unittest.TestCase):
             install_json = root / "vendor" / "bitnet" / "install.json"
             install_json.parent.mkdir(parents=True)
             install_json.write_text("{}", encoding="utf-8")
-            res2 = preflight.check_bitnet(
-                install=False, root=root, saved=lambda: frozenset({"bitnet"}),
-            )
+            res2 = preflight.check_bitnet(root=root, saved=lambda: frozenset({"bitnet"}))
             self.assertIsNotNone(res2)
             self.assertTrue(res2.ok)
             self.assertEqual(res2.detail, "ready")

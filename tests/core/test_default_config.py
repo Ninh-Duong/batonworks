@@ -118,21 +118,29 @@ class DefaultConfigTest(unittest.TestCase):
         self.assertEqual(server.env["PYTHONPATH"], str((self.parent / "mcp-read-source" / "src").resolve()))
         self.assertIn("source__search", {route.exposed_name for route in loaded.routes})
 
-    def test_source_reader_uses_the_hub_runtime_even_with_private_child_template(self):
+    def write_source_reader_config(self, **extra):
         (self.parent / "mcp-read-source").mkdir()
         private = self.root / "config" / "private" / "mcps" / "mcp-read-source.json"
         private.write_text(json.dumps({
             "transport": "stdio", "command": "python", "args": ["-m", "mcp_read_source.server"],
-            "cwd": "../mcp-read-source", "env": {},
+            "cwd": "../mcp-read-source", "env": {}, **extra,
         }), encoding="utf-8")
         manifest = {"version": 1,
                     "servers": {"mcp-read-source": {"enabled": True, "configFile": "config/private/mcps/mcp-read-source.json"}},
                     "features": {}}
         (self.root / "config" / "private" / "hub.json").write_text(json.dumps(manifest), encoding="utf-8")
-        loaded = config.load_config()
+        return config.load_config().servers["mcp-read-source"]
+
+    def test_source_reader_uses_the_hub_runtime_when_its_private_file_declares_it(self):
+        child = self.write_source_reader_config(useHubVenv=True, pythonPath="src")
         suffix = "Scripts/python.exe" if os.name == "nt" else "bin/python"
-        self.assertEqual(Path(loaded.servers["mcp-read-source"].command), self.root / ".venv" / suffix)
-        self.assertEqual(loaded.servers["mcp-read-source"].env["PYTHONPATH"], str((self.parent / "mcp-read-source" / "src").resolve()))
+        self.assertEqual(Path(child.command), self.root / ".venv" / suffix)
+        self.assertEqual(child.env["PYTHONPATH"], str((self.parent / "mcp-read-source" / "src").resolve()))
+
+    def test_source_reader_keeps_its_own_command_when_its_private_file_does_not_declare_the_hub_runtime(self):
+        child = self.write_source_reader_config()
+        self.assertEqual(child.command, "python")
+        self.assertNotIn("PYTHONPATH", child.env)
 
 
 if __name__ == "__main__":

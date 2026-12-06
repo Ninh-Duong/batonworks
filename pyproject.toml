@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batonworks"
-version = "0.16.0"
+version = "0.17.0"
 description = "Local config-driven MCP gateway for AI agents"
 requires-python = ">=3.12"
 # One locked environment serves the Hub and the Python children that borrow its venv (config.py). The launchers sync
@@ -21,10 +21,11 @@ dependencies = [
     "openai>=1.75",
     "anthropic>=0.45",
     "google-genai>=1.0",
-    # Child-shared: not imported by the Hub; mcp-jira-sync and mcp-read-source run on this venv.
+    # Imported by the Hub: httpx by the BitNet client, cryptography by the job-store key (core/security/dpapi.py).
     "httpx>=0.27",
-    "python-dotenv>=1.0",
     "cryptography>=42",
+    # Child-shared: not imported by the Hub; mcp-jira-sync and mcp-read-source run on this venv.
+    "python-dotenv>=1.0",
     "tree-sitter>=0.23,<1",
     "tree-sitter-c-sharp>=0.23,<1",
 ]

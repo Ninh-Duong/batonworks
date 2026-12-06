@@ -19,7 +19,6 @@ A small frosted-glass window (Qt), installed on its own with `batonworks-status-
 
   The Hub keeps these settings, so the Hub and MCPs tabs show them only while it runs (otherwise `desktop.settings.needsHub`); the Config tab keeps its file rows while the Hub is stopped (see [Child config files](#child-config-files)). Changes are saved by the Hub to `config/private/hub.json`: toggling a child MCP (`servers.<id>.enabled`) live-reloads that child via `HubRuntime.reload_server`, while tracking and BitNet extension changes apply at the next Hub start (the card shows **Restart Hub**).
 - **Update card.** The card reports updates for the Hub and enabled child MCPs, and stays compact: the title with **What's new** beside it, one status sentence, one summary line (`done/total done`, then only the components that are not finished, with their state or error; the tooltip lists every component), and a rolling log of the newest progress line per component (three rows, newest on top, each older row fainter, fixed height). One main button shows at a time: **Update**, or **Retry** for failed components; a ⟳ button checks now. The status sentence is red only when installing the app itself failed. The app installer runs last when a newer release exists (see [Updates](#updates)).
-- **Pending approvals.** When an investigation job pauses for a gated write, a compact **Pending approvals** card appears (hidden when empty) listing `job_id`, `tool_name`, `agent`, and parameter names (`argument_keys` only — never argument values) with **Approve** and **Reject** buttons routed through the admin-authenticated local API.
 - **Waiting for you (approval gates).** A pipeline such as `ticket-to-pr` stops at two gates, **plan** and **diff**, that only the user may approve, here or with the `baton` CLI. While runs wait, a **Waiting for you** card appears above Pending approvals (hidden when none wait, hidden in the mini bar) and lists each run: pipeline, which gate, and a one-line summary. The list is read on the same 5-second poll as the status (`GET /dashboard/api/runs?state=awaiting_gate`; an older Hub without that route shows nothing). **Review** opens a dialog, because the 320 px window is too narrow for a diff:
   - The plan or diff shows one page at a time (`GET /dashboard/api/runs/{run_id}/gates/{gate}?offset=…&limit=4000`), read on a worker thread so the window never freezes; **Next page** follows `next_offset` until it is empty. A diff uses a fixed-width font without wrapping. Text from the Hub is shown as plain text, never as markup.
   - **Reject** is available after the first page. **Approve** is available only after the last page, because a decision on text the user did not read is unsafe.
@@ -44,7 +43,7 @@ A small frosted-glass window (Qt), installed on its own with `batonworks-status-
 | Save review screenshots of every state | `uv run python -m batonworks.desktop --screenshot <folder>` (see [Screenshot review](#screenshot-review)) |
 
 - The installer puts the app in `%LOCALAPPDATA%\Programs\batonworks Status` and writes `HKCU\Software\batonworks-status\InstallPath`, which `batonctl app` uses. Without an installed app, `batonctl app` runs the source copy with the venv's `pythonw.exe`.
-- The Hub no longer registers a task for the app. `batonctl install` removes the `batonworks-status` task that older versions registered.
+- The Hub registers no task for the app: the app's installer owns its sign-in entry.
 - Only one copy runs. A second start finds the `Local\batonworks-status` mutex taken and exits; the installer and uninstaller use the same mutex to ask the user to close the app.
 - Closing the window exits the app. It comes back at the next sign-in (when that is on) or from the Start Menu.
 - The window has a fixed size that fits its content; it cannot be resized or maximized.
@@ -166,7 +165,7 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/stream.py` | `StreamController`: the one reconnect loop with backoff for the usage and processing streams, plus `parse_sse`. |
 | `desktop/constants.py` | Names shared with the installer and the build (`APP_NAME`, `EXE_NAME`, ...), and the view constants `NOT_DRAWN`, `CAPTURE_POSITION`, `START_TIMEOUT_KEY`, `STICKY_ERROR_KEYS`. |
 | `desktop/cli.py` | The command line: `parse_args`, `run_screenshots` (the `--screenshot` mode), `appearance_from`, and `main`. The package entry points (`python -m batonworks.desktop` and `packaging/desktop/entry.py`) start it. |
-| Hub side: `hub/admin/settings_api.py`, `hub/admin/api.py`, `hub/admin/update_api.py` | Admin-bearer local routes (see [reference.md](reference.md#http-routes)): settings (`GET /dashboard/api/settings`, `POST …/settings/tracking`, `POST …/settings/bitnet`, `POST …/settings/servers/{id}` with live reload, `POST …/settings/servers/{id}/config-file`, `POST …/settings/files/{name}`, `GET|POST …/settings/autostart`), pending approvals (`GET …/jobs/pending`, `POST …/jobs/{job_id}/decision`), security pins (`POST …/security/pins/accept`), and update coordination (`GET …/update`, `POST …/update/{check,retry}`, `POST …/update`). File and `batonctl` work runs in `asyncio.to_thread`. |
+| Hub side: `hub/admin/settings_api.py`, `hub/admin/api.py`, `hub/admin/update_api.py` | Admin-bearer local routes (see [reference.md](reference.md#http-routes)): settings (`GET /dashboard/api/settings`, `POST …/settings/tracking`, `POST …/settings/bitnet`, `POST …/settings/servers/{id}` with live reload, `POST …/settings/servers/{id}/config-file`, `POST …/settings/files/{name}`, `GET|POST …/settings/autostart`), security pins (`POST …/security/pins/accept`), and update coordination (`GET …/update`, `POST …/update/{check,retry}`, `POST …/update`). File and `batonctl` work runs in `asyncio.to_thread`. |
 
 Data flow: every `POLL_INTERVAL_MS` (5 s), a `QTimer` starts a daemon thread that runs `fetch_snapshot`. That function never raises: each failure maps to a Hub state. The thread puts the result on a queue. A second `QTimer` drains the queue on the Qt thread every `QUEUE_CHECK_MS` (200 ms) and renders. The settings calls and sign-in switches also run on daemon threads (`StatusWindow.run_worker`) and report back through the same queue. So do Start, Restart, and Stop: the window shows the expected state at once, and a failed call (`control_failed`) drops it, shows `desktop.error.controlUnavailable`, and polls again. A start or restart that has not brought the Hub up within `START_GRACE_SECONDS` shows `desktop.error.startTimeout`. Both errors (`STICKY_ERROR_KEYS`) stay in the footer while the Hub is stopped, until it runs or another command is sent. When the Hub starts running while a settings tab is open, the tab loads its settings. Each poll that finds the Hub running also starts one more worker read of the approval gates (`refresh_gates`), answered as a `gate_runs` queue entry; a store without gate support, an old Hub, or a failed read shows no gates.
 
@@ -323,7 +322,7 @@ The app's own keys:
 - `desktop.error.configOpen.{hub,editor}`, `connection.configIncomplete`
 - `desktop.settings.hub.{control,start,restart,stop,tracking,trackingHint,autostartHub,autostartApp,autostartAppSource}`
 - `desktop.settings.mcps.{empty,readOnly,credentials}`
-- `desktop.section.{children,clients,approvals}`
+- `desktop.section.{children,clients}`
 - `desktop.approvals.{approve,reject}`
 - `desktop.section.gates`, `desktop.gates.{review,line,next,loading,more,end,back,changed,done,close}`
 - `desktop.gates.name.{plan,diff}`, `desktop.gates.confirm.{approve,reject}`, `desktop.gates.consequence.{approvePlan,approveDiff,reject}`, `desktop.gates.error.{page,decision}`
@@ -417,7 +416,7 @@ The tests skip with a reason only if Qt cannot load; the CI Linux job installs t
 `tests/hub/test_hub_settings.py` covers the `hub.json` writes: kept keys, a missing file, refused children, the saved mode, credentials, the read-only explicit config, and failed writes.
 
 `tests/repo/test_bootstrap_scripts.py` covers:
-- that `batonctl install` removes the old `batonworks-status` task, and `batonctl app` opens the installed exe or else runs from source;
+- that `batonctl install` registers no task for the app, and `batonctl app` opens the installed exe or else runs from source;
 - `batonctl autostart`, which switches only the Hub's logon trigger and is kept by `batonctl install`;
 - that an environment sync stops a copy run from this checkout first and reopens it afterwards;
 - the packaging: the spec's relative paths and locales, the per-user installer and its sign-in cleanup, the build script's commands and icon, and that `build/` and `dist/` are ignored.

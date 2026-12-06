@@ -56,7 +56,7 @@ class PollingMixin:
                 self._apply_usage(*value)
             elif kind == "processing":
                 self._apply_processing(*value)
-            elif kind in ("bitnet_install", "approval_done"):
+            elif kind == "bitnet_install":
                 self.refresh()
             elif kind.startswith("gate_"):
                 self._gate_result(kind, value)

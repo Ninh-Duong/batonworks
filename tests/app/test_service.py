@@ -84,12 +84,9 @@ class ServiceExtensionWiringTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(installed[ACTIVITY_UI], ActivityUi)
         self.assertIsInstance(installed[BITNET], BitnetExtension)
 
-    async def test_serve_close_order_runner_then_extensions(self) -> None:
+    async def test_serve_starts_extensions_before_serving_and_closes_them_in_order(self) -> None:
         order: list[str] = []
-        runner = SimpleNamespace(
-            tool_definitions=lambda: [],
-            close=AsyncMock(side_effect=lambda: order.append("runner_close")),
-        )
+        runner = SimpleNamespace(tool_definitions=lambda: [])
         ext1 = SimpleNamespace(
             start=AsyncMock(side_effect=lambda: order.append("ext1_start")),
             close=AsyncMock(side_effect=lambda: order.append("ext1_close")),
@@ -115,7 +112,7 @@ class ServiceExtensionWiringTest(unittest.IsolatedAsyncioTestCase):
                 patch.object(service, "_serve_until_stopped", fake_serve):
             await service._serve(runtime, runner, extensions, "127.0.0.1", 8765, ("tok", "adm"), object())
 
-        self.assertEqual(order, ["ext1_start", "ext2_start", "serve", "runner_close", "ext1_close", "ext2_close"])
+        self.assertEqual(order, ["ext1_start", "ext2_start", "serve", "ext1_close", "ext2_close"])
         runtime.audit.write.assert_any_call("hub.started", servers=[], tool_count=0, transport="streamable-http", host="127.0.0.1", port=8765, extensions=["ext1", "ext2"])
         runtime.audit.write.assert_any_call("hub.stopped")
 

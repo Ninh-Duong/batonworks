@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..core.hub_client import HubClient
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from ..core.tool_meta import is_read_only_tool
 from ..llm.harness import Exchange
 from ..llm.loop import LoopError, json_object, minimize_model_content, run_model_loop, validate_tool_call
@@ -59,7 +59,7 @@ def request_hints(request: str) -> dict[str, str]:
 
 async def run_planner[T](
     spec: AgentSpec, provider: ModelProvider, hub: HubClient, request: str, context: PlannerContext,
-    validate: Callable[[str], T], *, max_attempts: int = 2, max_rounds: int = JobSettings().specialist_max_rounds,
+    validate: Callable[[str], T], *, max_attempts: int = 2, max_rounds: int = FlowSettings().max_rounds_per_agent,
     output_tokens: int = JobSettings().provider_output_tokens, result_chars: int = JobSettings().tool_result_chars,
     redactor: Callable[[str], str] | None = None,
 ) -> T:

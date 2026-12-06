@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from batonworks.llm.config import (
-    AGENT_NAMES, DEFAULT_OPENCODE_BASE_URL, LEGACY_NAMES, PROVIDERS, AgentConfigError, load_agent_configs,
+    AGENT_NAMES, DEFAULT_OPENCODE_BASE_URL, PROVIDERS, RETIRED_NAMES, AgentConfigError, load_agent_configs,
     read_agent_report,
 )
 
@@ -57,25 +57,30 @@ class AgentConfigTest(unittest.TestCase):
         configs = self.load()
         self.assertEqual([name for name in ("planner", "ticket", "source", "data") if configs[name].configured], ["data"])
 
-    def test_the_old_role_names_are_still_accepted_and_reach_the_new_agent(self) -> None:
+    def test_the_old_role_names_are_ignored_with_a_warning_that_names_the_new_agent(self) -> None:
         self.write({"coordinator": entry(model="old-analyst"), "logs": entry(model="old-runtime"), "sql": entry(model="old-data"),
                     "jira": entry(model="old-ticket"), "source": entry(model="same")})
-        configs = self.load()
-        for old, new in LEGACY_NAMES.items():
-            self.assertEqual(configs[new].model, f"old-{new}", new)
-            self.assertNotIn(old, configs)  # nothing asks for an old name any more
-        self.assertEqual(LEGACY_NAMES, {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"})
+        with self.assertLogs("batonworks.llm.config", "WARNING") as logs:
+            configs = self.load()
+        for old, new in RETIRED_NAMES.items():
+            self.assertFalse(configs[new].configured, new)  # the old entry is not read as the new agent
+            self.assertNotIn(old, configs)
+        self.assertEqual(configs["source"].model, "same")
+        self.assertEqual(sorted(record.getMessage() for record in logs.records), sorted(
+            f"agents.json entry '{old}' is no longer read; rename it to '{new}'" for old, new in RETIRED_NAMES.items()))
+        self.assertEqual(RETIRED_NAMES, {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"})
 
-    def test_the_report_lists_the_old_names_in_use(self) -> None:
+    def test_the_report_lists_the_ignored_old_names(self) -> None:
         self.write({"coordinator": entry(), "planner": entry()})
         report = read_agent_report(path=self.path, private_root=self.root)
-        self.assertEqual(report.legacy_names, ("coordinator",))
+        self.assertEqual(report.ignored_names, ("coordinator",))
         self.assertIsNone(report.conflict)
 
-    def test_an_old_name_next_to_its_new_name_is_refused_naming_both(self) -> None:
-        self.write({"coordinator": entry(), "analyst": entry()})
-        with self.assertRaisesRegex(AgentConfigError, "'coordinator' is the old name of 'analyst'"):
-            self.load()
+    def test_an_old_name_next_to_its_new_name_keeps_the_new_entry(self) -> None:
+        self.write({"coordinator": entry(model="stale"), "analyst": entry(model="current")})
+        with self.assertLogs("batonworks.llm.config", "WARNING"):
+            configs = self.load()
+        self.assertEqual(configs["analyst"].model, "current")
 
     def test_the_writer_takes_a_runner_and_a_model_only(self) -> None:
         self.write({"writer": {"runner": "claude-code", "model": "writer-model"}})

@@ -109,7 +109,7 @@ def targets(node: dict[str, Any]) -> list[str]:
 
 def node_tier(stage: str, node: dict[str, Any]) -> str:
     """Derive stage execution tier; explicit node `tier` overrides the default."""
-    # ponytail: derive tier from stage/interaction; explicit node "tier" stays optional for overrides
+    # derive tier from stage/interaction; explicit node "tier" stays optional for overrides
     if stage in TERMINALS or node.get("interaction"):
         return "orchestrate"
     return str(node.get("tier") or "execute")

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `refactor/source-structure`
 **Created**: 2026-11-16
-**Status**: Draft
+**Status**: Implemented
 **Input**: User description: "Source-structure refactor of mcp-hub, behavior-preserving. Fix the broken AGENTS.md link to agent-plans/README.md so the docs check and package QC pass; split oversized modules; consolidate duplicated helpers; move hard-coded tunables into settings; fix layering violations; clean up test fakes."
 
 ## User Scenarios & Testing *(mandatory)*

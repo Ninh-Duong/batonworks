@@ -218,9 +218,9 @@ class TemporaryTreeTest(unittest.TestCase):
         self.assertEqual(modules_outside_parts(modules), ["extras.tool", "helpers"])
 
     def test_a_call_of_the_hub_child_path_is_found_with_its_line(self) -> None:
-        self.write("flow/approvals.py", "async def run(self):\n    return await self.runtime.call_child_tool('x', {})\n")
+        self.write("flow/runner.py", "async def run(self):\n    return await self.runtime.call_child_tool('x', {})\n")
         self.write("flow/clean.py", "def run(execute):\n    return execute('x', {})\n")
-        self.assertEqual(child_calls_in(self.root / "flow" / "approvals.py"), [2])
+        self.assertEqual(child_calls_in(self.root / "flow" / "runner.py"), [2])
         self.assertEqual(child_calls_in(self.root / "flow" / "clean.py"), [])
 
 

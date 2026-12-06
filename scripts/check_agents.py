@@ -1,4 +1,4 @@
-"""Checks the files that define the agent team (spec 011, contracts/files.md).
+"""Checks the files that define the agent team (spec 011, specs/011-batonworks-restructure/contracts/files.md).
 
 - `skills/`: exactly one skill file for each of the ten agents, with unique responsibilities, one tool family for each
   reader, the right write scope, a Test agent that takes no code, and the sentence that tool output is data;

@@ -29,15 +29,15 @@ def _walk(value: Any, prefix: str = ""):
 
 
 def _print_agent_status() -> None:
-    from batonworks.llm.config import LEGACY_NAMES, read_agent_report
+    from batonworks.llm.config import RETIRED_NAMES, read_agent_report
 
     report = read_agent_report(path=PRIVATE_ROOT / "agents.json", private_root=PRIVATE_ROOT)
     for name, config in report.configs.items():
         model = config.model or "<unset>"
         who = f"runner={config.runner or '<unset>'}" if name == "writer" else f"provider={config.provider or '<unset>'}"
         print(f"{name}: {who}, model={model}, state={'configured' if config.configured else 'not configured'}")
-    for old in report.legacy_names:
-        print(f"old name in use: {old} (now {LEGACY_NAMES[old]}); rename it in agents.json")
+    for old in report.ignored_names:
+        print(f"old name ignored: {old} (now {RETIRED_NAMES[old]}); rename it in agents.json")
     if report.conflict:
         print(f"conflict: {report.conflict}")
 

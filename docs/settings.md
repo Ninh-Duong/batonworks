@@ -7,7 +7,8 @@ The values an operator may want to change live in one optional `settings` object
   "version": 1,
   "settings": {
     "http": {"port": 8765},
-    "jobs": {"maxActive": 3, "maxJobSeconds": 1200},
+    "jobs": {"maxActive": 3},
+    "flow": {"maxSeconds": 1200},
     "logs": {"maxBytes": 10485760}
   }
 }
@@ -15,14 +16,12 @@ The values an operator may want to change live in one optional `settings` object
 
 - **Every group and key is optional.** A missing one keeps its default.
 - **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/batonworks.jsonl` names the key, so a typo never silently keeps a default. The one exception is a [retired setting](#retired-settings).
-- A legacy top-level `dashboard` settings object is ignored; the browser website and its pairing sessions have been removed.
 - Keys are camelCase, like the rest of the Hub config.
 - **Whole numbers:** a key whose default is a whole number takes only whole numbers.
 - **Other numbers:** every other numeric key takes any finite number.
 - **Text and lists:** `policy.mode`, `policy.confirmPlaybook`, `policy.confirmExecution`, `protocol.validateArguments`, `protocol.toolExposure`, and `security.toolPinMode` take one of the listed words; `policy.healthCheckTools` takes a list of tool names.
 - **True or false:** `jobs.promptCache` and `security.redactResults` take `true` or `false`.
 - All values must be positive, except where the table gives another range.
-- **Old `jobs` keys:** `jobs.maxJobSeconds`, `jobs.maxChildCalls`, and `jobs.specialistMaxRounds` are read as `flow.maxSeconds`, `flow.maxCalls`, and `flow.maxRoundsPerAgent` when the `flow` key is not set. They keep working for one release.
 
 | Group | Key | Default | What it changes |
 |---|---|---|---|
@@ -52,12 +51,9 @@ The values an operator may want to change live in one optional `settings` object
 | `activity` | `queueLimit` | `10000` | Events the recorder holds while it waits to write; more are dropped and counted. |
 | `activity` | `streamKeepaliveSeconds` | `15` | Seconds without an event before the activity stream sends a keep-alive comment. |
 | `jobs` | `maxActive` | `2` | Investigations that run at the same time. The engine refuses a new one while this many are working, and `hub__submit_issue` answers `The investigation queue is full: ...`; there is no queue. A run that waits for input or for the final choice does not count. |
-| `jobs` | `maxJobSeconds` | `900` | The time window of one investigation; read as `flow.maxSeconds` when that key is not set. It is also how long after its creation a pending write that an earlier version left can wait for approval. |
-| `jobs` | `maxChildCalls` | `30` | Child tool calls one investigation may make; read as `flow.maxCalls` when that key is not set. |
 | `jobs` | `retentionDays` | `30` | Days finished jobs and runs and their encrypted evidence are kept. |
 | `jobs` | `maxWindowHours` | `168` | Longest `since` to `until` span accepted in a plan or investigation job (in hours). |
 | `jobs` | `coordinatorSeconds` | `90` | Time the Analyst gets, after a run's time or call budget ran out, to write the closing report from what exists. |
-| `jobs` | `specialistMaxRounds` | `8` | Model rounds one agent may take before it stops; read as `flow.maxRoundsPerAgent` when that key is not set. |
 | `jobs` | `toolResultChars` | `6000` | Characters of one tool result an agent reads; the rest is kept as evidence. |
 | `jobs` | `contextChars` | `48000` | Character budget of a reader's conversation; older tool results are replaced by one-line evidence references. |
 | `jobs` | `promptCache` | `true` | Ask the model provider to cache the stable start of each prompt (tool definitions first). |
@@ -70,9 +66,9 @@ The values an operator may want to change live in one optional `settings` object
 | `kb` | `maxFileBytes` | `262144` (256 KiB) | Largest file `kb__search` reads; a bigger one is skipped there, and `kb__read` still pages through it. |
 | `kb` | `searchLimit` | `10` | Matches `kb__search` returns when the caller gives no `limit` (`1` to `20`; the caller's `limit` is also at most `20`). |
 | `kb` | `readLines` | `200` | Lines `kb__read` returns when the caller gives no `limit` (`1` to `400`; the caller's `limit` is also at most `400`). |
-| `flow` | `maxSeconds` | `900` | The longest one pipeline run may take; a run that reaches it stops with a partial result. A pipeline file may set a lower value, never a higher one. Replaces `jobs.maxJobSeconds`, which is still read when this key is not set (for one release). |
-| `flow` | `maxCalls` | `30` | Child tool calls one pipeline run may make. Replaces `jobs.maxChildCalls` the same way. |
-| `flow` | `maxRoundsPerAgent` | `8` | Model rounds one agent may take in a run. Replaces `jobs.specialistMaxRounds` the same way. |
+| `flow` | `maxSeconds` | `900` | The longest one pipeline run may take; a run that reaches it stops with a partial result. A pipeline file may set a lower value, never a higher one. |
+| `flow` | `maxCalls` | `30` | Child tool calls one pipeline run may make. |
+| `flow` | `maxRoundsPerAgent` | `8` | Model rounds one agent may take in a run. |
 | `flow` | `reviewRounds` | `2` | The most rounds of Writer, checks and Code reviewer in `ticket-to-pr` (`0` or more; `0` still runs one round). A pipeline file may set `budget.review_rounds` lower, never higher. The loop ends early when the checks pass and the reviewer has no blocking finding; after the last round the diff gate shows what is left and the user decides. See [the write path](agents-and-pipelines.md#the-write-path). |
 | `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user. After that the gate expires and the run asks what next (`stop`); an expired diff gate leaves the worktree until `baton worktree remove`. A run that waits at a gate holds no active slot and costs no budget. |
 | `batch` | `maxCalls` | `8` | Most calls in one `hub__batch` (at least 2); the tool's schema follows it. |
@@ -86,7 +82,6 @@ The values an operator may want to change live in one optional `settings` object
 | `policy` | `confirmTokenSeconds` | `600` | Seconds a playbook offer's `confirm_token` stays valid; a token is single use. |
 | `policy` | `workflowInputMaxChars` | `2000` | Maximum characters per workflow context value and retained evidence anchor. |
 | `policy` | `workflowMaxReceipts` | `128` | Maximum child-call receipts in a playbook workflow; inherited plans share the same budget. |
-| `policy` | `workflowInitialWindowSeconds` | `3600` | Deprecated compatibility key; retained when loading old config but ignored. Ask the user for log times. |
 | `policy` | `workflowMaxLimit` | `50` | Maximum explicit row limit for workflow upstream log calls, also bounded by the playbook. |
 | `policy` | `workflowLockTimeoutSeconds` | `30` | Maximum seconds a concurrent workflow call waits on the plan's execution lock before being refused. |
 | `policy` | `repeatAfterSeconds` | `0` | An identical call that already succeeded is refused unless this many seconds have passed; `0` refuses every repeat, as before. |
@@ -112,11 +107,14 @@ The values an operator may want to change live in one optional `settings` object
 
 ## Retired settings
 
-A setting that nothing reads any more is removed from the tables above and listed in `RETIRED_SETTINGS` in `src/batonworks/core/settings.py`. A config that still holds one loads: the key is ignored, and the Hub logs one warning per key at start (`setting <group>.<key> is no longer used; remove it`, never the value). Remove the key from `config/private/hub.json` when you see it. A key that is not in the tables and not in this list is still refused.
+A setting that nothing reads any more is removed from the tables above and listed in `RETIRED_SETTINGS` (a whole group in `RETIRED_GROUPS`) in `src/batonworks/core/settings.py`. A config that still holds one loads: the key is ignored, and the Hub logs one warning per key at start (`setting <group>.<key> is no longer used; remove it`, never the value). Remove the key from `config/private/hub.json` when you see it. A key that is not in the tables and not in this list is still refused.
 
 - `jobs.maxQueued`: there is no job queue; a new run is refused while `jobs.maxActive` runs are working.
 - `jobs.approvalCodeMinutes`: no approval code exists any more.
 - `jobs.coordinatorSummaryChars`: nothing reads it.
+- `jobs.maxJobSeconds`, `jobs.maxChildCalls`, and `jobs.specialistMaxRounds`: they were aliases of `flow.maxSeconds`, `flow.maxCalls`, and `flow.maxRoundsPerAgent`, which now stand alone, and no job reads them.
+- `policy.workflowInitialWindowSeconds`: no time window is inferred; ask the user for log times.
+- The whole `dashboard` group: the browser website and its pairing sessions were removed.
 - `bitnet.summaryInputChars`, `bitnet.summaryOutputTokens`, and `bitnet.summaryTimeoutSeconds`: the draft summarizer is gone.
 
 ## What stays in code

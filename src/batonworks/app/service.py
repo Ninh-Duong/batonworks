@@ -17,7 +17,7 @@ from ..llm.config import load_agent_configs
 from ..flow.gates import expire_loop
 from ..hub.admin.api import create_dashboard_routes
 from ..flow.compat_jobs import CompatJobs
-from .flow_wiring import FlowWiring, build_flow, write_executor
+from .flow_wiring import FlowWiring, build_flow
 from ..flow.store import JobStore
 from ..ops.preflight import refresh_windows_path
 from .bootstrap import load_settings_logged, load_start_inputs
@@ -50,10 +50,9 @@ async def run_http() -> None:
                 flow = build_flow(runtime, job_store, agent_configs, projects, settings)
                 job_runner = CompatJobs(
                     engine=flow.engine if flow else None, store=job_store, projects=projects, agents=agent_configs,
-                    limits=settings.jobs, execute_write=write_executor(runtime),
+                    limits=settings.jobs,
                 )
                 job_runner.settle_legacy_jobs()
-                job_runner.watch_pending_approvals()
                 extensions = install_extensions(requested, runtime, job_store, audit, root=HUB_ROOT)
                 tokens = (service_config.token, admin_token)
                 await _serve(runtime, job_runner, extensions, service_config.host, service_config.port, tokens, job_store, flow)
@@ -100,7 +99,6 @@ async def _serve(
             await _cancel(expiry)
         if flow is not None:
             await flow.engine.close()
-        await job_runner.close()
         for ext in ext_map.values():
             if hasattr(ext, "close"):
                 res = ext.close()
@@ -173,7 +171,7 @@ def _build_http_app(
     )
     routes = create_dashboard_routes(
         runtime, shutdown_callback=shutdown_event.set,
-        extensions=dashboard_exts, job_runner=job_runner, gates=flow.gates if flow is not None else None,
+        extensions=dashboard_exts, gates=flow.gates if flow is not None else None,
     )
     token, admin_token = tokens
     middleware = ui.middleware() if ui is not None else ()

@@ -5,22 +5,19 @@
 *.pyw text
 *.md text
 *.json text
-*.js text
-*.css text
-*.html text
 *.toml text
 *.yml text
 *.lock text
 
 # Shell scripts must keep LF so bash can run them on any checkout.
 *.sh text eol=lf
-# Windows PowerShell scripts keep CRLF.
+# Windows PowerShell and batch scripts keep CRLF.
 *.ps1 text eol=crlf
+*.cmd text eol=crlf
 
-# Binary assets (none tracked yet).
+# Binary assets.
 *.png binary
 *.ico binary
 *.jpg binary
 *.gif binary
 *.woff2 binary
-*.cmd text eol=crlf

@@ -140,5 +140,5 @@ class FernetProtector:
 
 def default_protector(key_path: Path) -> DPAPIProtector | FernetProtector:
     """Use Windows DPAPI on Windows and a user-restricted local Fernet key elsewhere."""
-    # ponytail: Windows uses OS user-bound DPAPI; POSIX uses a 0600 local Fernet key beside the store.
+    # Windows uses OS user-bound DPAPI; POSIX uses a 0600 local Fernet key beside the store.
     return DPAPIProtector() if dpapi_available() else FernetProtector(key_path)

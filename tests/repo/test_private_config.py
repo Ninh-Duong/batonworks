@@ -66,8 +66,8 @@ class PrivateConfigTest(unittest.TestCase):
         with patch.object(private_config, "PRIVATE_ROOT", self.tmp), contextlib.redirect_stdout(output):
             private_config.main(["agent-status"])
 
-        self.assertIn("analyst: provider=openai, model=example-model, state=configured", output.getvalue())
-        self.assertIn("old name in use: coordinator (now analyst)", output.getvalue())
+        self.assertIn("analyst: provider=<unset>, model=<unset>, state=not configured", output.getvalue())
+        self.assertIn("old name ignored: coordinator (now analyst); rename it in agents.json", output.getvalue())
         self.assertNotIn("test-only-secret-value", output.getvalue())
 
     def test_agent_status_lists_the_ten_agents_and_reports_a_model_conflict_without_failing(self) -> None:

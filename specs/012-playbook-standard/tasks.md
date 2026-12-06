@@ -81,7 +81,7 @@ Nothing is committed or pushed until the user asks.
 - [ ] T033 Run `/speckit-converge` against this folder
 - [ ] T034 `uv run --no-sync python scripts/package_qc.py` and `uv run --no-sync python scripts/smoke.py` — 2026-12-06: package_qc PASS (2335 tests, coverage 94%); smoke: Hub 5/5 children connected, pr-companion and read-source PASS; logs (fetch failed), jira (401 credentials), sqlserver (timeout) FAIL on upstream access, unrelated to this change — rerun when credentials and network are available
 - [ ] T035 Tick AC-1 to AC-6 in `spec.md` and set its status to `Implemented`
-- [ ] T036 Ask the user whether to raise the version (`docs/versioning.md`)
+- [x] T036 Ask the user whether to raise the version (`docs/versioning.md`) — done: raised to 0.16.0
 
 ## Dependencies
 

@@ -27,7 +27,6 @@ class DashboardHandlers:
         extensions: Sequence[DashboardExtension] = (),
         settings: SettingsHandlers | None = None,
         updates: UpdateHandlers | None = None,
-        job_runner: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.launch_control = control_launcher or launch_batonctl
@@ -41,7 +40,6 @@ class DashboardHandlers:
         if callable(reload_server):
             self.settings.use_reload_server(reload_server)
         self.updates = updates or UpdateHandlers(control_launcher or launch_batonctl)
-        self.job_runner = job_runner
 
     def routes(self) -> list[Route]:
         extension_routes = [route for extension in self.extensions for route in extension.routes]
@@ -50,8 +48,6 @@ class DashboardHandlers:
             *extension_routes,
             Route("/dashboard/api/control/{command:str}", self.service_control, methods=["POST"]),
             Route("/dashboard/api/service/shutdown", self.request_shutdown, methods=["POST"]),
-            Route("/dashboard/api/jobs/pending", self.pending_jobs, methods=["GET"]),
-            Route("/dashboard/api/jobs/{job_id:str}/decision", self.job_decision, methods=["POST"]),
             Route("/dashboard/api/security/pins/accept", self.accept_pins, methods=["POST"]),
             *self.settings.routes(),
             *self.updates.routes(),
@@ -69,31 +65,7 @@ class DashboardHandlers:
         return payload
 
     async def status(self, _request: Request) -> Response:
-        payload = self.status_payload()
-        if self.job_runner is not None and callable(getattr(self.job_runner, "list_pending_approvals", None)):
-            pending = await self.job_runner.list_pending_approvals()
-            if pending:
-                payload["pending_approvals"] = pending
-        return JSONResponse(payload)
-
-    async def pending_jobs(self, _request: Request) -> Response:
-        if self.job_runner is None or not callable(getattr(self.job_runner, "list_pending_approvals", None)):
-            return JSONResponse({"pending": []})
-        return JSONResponse({"pending": await self.job_runner.list_pending_approvals()})
-
-    async def job_decision(self, request: Request) -> Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            return JSONResponse({"error": 'Expected {"action": "approve"|"reject"}.'}, status_code=400)
-        action = body.get("action") if isinstance(body, dict) else None
-        if action not in {"approve", "reject"}:
-            return JSONResponse({"error": 'Expected {"action": "approve"|"reject"}.'}, status_code=400)
-        if self.job_runner is None or not callable(getattr(self.job_runner, "resolve_pending_approval", None)):
-            return JSONResponse({"error": "Job approvals are unavailable."}, status_code=503)
-        job_id = request.path_params["job_id"]
-        result = await self.job_runner.resolve_pending_approval(job_id, approve=action == "approve")
-        return JSONResponse(result)
+        return JSONResponse(self.status_payload())
 
     async def accept_pins(self, request: Request) -> Response:
         """Accept changed tool pins for one or all connected children (admin token only)."""
@@ -139,7 +111,6 @@ def create_dashboard_routes(
     extensions: Sequence[DashboardExtension] = (),
     settings: SettingsHandlers | None = None,
     updates: UpdateHandlers | None = None,
-    job_runner: Any | None = None,
     gates: GateAdmin | None = None,
 ) -> list[Route]:
     handlers = DashboardHandlers(
@@ -147,6 +118,5 @@ def create_dashboard_routes(
         control_launcher=control_launcher, shutdown_callback=shutdown_callback, extensions=extensions,
         settings=settings,
         updates=updates,
-        job_runner=job_runner,
     )
     return [*handlers.routes(), *(create_run_routes(gates) if gates is not None else [])]

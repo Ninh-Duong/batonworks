@@ -57,15 +57,6 @@ _SCHEMA = """
         result_blob BLOB NOT NULL,
         PRIMARY KEY (job_id, source_id)
     );
-    CREATE TABLE IF NOT EXISTS pending_calls (
-        job_id TEXT PRIMARY KEY REFERENCES jobs(job_id) ON DELETE CASCADE,
-        tool_name TEXT NOT NULL,
-        agent TEXT,
-        arguments_blob BLOB NOT NULL,
-        code_hash TEXT NOT NULL,
-        expires_at TEXT NOT NULL,
-        approved INTEGER NOT NULL DEFAULT 0
-    );
     CREATE TABLE IF NOT EXISTS tool_calls (
         call_id INTEGER PRIMARY KEY AUTOINCREMENT,
         server_id TEXT NOT NULL,
@@ -88,14 +79,11 @@ _SCHEMA = """
     CREATE INDEX IF NOT EXISTS tool_calls_child_idx ON tool_calls(server_id, started_at DESC);
 """
 
-# ponytail: a fixed 60 s, not a setting: it only bounds how long decrypted evidence stays in memory after a client paged it.
+# a fixed 60 s, not a setting: it only bounds how long decrypted evidence stays in memory after a client paged it.
 _DETAIL_CACHE_SECONDS = 60.0
-_APPROVAL_EXPIRED_SUMMARY = (
-    "The approval window ended before the pending write was approved; the write was not run "
-    "and the investigation did not resume."
-)
-_APPROVAL_REJECTED_SUMMARY = (
-    "The pending write was rejected by the operator; the write was not run."
+_APPROVAL_RETIRED_SUMMARY = (
+    "This investigation waited for the approval of a write, which the Hub no longer supports; "
+    "the write was not run and the investigation did not resume."
 )
 
 
@@ -123,7 +111,7 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
         self._lock = threading.RLock()
         # The last decrypted detail blob: (job_id, source_id), its sealed bytes, its text. Paging a long result
         # would otherwise decrypt all of it again for every page. The plaintext stays only `_DETAIL_CACHE_SECONDS`
-        # (a timer drops it), and a purge, an approval expiry or `close` drops it at once.
+        # (a timer drops it), and a purge or `close` drops it at once.
         self._detail_cache: tuple[tuple[str, str], bytes, str] | None = None
         self._detail_timer: threading.Timer | None = None
         self._connection = sqlite3.connect(self.path, check_same_thread=False)
@@ -145,14 +133,30 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
         event_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(events)")}
         if "source_id" not in event_columns:
             self._connection.execute("ALTER TABLE events ADD COLUMN source_id TEXT")
-        pending_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(pending_calls)")}
-        if "agent" not in pending_columns:
-            self._connection.execute("ALTER TABLE pending_calls ADD COLUMN agent TEXT")
+        self._retire_pending_approvals()
         # Calls are now written once they finish; settle rows an older version left running.
         self._connection.execute(
             "UPDATE tool_calls SET state='interrupted', finished_at=started_at WHERE state='running'"
         )
         self._connection.commit()
+
+    def _retire_pending_approvals(self) -> None:
+        """Pending writes belonged to a job system that no longer makes them: settle the jobs that still wait, drop the table.
+
+        Runs once per store: a store that has no `pending_calls` table returns at once.
+        """
+        table = self._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_calls'").fetchone()
+        if table is None:
+            return
+        waiting = self._connection.execute("SELECT job_id,summary_blob FROM jobs WHERE state='awaiting_approval'").fetchall()
+        now = self._timestamp()
+        for row in waiting:
+            summary = row["summary_blob"] or self.protector.protect(_APPROVAL_RETIRED_SUMMARY.encode("utf-8"))
+            self._connection.execute(
+                "UPDATE jobs SET state='partial',summary_blob=?,updated_at=? WHERE job_id=?", (summary, now, row["job_id"]),
+            )
+            self._insert_event(row["job_id"], "approval.expired", None, None, None, "awaiting_approval", "partial")
+        self._connection.execute("DROP TABLE pending_calls")
 
     def close(self) -> None:
         with self._lock:
@@ -301,99 +305,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
                 raise ValueError(f"Invalid job state transition: {previous} -> {state}")
             self._connection.execute("UPDATE jobs SET state=?,updated_at=? WHERE job_id=?", (state, now, job_id))
             self._insert_event(job_id, event, agent, tool, duration_ms, previous, state)
-            if state in TERMINAL_STATES:
-                self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
-
-    def get_pending_call(self, job_id: str, *, include_arguments: bool = False) -> dict[str, Any] | None:
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT tool_name,agent,expires_at,arguments_blob FROM pending_calls WHERE job_id=?", (job_id,)
-            ).fetchone()
-            if row is None:
-                return None
-            result: dict[str, Any] = {
-                "tool_name": row["tool_name"], "agent": row["agent"], "expires_at": row["expires_at"],
-            }
-            if include_arguments:
-                result["arguments"] = json.loads(self.protector.unprotect(row["arguments_blob"]).decode("utf-8"))
-            return result
-
-    def list_pending_calls(self) -> list[dict[str, Any]]:
-        """Return unapproved pending writes with parameter names only (never raw values)."""
-        now = self._timestamp()
-        with self._lock:
-            rows = self._connection.execute(
-                "SELECT p.job_id,p.tool_name,p.agent,p.expires_at,p.arguments_blob "
-                "FROM pending_calls p JOIN jobs j ON j.job_id=p.job_id "
-                "WHERE j.state='awaiting_approval' AND p.approved=0 AND p.expires_at>? "
-                "ORDER BY p.expires_at",
-                (now,),
-            ).fetchall()
-            items: list[dict[str, Any]] = []
-            for row in rows:
-                keys: list[str] = []
-                try:
-                    args = json.loads(self.protector.unprotect(row["arguments_blob"]).decode("utf-8"))
-                    if isinstance(args, dict):
-                        keys = sorted(str(key) for key in args)
-                except (OSError, ValueError):
-                    keys = []
-                items.append({
-                    "job_id": row["job_id"], "tool_name": row["tool_name"],
-                    "agent": row["agent"], "expires_at": row["expires_at"], "argument_keys": keys,
-                })
-            return items
-
-    def approve_pending_call(self, job_id: str) -> bool:
-        """Approve a pending write (admin channel only); False when it is missing, expired, or already approved."""
-        now = self._timestamp()
-        with self._lock, self._connection:
-            row = self._connection.execute(
-                "SELECT expires_at,approved,tool_name FROM pending_calls WHERE job_id=?", (job_id,)
-            ).fetchone()
-            if row is None or row["approved"] or row["expires_at"] <= now:
-                return False
-            job = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if job is None or job["state"] != "awaiting_approval":
-                return False
-            self._connection.execute("UPDATE pending_calls SET approved=1 WHERE job_id=?", (job_id,))
-            self._connection.execute(
-                "UPDATE jobs SET state='running',updated_at=? WHERE job_id=?", (now, job_id)
-            )
-            self._insert_event(job_id, "job.approved", None, row["tool_name"], None, "awaiting_approval", "running")
-            return True
-
-    def reject_pending_call(self, job_id: str) -> bool:
-        """Reject a pending write from the admin channel and settle the job to partial."""
-        now = self._timestamp()
-        with self._lock, self._connection:
-            row = self._connection.execute(
-                "SELECT tool_name,agent,approved FROM pending_calls WHERE job_id=?", (job_id,)
-            ).fetchone()
-            job = self._connection.execute("SELECT state,summary_blob FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if row is None or row["approved"] or job is None or job["state"] != "awaiting_approval":
-                return False
-            summary = job["summary_blob"] or self.protector.protect(_APPROVAL_REJECTED_SUMMARY.encode("utf-8"))
-            self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
-            self._connection.execute(
-                "UPDATE jobs SET state='partial',summary_blob=?,updated_at=? WHERE job_id=?",
-                (summary, now, job_id),
-            )
-            self._insert_event(
-                job_id, "approval.rejected", row["agent"], row["tool_name"], None, "awaiting_approval", "partial",
-            )
-            return True
-
-    def consume_approved_call(self, job_id: str) -> tuple[str, dict[str, Any]]:
-        with self._lock, self._connection:
-            row = self._connection.execute(
-                "SELECT tool_name,arguments_blob,approved FROM pending_calls WHERE job_id=?", (job_id,)
-            ).fetchone()
-            if row is None or not row["approved"]:
-                raise KeyError("No approved pending call")
-            self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (job_id,))
-            args = json.loads(self.protector.unprotect(row["arguments_blob"]).decode("utf-8"))
-            return row["tool_name"], args
 
     def mark_running_interrupted(self) -> int:
         now = self._timestamp()
@@ -405,36 +316,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
                 )
                 self._insert_event(row["job_id"], "job.interrupted", None, None, None, "running", "interrupted")
             return len(rows)
-
-    def expire_awaiting_approval(self, window: timedelta, *, job_id: str | None = None) -> list[str]:
-        """Settle jobs still awaiting approval after `window` from creation.
-
-        Each becomes `partial` with event `approval.expired`; its pending call is deleted and a
-        summary is written when it has none. Returns the settled job IDs.
-        """
-        now = self._timestamp()
-        cutoff = datetime.fromisoformat(now) - window
-        with self._lock, self._connection:
-            rows = self._connection.execute(
-                "SELECT job_id,created_at,summary_blob FROM jobs WHERE state='awaiting_approval'"
-            ).fetchall()
-            expired = [
-                row for row in rows
-                if job_id in (None, row["job_id"]) and datetime.fromisoformat(row["created_at"]) <= cutoff
-            ]
-            for row in expired:
-                self._expire_approval_row(row, now)
-            if expired:
-                self._set_detail_cache(None)
-            return [row["job_id"] for row in expired]
-
-    def _expire_approval_row(self, row: sqlite3.Row, now: str) -> None:
-        summary = row["summary_blob"] or self.protector.protect(_APPROVAL_EXPIRED_SUMMARY.encode("utf-8"))
-        self._connection.execute(
-            "UPDATE jobs SET state='partial',summary_blob=?,updated_at=? WHERE job_id=?", (summary, now, row["job_id"]),
-        )
-        self._connection.execute("DELETE FROM pending_calls WHERE job_id=?", (row["job_id"],))
-        self._insert_event(row["job_id"], "approval.expired", None, None, None, "awaiting_approval", "partial")
 
     def purge_expired(self) -> int:
         now = self._timestamp()

@@ -1,6 +1,6 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "approvals", "pins", "migrate")]
+    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "pins", "migrate")]
     [string]$Command = "status",
     # start, restart, install: run activity and connected-client tracking for this start,
     # even when the saved mode (desktop app: Settings > Hub > Track AI clients) is fast.
@@ -17,10 +17,6 @@ param(
     [switch]$Check,
     [string]$RetryIds,
     [string]$RunId,
-    # approvals: list pending investigation write approvals, or approve/reject one job ID.
-    [string]$JobId,
-    [ValidateSet("approve", "reject")]
-    [string]$Action,
     # pins: accept changed tool definitions for one server or all connected children.
     [string]$ServerId,
     # start, restart, install: a process id that is not stopped before the environment sync. The updater runs from
@@ -32,8 +28,6 @@ $ErrorActionPreference = "Stop"
 # Streamed process output, the Setup log, failure reasons, and hashing, shared with setup.ps1 and start.ps1.
 . (Join-Path $PSScriptRoot "setup-common.ps1")
 $taskName = "batonworks"
-# Registered by older versions to open the desktop app at logon; install removes it (the app's installer owns that now).
-$statusAppTaskName = "batonworks-status"
 # Written by the desktop app's installer: where batonworks-status.exe lives.
 $statusAppKey = "HKCU:\Software\batonworks-status"
 # The names before the rename to batonworks (spec 011). Move-FromMcpHub moves an installation away from them; nothing
@@ -391,13 +385,6 @@ function Register-HubTask {
     Write-SetupLine -Text "Registered the Hub's sign-in task."
 }
 
-function Remove-LegacyStatusAppTask {
-    # The desktop app is a separate product now; its installer adds its own sign-in entry.
-    if (Get-ScheduledTask -TaskName $statusAppTaskName -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $statusAppTaskName -Confirm:$false
-    }
-}
-
 function Stop-OldHub {
     # The old service stops the way the new one does: through its own shutdown request (its own connection file and
     # task name), never by ending the task. Nothing runs when the old Hub left no connection file.
@@ -443,7 +430,7 @@ function Get-RenameHint {
 }
 
 function Move-FromMcpHub {
-    # The machine side of the move from mcp-hub (contracts/migration.md): stop the old task and status app, move the data
+    # The machine side of the move from mcp-hub (specs/011-batonworks-restructure/contracts/migration.md): stop the old task and status app, move the data
     # folders and the AI client settings (ops/migrate.py), then register the task under its new name and remove the old
     # ones. Setup's install step starts the Hub and the status app afterwards. Safe to run again.
     Stop-OldHub
@@ -700,19 +687,6 @@ function Write-HubStatus {
     if ($health) { Write-ConnectedClients }
 }
 
-function Invoke-Approvals {
-    $headers = @{ Authorization = "Bearer $(Get-AdminToken)" }
-    if ($JobId) {
-        if (-not $Action) { throw ("Choose an action: " + (Get-BatonctlCommand "approvals -JobId $JobId -Action approve|reject")) }
-        $body = @{ action = $Action } | ConvertTo-Json -Compress
-        $res = Invoke-RestMethod -Uri "$(Get-HubUrl)/dashboard/api/jobs/$([uri]::EscapeDataString($JobId))/decision" -Method Post -Headers $headers -ContentType "application/json" -Body $body -TimeoutSec 10
-        Write-Output ($res | ConvertTo-Json -Compress)
-        return
-    }
-    $res = Invoke-RestMethod -Uri "$(Get-HubUrl)/dashboard/api/jobs/pending" -Method Get -Headers $headers -TimeoutSec 5
-    Write-Output ($res | ConvertTo-Json -Depth 4 -Compress)
-}
-
 function Invoke-AcceptPins {
     $headers = @{ Authorization = "Bearer $(Get-AdminToken)" }
     $body = if ($ServerId) { @{ server_id = $ServerId } | ConvertTo-Json -Compress } else { "{}" }
@@ -734,7 +708,6 @@ switch ($Command) {
         Initialize-HubEnvironment
         Initialize-PrivateConfig
         Register-HubTask
-        Remove-LegacyStatusAppTask
         Start-HubTask -SkipPrepare -Ui:$Ui
         Open-StatusApp
         Write-SetupLine -Text "Installed and started the per-user batonworks task."
@@ -769,7 +742,6 @@ switch ($Command) {
         }
         Write-Autostart
     }
-    "approvals" { Invoke-Approvals }
     "pins" { Invoke-AcceptPins }
     "migrate" {
         if (-not $env:BATONWORKS_SETUP_LOG) { Write-Output ("Log: " + (Start-SetupLog)) }

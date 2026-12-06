@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.hub_client import HubClient
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from ..core.textnorm import fold
 from ..core.tool_meta import is_read_only_tool
 from ..llm.harness import Exchange
@@ -80,7 +80,7 @@ def parse_standard(text: str) -> ReportStandard:
 
 async def run_analyst(
     spec: AgentSpec, provider: ModelProvider, hub: HubClient, analysis: AnalystInput, *,
-    max_rounds: int = JobSettings().specialist_max_rounds, output_tokens: int = JobSettings().coordinator_output_tokens,
+    max_rounds: int = FlowSettings().max_rounds_per_agent, output_tokens: int = JobSettings().coordinator_output_tokens,
     result_chars: int = JobSettings().tool_result_chars, input_chars: int = JobSettings().coordinator_input_chars,
     redactor: Callable[[str], str] | None = None,
 ) -> AnalystReport:

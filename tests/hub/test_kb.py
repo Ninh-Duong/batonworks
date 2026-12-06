@@ -201,6 +201,7 @@ class KbThroughTheHubTest(KbFixture):
 
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         servers = {"logs-child": ServerConfig("logs-child", "python", (), root, {}, ())}
         routes = (ToolRoute("logs", "logs-child", "query", "logs__query"),)
         self.audit = MagicMock()

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `008-gateway-hardening`
 **Created**: `2026-11-26`
-**Status**: `Approved for implementation`
+**Status**: `Implemented`
 **Input**: Address the core security, correctness, context-efficiency, protocol-coverage, and operational weaknesses identified across `mcp-hub` relative to top open-source MCP gateways, executed across phased Spec Kit increments with a `/ponytail` simplification audit after each phase.
 
 ## User Scenarios & Testing

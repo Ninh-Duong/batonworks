@@ -2,7 +2,7 @@
 
 **Feature Branch**: `003-playbook-usecase-workflows`
 **Created**: 2026-11-23
-**Status**: Approved for implementation
+**Status**: Implemented
 **Input**: Implement the reviewed plan for all five client-controlled playbooks and a simple usage-first README.
 
 ## User Scenarios & Testing

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from batonworks.hub.ext.activity_ui.tracker import ToolCallRecord
 from tests.helpers.fakes import FakeProtector
-from tests.helpers.legacy_jobs import insert_legacy_job
+from tests.helpers.legacy_jobs import insert_legacy_job, insert_legacy_pending_call
 
 
 def _call(tool: str = "query_logs", *, server_id: str = "mcp-server-logs", client: str = "Codex",
@@ -191,6 +191,65 @@ class JobStoreTest(unittest.TestCase):
         self.assertEqual(expired["summary"]["total_calls"], 0)
 
 
+class PendingApprovalRetirementTest(unittest.TestCase):
+    """A store an earlier version wrote can hold pending writes; opening it settles their jobs and drops the table once."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "jobs.sqlite3"
+        self.now = datetime(2026, 10, 28, tzinfo=UTC)
+        self.stores = []
+
+    def open(self):
+        from batonworks.flow.store import JobStore
+
+        store = JobStore(self.path, protector=FakeProtector(), clock=lambda: self.now)
+        self.stores.append(store)
+        self.addCleanup(store.close)
+        return store
+
+    def tables(self, store) -> set[str]:
+        return {row["name"] for row in store._connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+    def waiting_job(self, store) -> str:
+        job_id = insert_legacy_job(store, project="orders", question="write")
+        store.transition_job(job_id, "running", event="job.started")
+        insert_legacy_pending_call(store, job_id, "jira__sync_ticket", {"issue_key": "EX-1"}, agent="ticket")
+        return job_id
+
+    def test_a_new_store_has_no_pending_calls_table(self) -> None:
+        self.assertNotIn("pending_calls", self.tables(self.open()))
+
+    def test_opening_a_store_with_a_waiting_write_settles_its_job_and_drops_the_table(self) -> None:
+        first = self.open()
+        job_id = self.waiting_job(first)
+        self.assertEqual(first.get_job(job_id)["state"], "awaiting_approval")
+        first.close()
+        store = self.open()
+        job = store.get_job(job_id)
+        self.assertEqual(job["state"], "partial")
+        self.assertIn("no longer supports", job["summary"])
+        self.assertEqual(store.list_events(job_id, limit=20)[-1]["event"], "approval.expired")
+        self.assertNotIn("pending_calls", self.tables(store))
+
+    def test_the_summary_a_waiting_job_already_has_is_kept(self) -> None:
+        first = self.open()
+        job_id = self.waiting_job(first)
+        first.save_summary(job_id, "Partial findings")
+        first.close()
+        self.assertEqual(self.open().get_job(job_id)["summary"], "Partial findings")
+
+    def test_reopening_after_the_retirement_changes_nothing(self) -> None:
+        first = self.open()
+        job_id = self.waiting_job(first)
+        first.close()
+        second = self.open()
+        events = second.list_events(job_id, limit=20)
+        second.close()
+        self.assertEqual(self.open().list_events(job_id, limit=20), events)
+
+
 class _CountingProtector(FakeProtector):
     def __init__(self) -> None:
         self.unprotected = 0
@@ -241,19 +300,13 @@ class JobStoreScaleTest(unittest.TestCase):
         self.store.get_detail_page(job_id, "logs-1", offset=0, limit=100)
         return self.protector.unprotected - before
 
-    def test_the_decrypted_page_is_dropped_by_a_purge_and_by_an_approval_expiry(self) -> None:
+    def test_the_decrypted_page_is_dropped_by_a_purge(self) -> None:
         job_id = insert_legacy_job(self.store, project="orders", question="check")
         self.store.save_encrypted_result(job_id, "logs-1", {"v": "kept"})
         self.assertEqual(self._page_decrypts(job_id), 1)
         self.assertEqual(self._page_decrypts(job_id), 0)  # served from the cache
         self.store.purge_expired()
         self.assertEqual(self._page_decrypts(job_id), 1)  # the purge dropped the plaintext
-        self.store.transition_job(job_id, "running", event="job.started")
-        self.store.transition_job(job_id, "awaiting_approval", event="job.awaiting_approval")
-        self.assertEqual(self._page_decrypts(job_id), 0)  # cached again
-        self.now += timedelta(hours=1)
-        self.store.expire_awaiting_approval(timedelta(minutes=1), job_id=job_id)
-        self.assertEqual(self._page_decrypts(job_id), 1)
 
     def test_the_decrypted_page_is_dropped_after_a_short_time(self) -> None:
         from unittest.mock import patch

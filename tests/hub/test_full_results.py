@@ -6,6 +6,7 @@ import random
 import re
 import threading
 import time
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -183,6 +184,7 @@ class FullResultPlanRuleTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         servers = {"logs-child": ServerConfig("logs-child", "python", (), root, {}, ())}
         routes = (ToolRoute("logs", "logs-child", "query", "logs__query"),)
         self.audit = MagicMock()
@@ -253,6 +255,7 @@ class FullResultLoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         settings = Settings(policy=PolicySettings(mode="off"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", {}, ()), MagicMock(), settings)
         self.runtime.full_results = FullResultStore(max_entries=10, ttl_seconds=60.0)

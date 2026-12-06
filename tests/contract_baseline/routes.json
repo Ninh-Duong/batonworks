@@ -42,21 +42,6 @@
       "GET",
       "HEAD"
     ],
-    "name": "pending_jobs",
-    "path": "/dashboard/api/jobs/pending"
-  },
-  {
-    "methods": [
-      "POST"
-    ],
-    "name": "job_decision",
-    "path": "/dashboard/api/jobs/{job_id:str}/decision"
-  },
-  {
-    "methods": [
-      "GET",
-      "HEAD"
-    ],
     "name": "list_runs",
     "path": "/dashboard/api/runs"
   },

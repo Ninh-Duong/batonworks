@@ -16,7 +16,7 @@
 ## US3 - Usage and validation
 - [X] T008 Rewrite README and synchronize policy, client rules and contracts.
 - [X] T009 Add offline scenarios for all branches, concurrency, continuation and five README examples.
-- [ ] T010 Review changes, update surface baselines and pass package QC and live smoke.
+- [ ] T010 Review changes, update surface baselines and pass package QC and live smoke. (Still open: it needs a smoke run where the logs, Jira and SQL checks answer; the state of 2026-12-06 is the same as described below.)
 
 ## Dependencies
 T001 -> T002 -> T003/T004 -> T005/T006/T007 -> T008/T009 -> T010. Each story has independent acceptance cases in spec.md. Implementation follows this order without parallel agents.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,12 +13,14 @@ from ..core.config import PRIVATE_ROOT, SECRET_PLACEHOLDER
 
 # The ten agents of spec 011, in the order of the spec. Each has one file in skills/ and one entry in agents.json.
 AGENT_NAMES = ("planner", "ticket", "source", "data", "runtime", "pr", "analyst", "test", "writer", "code-reviewer")
-# Names the file may still use for one release, and the agent each now means.
-LEGACY_NAMES = {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"}
+# Names the file used before the ten agents, and the agent each became. An entry under one is no longer read: the load
+# ignores it and warns, naming the new agent.
+RETIRED_NAMES = {"coordinator": "analyst", "logs": "runtime", "sql": "data", "jira": "ticket"}
 RUNNERS = ("claude-code", "codex")
 PROVIDERS = frozenset({"openai", "gemini", "anthropic", "opencode"})
 DEFAULT_OPENCODE_BASE_URL = "https://opencode.ai/zen/v1"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_LOG = logging.getLogger(__name__)
 
 
 class AgentConfigError(ValueError):
@@ -42,9 +45,9 @@ class AgentConfig:
 
 @dataclass(frozen=True)
 class AgentReport:
-    """What `agents.json` says: the ten agents, the old names it still uses, and a Writer/Code reviewer conflict."""
+    """What `agents.json` says: the ten agents, the old names it holds that are ignored, and a Writer/Code reviewer conflict."""
     configs: dict[str, AgentConfig]
-    legacy_names: tuple[str, ...]
+    ignored_names: tuple[str, ...]
     conflict: str | None
 
 
@@ -53,11 +56,13 @@ def load_agent_configs(
     path: str | Path | None = None,
     private_root: str | Path = PRIVATE_ROOT,
 ) -> dict[str, AgentConfig]:
-    """The ten agents' configuration, by their current names (an old name in the file is read as the agent it became).
+    """The ten agents' configuration, by their current names (an entry under an old name is ignored, with one warning).
 
     A Writer and Code reviewer that share a model are refused (FR-014); `read_agent_report` returns that case as data.
     """
     report = read_agent_report(path=path, private_root=private_root)
+    for old in report.ignored_names:
+        _LOG.warning("agents.json entry '%s' is no longer read; rename it to '%s'", old, RETIRED_NAMES[old])
     if report.conflict:
         raise AgentConfigError(report.conflict)
     return dict(report.configs)
@@ -71,16 +76,12 @@ def read_agent_report(
     agents = _read_agents(path, private_root)
     if agents is None:
         return AgentReport({name: AgentConfig(name, None, None) for name in AGENT_NAMES}, (), None)
-    unknown = set(agents) - set(AGENT_NAMES) - set(LEGACY_NAMES)
+    unknown = set(agents) - set(AGENT_NAMES) - set(RETIRED_NAMES)
     if unknown:
         raise AgentConfigError("Agent config contains an unsupported role")
-    legacy = tuple(old for old in LEGACY_NAMES if old in agents)
-    for old in legacy:
-        if LEGACY_NAMES[old] in agents:
-            raise AgentConfigError(f"'{old}' is the old name of '{LEGACY_NAMES[old]}': keep only '{LEGACY_NAMES[old]}'")
-    renamed = {LEGACY_NAMES.get(key, key): item for key, item in agents.items()}
-    configs = {name: _parse_agent(name, renamed.get(name, {})) for name in AGENT_NAMES}
-    return AgentReport(configs, legacy, _model_conflict(configs))
+    ignored = tuple(old for old in RETIRED_NAMES if old in agents)
+    configs = {name: _parse_agent(name, agents.get(name, {})) for name in AGENT_NAMES}
+    return AgentReport(configs, ignored, _model_conflict(configs))
 
 
 def _read_agents(path: str | Path | None, private_root: str | Path) -> dict[str, Any] | None:

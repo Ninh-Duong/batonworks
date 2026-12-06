@@ -210,8 +210,8 @@
 
 - [X] T085 [US4] Update `docs/desktop-app.md` (module list and what each new module does), and `docs/architecture.md` and `docs/operations/shared-agent-hub.md` for the `jobs/` split
 - [X] T086 [US4] Run `uv run --no-sync python scripts/package_qc.py` and the surface contract test (no difference)
-- [ ] T087 [US4] Run `uv run --no-sync python scripts/smoke.py` on the maintainer's machine (needs child configuration; report which children were skipped)
-- [ ] T088 [US4] Desktop manual check per quickstart section 6: status view, update card, mini mode, usage and processing views, and window close (the Hub keeps running)
+- [x] T087 [US4] Run `uv run --no-sync python scripts/smoke.py` on the maintainer's machine (needs child configuration; report which children were skipped) — superseded: the gates of specs 011 and 012 ran it (the Hub connected 5 of 5 children; the logs, Jira and SQL checks failed on upstream access)
+- [ ] T088 [US4] Desktop manual check per quickstart section 6: status view, update card, mini mode, usage and processing views, and window close (the Hub keeps running) — stale: the desktop app was rebuilt by specs 010 and 011; use the checks of `docs/desktop-app.md`
 - [X] T089 [US4] Commit Phase 6: "refactor(jobs,desktop): split job runner and desktop app into focused modules"
 
 **Checkpoint**: Each job and desktop concern is in its own module. The settle path is covered by a test.
@@ -251,7 +251,7 @@
 - [X] T103 [P] [US6] Replace the cross-test imports in the nine modules that import from other tests: `tests.test_desktop` (TOKEN, FakeOpener), `tests.test_job_store` (FakeProtector), `tests.test_dashboard_api` (FakeRuntime), `tests.test_desktop_usage` (FakeResponse, FakeStop), `tests.test_desktop_processing` (snapshot, event) with imports from `tests.helpers`. Keep `snapshot` and `event` helpers in `tests/helpers/` if more than one module uses them.
 - [X] T104 [US6] Delete the copied fake definitions in the test files that now import from `tests.helpers` (`FakeResponse` ×4, `FakeClient`/`_FakeClient` ×6, `events()` ×7, `tool()` ×5, `runtime()` ×4)
 - [X] T105 [US6] Split `tests/test_desktop_window.py` (1579 lines) into one file per desktop module: `test_desktop_window_render.py`, `test_desktop_window_update.py`, `test_desktop_window_mini.py`, `test_desktop_window_appearance.py`, and `test_desktop_window_cli.py`. Each file keeps the same tests; no test is removed.
-- [ ] T106 [P] [US6] Rename test files whose module moved, for clarity, for example `tests/test_plan_merge.py` → `tests/test_planning_merge.py`, `tests/test_policy.py` → `tests/test_planning_policy.py`; `check_code_standards` maps tests by import, so the rename does not break the module check
+- [x] T106 [P] [US6] Rename test files whose module moved, for clarity, for example `tests/test_plan_merge.py` → `tests/test_planning_merge.py`, `tests/test_policy.py` → `tests/test_planning_policy.py`; `check_code_standards` maps tests by import, so the rename does not break the module check — not done and no longer wanted: the tests moved under `tests/hub/` (spec 011) and kept their names
 - [X] T107 [US6] Add a search-based test in `tests/test_module_boundaries.py` (or a new `tests/test_test_hygiene.py`) that fails if any test module imports from another `tests.test_*` module
 - [X] T108 [US6] Run `uv run --no-sync python scripts/package_qc.py` and confirm the test count is the same as before the phase (no test removed)
 - [X] T109 [US6] Commit Phase 8: "test: share fakes via tests/helpers and split the desktop window tests"

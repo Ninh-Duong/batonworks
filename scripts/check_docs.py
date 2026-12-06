@@ -10,7 +10,7 @@ It checks:
 - the batonctl commands against the runbook;
 - the settings keys against docs/settings.md;
 - the default children in config/hub.example.json: each has a repository address (what Setup clones), a contract, and every exposed tool listed in that contract;
-- that every playbook ID appears in README.md, docs/client-rules.md, playbooks/README.md, and the SKILL.md template;
+- that every playbook ID appears in README.md, docs/client-rules.md, playbooks/README.md, and the SKILL.md and Gemini .toml templates;
 - that config/agents.example.json lists the ten agents (AGENT_NAMES);
 - a short list of retired wording.
 
@@ -245,7 +245,7 @@ def mcp_tool_problems() -> list[str]:
 def playbook_catalog_problems() -> list[str]:
     playbooks = sorted(p.stem for p in (ROOT / "playbooks").glob("*.md") if p.name != "README.md")
     catalogs = (ROOT / "README.md", DOCS / "client-rules.md", ROOT / "playbooks" / "README.md",
-                DOCS / "clients" / "templates" / "batonworks" / "SKILL.md")
+                DOCS / "clients" / "templates" / "batonworks" / "SKILL.md", DOCS / "clients" / "templates" / "batonworks.toml")
     return [f"playbook {name} is not listed in {path.relative_to(ROOT).as_posix()}"
             for path in catalogs for text in (path.read_text(encoding="utf-8"),)
             for name in playbooks if name not in text]

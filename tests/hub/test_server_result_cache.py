@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from tests.helpers.fakes import tool
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +35,7 @@ class ResultCacheFakeClient:
 class HubResultCacheTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
         config = HubConfig(tmp / "hub.json", {"child": ServerConfig("child", "python", (), tmp, {}, ())}, (READ, SYNC, UNCACHED))
         self.audit = MagicMock()
         self.runtime = HubRuntime(config, self.audit)

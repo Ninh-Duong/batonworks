@@ -1,4 +1,4 @@
-"""Move an installation from the old name (mcp-hub) to batonworks (spec 011, contracts/migration.md).
+"""Move an installation from the old name (mcp-hub) to batonworks (spec 011, specs/011-batonworks-restructure/contracts/migration.md).
 
 Setup runs it as the step "Move from mcp-hub": `python -m batonworks.ops.migrate`. It is safe to repeat. Every file it
 edits is first copied to `<file>.mcp-hub.bak` (an existing backup is never overwritten), every data folder is copied,

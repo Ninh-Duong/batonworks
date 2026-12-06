@@ -1,4 +1,4 @@
-"""The `kb` and `flow` settings sections, and the old `jobs.*` keys as aliases (spec 011 T048)."""
+"""The `kb` and `flow` settings sections; the old `jobs.*` keys no longer feed `flow.*` (spec 011 T048, spec 013)."""
 from __future__ import annotations
 
 import unittest
@@ -8,10 +8,9 @@ from batonworks.core.settings import FlowSettings, KbSettings, Settings, parse_s
 
 
 class KbAndFlowSettingsTest(unittest.TestCase):
-    def test_defaults_are_no_looser_than_todays_job_limits(self) -> None:
-        flow, jobs = Settings().flow, Settings().jobs
-        self.assertEqual((flow.max_seconds, flow.max_calls, flow.max_rounds_per_agent),
-                         (jobs.max_job_seconds, jobs.max_child_calls, jobs.specialist_max_rounds))
+    def test_the_flow_defaults_are_the_old_job_limits(self) -> None:
+        flow = Settings().flow
+        self.assertEqual((flow.max_seconds, flow.max_calls, flow.max_rounds_per_agent), (900, 30, 8))
         self.assertEqual((flow.review_rounds, flow.gate_wait_minutes), (2, 30.0))
         self.assertEqual((Settings().kb.max_file_bytes, Settings().kb.search_limit, Settings().kb.read_lines),
                          (262144, 10, 200))
@@ -24,14 +23,17 @@ class KbAndFlowSettingsTest(unittest.TestCase):
         self.assertEqual(settings.kb, KbSettings(max_file_bytes=1024, search_limit=5, read_lines=50))
         self.assertEqual(settings.flow, FlowSettings(120, 9, 3, 0, 1.5))
 
-    def test_old_job_keys_are_aliases_of_the_flow_keys(self) -> None:
-        settings = parse_settings({"jobs": {"maxJobSeconds": 300, "maxChildCalls": 12, "specialistMaxRounds": 4}})
-        self.assertEqual((settings.flow.max_seconds, settings.flow.max_calls, settings.flow.max_rounds_per_agent),
-                         (300, 12, 4))
-        self.assertEqual(settings.jobs.max_job_seconds, 300)  # the old section keeps its own value
+    def test_the_old_job_limit_keys_are_retired_and_feed_no_flow_key(self) -> None:
+        raw = {"jobs": {"maxJobSeconds": 300, "maxChildCalls": 12, "specialistMaxRounds": 4}}
+        with self.assertLogs("batonworks.core.settings", "WARNING") as logs:
+            settings = parse_settings(raw)
+        self.assertEqual(settings.flow, FlowSettings())
+        self.assertEqual(len(logs.records), 3)
 
-    def test_a_flow_key_wins_over_its_job_alias(self) -> None:
-        settings = parse_settings({"jobs": {"maxChildCalls": 12}, "flow": {"maxCalls": 20}})
+    def test_max_child_calls_is_retired_and_changes_no_flow_value(self) -> None:
+        with self.assertLogs("batonworks.core.settings", "WARNING") as logs:
+            settings = parse_settings({"jobs": {"maxChildCalls": -3}, "flow": {"maxCalls": 20}})
+        self.assertEqual(logs.records[0].getMessage(), "setting jobs.maxChildCalls is no longer used; remove it")
         self.assertEqual(settings.flow.max_calls, 20)
 
     def test_a_job_key_with_no_alias_changes_no_flow_value(self) -> None:
@@ -50,10 +52,6 @@ class KbAndFlowSettingsTest(unittest.TestCase):
         for message, raw in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ConfigError, message):
                 parse_settings(raw)
-
-    def test_a_job_alias_with_a_bad_value_is_refused_under_the_job_name(self) -> None:
-        with self.assertRaisesRegex(ConfigError, r"settings\.jobs\.maxChildCalls"):
-            parse_settings({"jobs": {"maxChildCalls": -3}})
 
 
 if __name__ == "__main__":

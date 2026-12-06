@@ -4,7 +4,7 @@
 # child MCPs listed in config\hub.example.json, installs the Hub, checks every child in turn (a failing child never
 # stops the rest), checks the Hub, and copies a message for the AI client. Account values are never typed, read,
 # printed, or stored here: the user fills them in the private config files that `private_config.py init` creates
-# (docs/parent-child-architecture.md).
+# (docs/manual-setup.md).
 # Everything it prints, and everything the programs it runs print, is also written to logs\setup-<time>.log
 # (setup-common.ps1). Exit code: 0, or 1 when a step FAILED.
 
@@ -150,7 +150,7 @@ function Show-AccountNextSteps {
         Write-SetupLine -Text "No config file to fill in could be listed. Run Setup again once the Hub is installed."
     }
     $smoke = '& "{0}" "{1}"' -f $hubPython, (Join-Path $repoRoot "scripts\smoke.py")
-    Write-SetupLine -Text ("Then run: {0}, and {1} to check (docs/parent-child-architecture.md)." -f (Get-BatonctlCommand "restart"), $smoke)
+    Write-SetupLine -Text ("Then run: {0}, and {1} to check (docs/manual-setup.md)." -f (Get-BatonctlCommand "restart"), $smoke)
 }
 
 function Copy-ClientPrompt {

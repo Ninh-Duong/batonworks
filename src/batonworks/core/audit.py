@@ -76,7 +76,7 @@ class _SafeRotatingFileHandler(RotatingFileHandler):
         try:
             super().doRollover()
         except PermissionError:
-            # ponytail: skip one rotation cycle on Windows AV lock; next write retries rollover.
+            # skip one rotation cycle on Windows AV lock; next write retries rollover.
             if self.stream is None and not self.delay:
                 self.stream = self._open()
 

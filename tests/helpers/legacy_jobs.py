@@ -1,7 +1,8 @@
 """Rows an earlier version left in the job store: a legacy job and a pending write.
 
-The store no longer creates them; the legacy job tools only read, cancel, settle and decide them. These helpers write the
-rows the way the old store did, sealed with the store's own protector, so a test still proves that legacy rows are read.
+The store no longer creates them; the legacy job tools only read, cancel and settle jobs, and opening a store retires pending
+writes. These helpers write the rows the way the old store did, sealed with the store's own protector, so a test still proves
+that legacy rows are read and retired.
 """
 from __future__ import annotations
 
@@ -45,12 +46,26 @@ def insert_legacy_job(
     return job_id
 
 
+_PENDING_TABLE = """
+    CREATE TABLE IF NOT EXISTS pending_calls (
+        job_id TEXT PRIMARY KEY REFERENCES jobs(job_id) ON DELETE CASCADE,
+        tool_name TEXT NOT NULL,
+        agent TEXT,
+        arguments_blob BLOB NOT NULL,
+        code_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        approved INTEGER NOT NULL DEFAULT 0
+    )
+"""
+
+
 def insert_legacy_pending_call(
     store: JobStore, job_id: str, tool_name: str, arguments: dict[str, Any], *, agent: str | None = None,
 ) -> None:
-    """A pending write for a running job, which then waits for approval for `APPROVAL_TTL`."""
+    """A pending write for a running job, which then waits for approval for `APPROVAL_TTL` (creates the old table)."""
     now = store.clock().astimezone(UTC).isoformat()
     with store._lock, store._connection:
+        store._connection.execute(_PENDING_TABLE)
         store._connection.execute(
             "INSERT INTO pending_calls(job_id,tool_name,agent,arguments_blob,code_hash,expires_at) VALUES(?,?,?,?,?,?)",
             (job_id, tool_name, agent, _seal(store, arguments), "", (datetime.fromisoformat(now) + APPROVAL_TTL).isoformat()),

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `006-client-model-routing`
 **Created**: `2026-11-24`
-**Status**: `Approved for implementation`
+**Status**: `Implemented`
 **Input**: Confirm per-session execution mode and orchestrate/execute models per connected AI client via `hub__plan`, expose deterministic per-stage execution tier guidance in `hub__workflow`, and manage curated/overridable client profiles without secrets.
 
 ## User Scenarios & Testing

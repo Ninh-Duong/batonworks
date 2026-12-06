@@ -17,7 +17,6 @@ _VIETNAMESE_RE = re.compile(
     "[\u0103\u0102\u0111\u0110\u01a1\u01a0\u01b0\u01af\u0129\u0128\u0169\u0168"
     "\u1ea0-\u1ef9]"
 )
-_JS_FUNCTION_RE = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)")
 LANGUAGE_ALLOWLIST = {"src/batonworks/desktop/locales/vi.json"}
 FUNCTION_ROOTS = ("src/", "scripts/")
 MODULE_ROOT = PurePosixPath("src")
@@ -36,22 +35,6 @@ def long_python_functions(source: str, limit: int = MAX_FUNCTION_LINES) -> list[
             if length > limit:
                 long.append((node.lineno, node.name, length))
     return sorted(long)
-
-
-def long_js_functions(lines: list[str], limit: int = MAX_FUNCTION_LINES) -> list[tuple[int, str, int]]:
-    """Measure top-level function declarations: from the declaration to the next column-0 `}`."""
-    long: list[tuple[int, str, int]] = []
-    start: tuple[int, str] | None = None
-    for number, line in enumerate(lines, 1):
-        match = _JS_FUNCTION_RE.match(line)
-        if match and start is None and not line.rstrip().endswith("}"):
-            start = (number, match.group(1))
-        elif start is not None and line.rstrip() == "}":
-            length = number - start[0] + 1
-            if length > limit:
-                long.append((start[0], start[1], length))
-            start = None
-    return long
 
 
 def module_name(path: str) -> str | None:
@@ -97,10 +80,9 @@ def _language_problems(files: list[str]) -> list[str]:
 def _function_problems(files: list[str]) -> list[str]:
     problems: list[str] = []
     for path in files:
-        if not path.startswith(FUNCTION_ROOTS) or not path.endswith((".py", ".js")):
+        if not path.startswith(FUNCTION_ROOTS) or not path.endswith(".py"):
             continue
-        lines = _read_lines(path) or []
-        found = long_python_functions("\n".join(lines)) if path.endswith(".py") else long_js_functions(lines)
+        found = long_python_functions("\n".join(_read_lines(path) or []))
         problems.extend(
             f"{path}:{line}: function {name} has {length} lines (max {MAX_FUNCTION_LINES})"
             for line, name, length in found

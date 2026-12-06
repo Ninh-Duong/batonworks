@@ -1,6 +1,6 @@
 # PyInstaller spec for the desktop status app. Run it through scripts/build_desktop.py, not by hand.
 #
-# The app imports only batonworks.desktop (tests/test_desktop_client.py enforces it), so the bundle holds
+# The app imports only batonworks.desktop (tests/desktop/test_desktop_client.py enforces it), so the bundle holds
 # the app, Qt (QtCore, QtGui, QtWidgets), the two locale files, and the package metadata (the version), and
 # nothing of the Hub.
 import os

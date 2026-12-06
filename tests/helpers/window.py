@@ -38,7 +38,6 @@ __all__ = [
     "ServerSwitch",
     "TransparentToolButton",
     "UpdateStatus",
-    "__all__",
     "app",
     "assert_rows_fit",
     "checked",

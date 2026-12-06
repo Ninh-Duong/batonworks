@@ -1,6 +1,6 @@
 """The ten agents: what each one is, read from `skills/` (spec 011 FR-010, FR-020).
 
-`roster_problems` holds the QC rules of contracts/files.md. `scripts/check_agents.py` prints its answer, and
+`roster_problems` holds the QC rules of specs/011-batonworks-restructure/contracts/files.md. `scripts/check_agents.py` prints its answer, and
 `load_roster` refuses a folder that has any problem, so an agent never starts from a broken skill file.
 """
 from __future__ import annotations

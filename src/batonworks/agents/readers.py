@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.hub_client import HubClient, HubError
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from ..core.tool_meta import CACHE_SYNC_TOOLS, forces_a_sync, may_read_in_a_run
 from ..llm.harness import Exchange
 from ..llm.loop import LoopError, StopLoop, minimize_model_content, run_model_loop, validate_tool_call
@@ -64,7 +64,7 @@ class ReaderOutcome:
 async def run_reader(
     spec: AgentSpec, provider: ModelProvider, hub: HubClient, task: ReaderTask, *,
     take_call: Callable[[], str | None], record: Callable[[ReaderEvidence], Awaitable[None]],
-    max_rounds: int = JobSettings().specialist_max_rounds, context_chars: int = JobSettings().context_chars,
+    max_rounds: int = FlowSettings().max_rounds_per_agent, context_chars: int = JobSettings().context_chars,
     output_tokens: int = JobSettings().provider_output_tokens, result_chars: int = JobSettings().tool_result_chars,
     redactor: Callable[[str], str] | None = None,
 ) -> ReaderOutcome:

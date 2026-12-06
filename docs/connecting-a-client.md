@@ -37,7 +37,7 @@ Following sections 2 and 3 of the file for this client in <BATONWORKS_PATH>/docs
 refresh the batonworks always-on rule and the /batonworks command. Replace old copies if there are any.
 ```
 
-**D. Daily use:** `/batonworks <server-id> <task>`, e.g. `/batonworks mcp-server-logs show the prod logs for service orders-api` or `/batonworks mcp-jira-sync check connection`. For cross-system issue work use `/batonworks investigate <project-alias> <task>` (Codex: `$batonworks investigate …`). Without the command, type `batonworks:<server-id> <task>` or ask a plain-language investigation request. Each client's file lists its exact forms. The rules are in [client-rules.md](client-rules.md), indexed from [agent-rules/](../agent-rules/README.md).
+**D. Daily use:** `/batonworks <server-id> <task>`, e.g. `/batonworks mcp-server-logs show the prod logs for service orders-api` or `/batonworks mcp-jira-sync check connection`. For cross-system issue work use `/batonworks investigate <project-alias> <task>` (Codex: `$batonworks investigate …`). Without the command, type `batonworks:<server-id> <task>` or ask a plain-language investigation request. Each client's file lists its exact forms. The rules are in [client-rules.md](client-rules.md).
 
 ---
 

@@ -97,13 +97,10 @@ class ResultsSettings:
 @dataclass(frozen=True)
 class JobSettings:
     max_active: int = 2
-    max_job_seconds: float = 15 * 60
-    max_child_calls: int = 30
     retention_days: int = 30
     max_window_hours: int = 168
-    # The time a run keeps after its budget ends to close with a report (the key keeps its old name), and the readers' rounds.
+    # The time a run keeps after its budget ends to close with a report (the key keeps its old name).
     coordinator_seconds: float = 90.0
-    specialist_max_rounds: int = 8
     tool_result_chars: int = 6000
     context_chars: int = 48000
     # Ask the model provider to cache the stable part of each prompt (tool list first).
@@ -130,9 +127,9 @@ class KbSettings:
 @dataclass(frozen=True)
 class FlowSettings:
     """Ceilings of one pipeline run (flow/budget.py); a pipeline file may set lower values, never higher."""
-    max_seconds: float = JobSettings.max_job_seconds
-    max_calls: int = JobSettings.max_child_calls
-    max_rounds_per_agent: int = JobSettings.specialist_max_rounds
+    max_seconds: float = 15 * 60
+    max_calls: int = 30
+    max_rounds_per_agent: int = 8
     review_rounds: int = 2
     gate_wait_minutes: float = 30.0
 
@@ -159,7 +156,6 @@ class BatchSettings:
 class PolicySettings:
     workflow_input_max_chars: int = 2000
     workflow_max_receipts: int = 128
-    workflow_initial_window_seconds: float = 3600.0
     workflow_max_limit: int = 50
     # Longest a concurrent workflow call waits on the plan's execution lock before being refused.
     workflow_lock_timeout_seconds: float = 30.0
@@ -251,14 +247,15 @@ _MAXIMUMS = {
     ("http", "port"): 65535, ("bitnet", "port"): 65535, ("children", "config_status_timeout_seconds"): 60,
     ("kb", "search_limit"): 20, ("kb", "read_lines"): 400,
 }
-# The old `jobs` keys that the `flow` keys replace. A `jobs` key is used when its `flow` key is not set, for one release.
-_FLOW_ALIASES = {"maxSeconds": "maxJobSeconds", "maxCalls": "maxChildCalls", "maxRoundsPerAgent": "specialistMaxRounds"}
 # Settings that were removed (group -> JSON keys). A config that still holds one loads: the key is ignored and
 # a warning names it. Documented in docs/settings.md ("Retired settings"); an unknown key still fails.
 RETIRED_SETTINGS = {
-    "jobs": ("maxQueued", "approvalCodeMinutes", "coordinatorSummaryChars"),
+    "jobs": ("maxQueued", "approvalCodeMinutes", "coordinatorSummaryChars", "maxChildCalls", "specialistMaxRounds", "maxJobSeconds"),
+    "policy": ("workflowInitialWindowSeconds",),
     "bitnet": ("summaryInputChars", "summaryOutputTokens", "summaryTimeoutSeconds"),
 }
+# Whole settings groups that were removed. A config that still holds one loads: the group is ignored and one warning names it.
+RETIRED_GROUPS = ("dashboard",)
 # Text settings and the values each accepts.
 _CHOICES = {
     ("policy", "mode"): ("enforce", "warn", "off"),
@@ -276,25 +273,19 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
 
 def parse_settings(raw: dict[str, Any]) -> Settings:
     groups = {_camel(item.name): item for item in fields(Settings)}
-    if "dashboard" in raw and not isinstance(raw["dashboard"], dict):
-        raise ConfigError("settings.dashboard must be an object")
-    unknown = sorted(set(raw) - set(groups) - {"dashboard"})
+    for group in RETIRED_GROUPS:
+        if group in raw:
+            _LOG.warning("setting group %s is no longer used; remove it", group)
+    unknown = sorted(set(raw) - set(groups) - set(RETIRED_GROUPS))
     if unknown:
         raise ConfigError(f"Unknown settings group: {unknown[0]}")
     values = {}
     for key, item in groups.items():
-        value = _flow_block(raw) if key == "flow" else raw.get(key, {})
+        value = raw.get(key, {})
         if not isinstance(value, dict):
             raise ConfigError(f"settings.{key} must be an object")
         values[item.name] = _parse_group(item.name, item.default_factory, value)
     return Settings(**values)
-
-
-def _flow_block(raw: dict[str, Any]) -> Any:
-    flow, jobs = raw.get("flow", {}), raw.get("jobs", {})
-    if not isinstance(flow, dict) or not isinstance(jobs, dict):
-        return flow  # the caller reports it
-    return {**{key: jobs[old] for key, old in _FLOW_ALIASES.items() if old in jobs}, **flow}
 
 
 def _without_retired(group: str, raw: dict[str, Any]) -> dict[str, Any]:

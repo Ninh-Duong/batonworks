@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -185,6 +186,7 @@ class RuntimeGateTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ("logs-child", "jira-child")}
         settings = Settings(policy=PolicySettings(mode=self.mode, health_check_tools=("logs__check",), confirm_playbook="off"))
         self.audit = MagicMock()

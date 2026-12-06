@@ -15,7 +15,6 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable
 from datetime import datetime, UTC
 
 from mcp import Client, StdioServerParameters
@@ -91,7 +90,6 @@ def _not_set(result: CallToolResult) -> bool:
 
 
 # server ID -> (label, read-only Hub tool, arguments, success check). Add one or more checks per child.
-Check = tuple[str, str, dict[str, str], Callable[[CallToolResult], bool]]
 CHECKS = {
     "mcp-jira-sync": (("default", "jira__check_connection", {}, lambda r: any(t.startswith("✅") for t in _texts(r))),),
     "mcp-server-logs": tuple(
@@ -185,7 +183,7 @@ async def _probe(server_ids: list[str]) -> tuple[set[str], dict[str, dict[str, b
 
 
 def _events_since(started: str) -> list[dict]:
-    # ponytail: misses events if the log rotates mid-run; rerun if a line says "no Hub events".
+    # misses events if the log rotates mid-run; rerun if a line says "no Hub events".
     if not LOG.is_file():
         return []
     events = []

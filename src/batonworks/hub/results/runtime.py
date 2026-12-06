@@ -58,7 +58,7 @@ class ResultsMixin:
         regex = arguments.get("regex")
         longest = self.settings.results.full_result_max_regex_chars
         if isinstance(regex, str) and len(regex) > longest:
-            # ponytail: stdlib `re` cannot be interrupted; the bounds, the nested-quantifier refusal and the worker thread limit the harm, not remove it.
+            # stdlib `re` cannot be interrupted; the bounds, the nested-quantifier refusal and the worker thread limit the harm, not remove it.
             raise ValueError(f"'regex' may have at most {longest} characters.")
         proj = arguments.get("fields")
         if contains or regex or proj:

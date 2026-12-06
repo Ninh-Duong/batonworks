@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import sys
+import shutil
 import tempfile
 import unittest
 from contextlib import AsyncExitStack
@@ -81,6 +82,7 @@ def process_alive(pid: int) -> bool:
 class SupervisedChildTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.audit = RecordingAudit(self.tmp / "audit.jsonl")
         self.stack = AsyncExitStack()
         await self.stack.__aenter__()
@@ -189,6 +191,7 @@ class ToolListChangeTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.audit = RecordingAudit(self.tmp / "audit.jsonl")
         self.supervisors: list[ChildSupervisor] = []
         self.connected: list[Any] = []
@@ -240,6 +243,7 @@ class ToolListChangeTest(unittest.IsolatedAsyncioTestCase):
 class CappedLogTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.path = self.tmp / "children" / "child.log"
 
     def test_rotates_before_a_write_would_pass_the_cap(self) -> None:

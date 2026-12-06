@@ -12,7 +12,7 @@ from batonworks.agents.roster import AgentSpec
 from batonworks.llm import loop
 from batonworks.llm.harness import ContextBudget, Exchange
 from batonworks.llm.providers import AnthropicProvider, ModelProvider, ModelToolCall, ModelTurn, OpenAIProvider
-from batonworks.core.settings import JobSettings
+from batonworks.core.settings import FlowSettings, JobSettings
 
 
 def _exchanges(count: int, size: int) -> list[Exchange]:
@@ -156,7 +156,7 @@ class ReaderLimitsTest(unittest.IsolatedAsyncioTestCase):
 
     def test_limits_default_to_the_settings_values(self) -> None:
         defaults = {name: parameter.default for name, parameter in inspect.signature(run_reader).parameters.items()}
-        self.assertEqual(defaults["max_rounds"], JobSettings().specialist_max_rounds)
+        self.assertEqual(defaults["max_rounds"], FlowSettings().max_rounds_per_agent)
         self.assertEqual(defaults["result_chars"], JobSettings().tool_result_chars)
         self.assertEqual(defaults["context_chars"], JobSettings().context_chars)
         self.assertEqual(loop.MAX_TOOL_RESULT_CHARS, JobSettings().tool_result_chars)

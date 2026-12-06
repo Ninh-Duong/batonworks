@@ -75,8 +75,6 @@ The runtime and model live under `vendor/bitnet/` (untracked, excluded by `.giti
 
 The three files are attached to the Release with the app's installer (see [versioning.md](versioning.md#make-a-release)). The model is not attached: the manifest points to it on Hugging Face (MIT license). To move to a newer BitNet or model, change the pinned values and release a new version.
 
-`scripts/install_bitnet.ps1` is the older build-from-source path for developers. It needs git, CMake, Clang, and uv, and it is not used by the app or the Hub.
-
 ## Settings
 
 All `settings.bitnet.*` keys, defaults, and ranges are documented in [settings.md](settings.md) under `bitnet`.

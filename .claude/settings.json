@@ -6,12 +6,17 @@
       "Read(./config/private/projects.json)",
       "Read(./config/private/service.json)",
       "Read(./config/private/jobs.sqlite3*)",
+      "Read(./config/private/job_store.key)",
+      "Read(./config/private/tool_pins.json)",
       "Read(./.local/**)",
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(./vendor/**)",
       "Read(~/AppData/Local/batonworks/**)",
       "Read(./logs/children/**)",
-      "Read(./logs/batonworks-service.err*)"
+      "Read(./logs/batonworks-service.err*)",
+      "Read(./logs/setup-*.log)",
+      "Read(./logs/status-app-installer.log)"
     ]
   }
 }

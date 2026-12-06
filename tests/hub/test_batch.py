@@ -3,6 +3,7 @@ from __future__ import annotations
 from tests.helpers.fakes import tool
 import asyncio
 from dataclasses import replace
+import shutil
 import tempfile
 import threading
 import time
@@ -64,6 +65,7 @@ def calls(*items: tuple[str, dict]) -> dict:
 class BatchRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ("logs-child", "jira-child")}
         self.audit = MagicMock()
         # The usage policy has its own tests; these exercise the batch itself.

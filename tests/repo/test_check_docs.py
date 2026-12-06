@@ -103,6 +103,7 @@ class CheckDocsTest(unittest.TestCase):
         self.write("docs/client-rules.md", "demo\n")
         self.write("playbooks/README.md", "demo\n")
         self.write("docs/clients/templates/batonworks/SKILL.md", "demo\n")
+        self.write("docs/clients/templates/batonworks.toml", "demo\n")
         self.write("config/agents.example.json", json.dumps({"version": 1, "agents": {"coordinator": {}, "typo": {}}}))
         self.write("config/hub.example.json", json.dumps({
             "servers": {"mcp-a": {"repository": "https://example.com/o/mcp-a.git"}},

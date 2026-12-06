@@ -51,6 +51,15 @@ class LoadConfigTest(unittest.TestCase):
     def test_bare_command_stays_on_path(self) -> None:
         self.assertEqual(self.load(self.server(command="python")).command, "python")
 
+    def test_a_known_child_id_gets_no_hub_venv_unless_the_file_declares_it(self) -> None:
+        for server_id in ("mcp-jira-sync", "mcp-read-source"):
+            with self.subTest(server_id):
+                servers = {server_id: {"enabled": True, "configFile": f"{self.tmp.relative_to(self.root).as_posix()}/child.json"}}
+                features = {"f": {"enabled": True, "tools": [{"server": server_id, "name": "t"}]}}
+                child = self.load_config(self.server(command="python"), servers=servers, features=features).servers[server_id]
+                self.assertEqual(child.command, "python")
+                self.assertNotIn("PYTHONPATH", child.env)
+
     def test_declarative_use_hub_venv_and_python_path(self) -> None:
         child = self.load(self.server(command="python", useHubVenv=True, pythonPath="bin"))
         self.assertIn(".venv", child.command)

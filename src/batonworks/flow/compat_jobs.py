@@ -2,15 +2,12 @@
 
 A job is a run, and its `job_id` is the run ID. The tool names, arguments and result keys are the ones clients already
 use; only what is behind them changed. The Planner chooses the readers (no fixed roles), and the Analyst writes the
-summary. A job an earlier version stored under its own ID can still be read, and its pending write approvals can still be
-decided (`ApprovalMixin`), but it is never run again.
+summary. A job an earlier version stored under its own ID can still be read, but it is never run again.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Mapping
-from datetime import timedelta
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool
@@ -21,7 +18,6 @@ from ..core.settings import JobSettings
 from ..core.textnorm import parse_window
 from ..llm.config import AGENT_NAMES, AgentConfig
 from ..llm.providers import PACKAGE_MISSING_MESSAGE, PROVIDER_PACKAGES, provider_package_installed
-from .approvals import ApprovalMixin, WriteExecutor
 from .common import store_call
 from .engine import FlowEngine, TooManyRuns
 from .store import TERMINAL_STATES, JobStore
@@ -83,18 +79,15 @@ def job_status(run: Mapping[str, Any]) -> str:
     return "partial" if run["partial"] and not run["failed"] else "failed"
 
 
-class CompatJobs(ApprovalMixin):
+class CompatJobs:
     """The `hub__*` job tools. `engine` may be None (the flow part could not start); the tools then refuse to submit."""
 
     def __init__(
-        self, *, engine: FlowEngine | None, store: JobStore, execute_write: WriteExecutor, projects: Mapping[str, ProjectConfig],
+        self, *, engine: FlowEngine | None, store: JobStore, projects: Mapping[str, ProjectConfig],
         agents: Mapping[str, AgentConfig], limits: JobSettings = _DEFAULT_LIMITS,
     ) -> None:
-        self.engine, self.store, self.execute_write = engine, store, execute_write
+        self.engine, self.store = engine, store
         self.projects, self.agents, self.limits = projects, agents, limits
-        self._job_window = timedelta(seconds=limits.max_job_seconds)
-        self._tasks: dict[str, asyncio.Task[None]] = {}
-        self._timers: set[asyncio.Task[None]] = set()
 
     # --- the MCP surface -----------------------------------------------------------------------------------------
 
@@ -229,14 +222,6 @@ class CompatJobs(ApprovalMixin):
                 settled += 1
         return settled
 
-    async def close(self) -> None:
-        tasks = [*self._tasks.values(), *self._timers]
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-
     # --- helpers -------------------------------------------------------------------------------------------------
 
     def _engine(self) -> FlowEngine:
@@ -275,9 +260,6 @@ class CompatJobs(ApprovalMixin):
         job = self.store.get_job(job_id)
         job["events"] = self.store.list_events(job_id, limit=EVENT_PAGE_LIMIT)
         job["evidence_refs"] = self.store.list_evidence_refs(job_id)
-        pending = self.store.get_pending_call(job_id)
-        if pending:
-            job["pending_approval"] = {"tool_name": pending["tool_name"], "expires_at": pending["expires_at"]}
         job["agents"] = self.agent_status()
         return job
 

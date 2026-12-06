@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from batonworks.core.projects import ProjectConfig
 from batonworks.core.security import dpapi
@@ -42,7 +42,7 @@ class _JobsCase(unittest.TestCase):
     def jobs(self, protector, agents: dict[str, AgentConfig] | None = None) -> CompatJobs:
         store = JobStore(Path(self.tmp.name) / "jobs.sqlite3", protector=protector)
         self.addCleanup(store.close)
-        return CompatJobs(engine=None, store=store, execute_write=AsyncMock(), agents=agents or _agents(),
+        return CompatJobs(engine=None, store=store, agents=agents or _agents(),
                           projects={"orders": ProjectConfig("orders", ("dev",), default_env="dev")})
 
 

@@ -294,18 +294,15 @@ class GateCardTest(unittest.TestCase):
         self.assertTrue(self.window.gates_card.isHidden())
         self.assertEqual(self.window.gates_count.text(), "")
 
-    def test_the_card_shows_only_while_the_hub_runs_and_the_old_approvals_card_is_untouched(self) -> None:
+    def test_the_card_shows_only_while_the_hub_runs(self) -> None:
         self.show_runs()
         self.window.apply(status.HubSnapshot(hub="stopped"))
         self.assertTrue(self.window.gates_card.isHidden())
         self.assertEqual(self.store.list_reads, 1)  # a stopped Hub is not asked
-        pending = (status.PendingApproval("job-9", "jira__sync_ticket", "jira", argument_keys=("force",)),)
         self.window.apply(running())
-        self.window.apply(status.HubSnapshot(hub="running", pending_approvals=pending))
         self.window.process_results()
         self.assertFalse(self.window.gates_card.isHidden())
-        self.assertFalse(self.window.approvals_card.isHidden())
-        self.assertEqual(self.window.approvals_count.text(), "1")
+        self.assertFalse(hasattr(self.window, "approvals_card"))  # the old write-approvals card is gone
 
     def test_an_unreachable_or_old_hub_shows_nothing_and_a_store_without_gates_is_not_asked(self) -> None:
         self.store.list_error = GateError("")

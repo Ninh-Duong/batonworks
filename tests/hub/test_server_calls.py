@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import AsyncExitStack
@@ -119,6 +120,7 @@ class OutboundResultRedactionTest(unittest.IsolatedAsyncioTestCase):
 class AuditSecretScopeTest(unittest.IsolatedAsyncioTestCase):
     async def test_only_values_under_sensitive_names_become_audit_secrets(self) -> None:
         root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
         child = ServerConfig(
             "child", "python", (), root,
             env={"JIRA_API_TOKEN": "env-token-value", "PYTHONPATH": "plain-python-path"},

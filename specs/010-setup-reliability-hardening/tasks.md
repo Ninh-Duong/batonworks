@@ -34,7 +34,7 @@ Gate per phase: `/ponytail` review of the phase's files, then `uv run --no-sync 
 - [X] T011 [US1] `Setup.cmd` propagates the exit code after `pause` — `Setup.cmd`
 - [X] T012 [P] [US1] Test + implement flushed progress lines before/after each runtime install and child prepare, including the "Windows may ask for permission" notice and a skipped-children summary — `src/mcp_hub/preflight.py`, `tests/test_preflight.py`
 - [X] T013 [US1] Docs: Setup output, log location and exit codes — `docs/manual-setup.md`, `README.md` (setup section), `docs/security-and-logging.md` (log file listed, agents never open it), `AGENTS.md` private-files table row for `logs/setup-*.log`
-- [ ] T014 Gate: `/ponytail`; `package_qc.py`; manual Sandbox run per [quickstart.md §2](quickstart.md#2-clean-machine-run-us1-us2-us3) (automated gates pass; Windows Sandbox not installed on this machine — manual clean-PC/Sandbox run still pending)
+- [ ] T014 Gate: `/ponytail`; `package_qc.py`; manual Sandbox run per [quickstart.md §2](quickstart.md#2-clean-machine-run-us1-us2-us3) (automated gates pass; Windows Sandbox not installed on this machine — manual clean-PC/Sandbox run still pending) — still open: it needs a clean machine; its steps predate spec 011, so derive the check from `docs/manual-setup.md` before running it
 
 ---
 
@@ -65,7 +65,7 @@ Gate per phase: `/ponytail` review of the phase's files, then `uv run --no-sync 
 - [X] T032 [P] [US3] Fix S11: `Stop-Process` fallback after `CloseMainWindow` fails — `scripts/hubctl.ps1:394-410`
 - [X] T033 [P] [US3] Fix S12: ACL hardening warns on unsupported drives — `scripts/hubctl.ps1:242-295`
 - [X] T034 [US3] Docs: dependency groups, known limitation (unsigned installer), ZIP vs clone — `docs/packaging-and-qc.md`, `docs/desktop-app.md`, `docs/manual-setup.md`
-- [ ] T035 Gate: `/ponytail`; `package_qc.py`; `build_desktop.py`; Sandbox failure matrix ([quickstart.md §3](quickstart.md#3-failure-scenarios-us1-us3)) (`package_qc.py`, `build_desktop.py` installer build, and `uv tree --locked --no-default-groups` check pass; manual Sandbox failure matrix still pending)
+- [ ] T035 Gate: `/ponytail`; `package_qc.py`; `build_desktop.py`; Sandbox failure matrix ([quickstart.md §3](quickstart.md#3-failure-scenarios-us1-us3)) (`package_qc.py`, `build_desktop.py` installer build, and `uv tree --locked --no-default-groups` check pass; manual Sandbox failure matrix still pending) — still open: it needs a clean machine; its steps predate spec 011, so derive the check from `docs/manual-setup.md` before running it
 
 ---
 
