@@ -21,7 +21,9 @@ class PackageQcTest(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual([command[1:] for command in commands], [
             ["-m", "ruff", "check", "."],
-            ["-m", "coverage", "run", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+            ["-m", "coverage", "erase"],
+            ["-m", "coverage", "run", "--parallel-mode", "--concurrency=multiprocessing,thread", "scripts/run_tests.py"],
+            ["-m", "coverage", "combine", "--quiet"],
             ["-m", "coverage", "report", f"--fail-under={package_qc.COVERAGE_FAIL_UNDER}"],
             ["scripts/check_leaks.py"],
             ["scripts/check_code_standards.py"],

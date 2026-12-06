@@ -12,7 +12,10 @@ HUB_ROOT = Path(__file__).resolve().parents[1]
 COVERAGE_FAIL_UNDER = 85
 OFFLINE_CHECKS = (
     ("lint", ("-m", "ruff", "check", ".")),
-    ("unit tests", ("-m", "coverage", "run", "-m", "unittest", "discover", "-s", "tests", "-t", ".")),
+    ("coverage erase", ("-m", "coverage", "erase")),
+    # The tests run in parallel worker processes (scripts/run_tests.py); each saves its own coverage data file.
+    ("unit tests", ("-m", "coverage", "run", "--parallel-mode", "--concurrency=multiprocessing,thread", "scripts/run_tests.py")),
+    ("coverage combine", ("-m", "coverage", "combine", "--quiet")),
     ("coverage", ("-m", "coverage", "report", f"--fail-under={COVERAGE_FAIL_UNDER}")),
     ("leak check", ("scripts/check_leaks.py",)),
     ("code standards", ("scripts/check_code_standards.py",)),

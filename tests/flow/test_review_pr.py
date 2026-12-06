@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import Tool
 
 from batonworks.agents.roster import load_roster
 from batonworks.app.hub_session import HubSessions
@@ -30,20 +30,12 @@ from batonworks.flow.team import Team
 from batonworks.hub.server import HubRuntime, create_mcp_server
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 from tests.helpers.runs import Clock, FakeProtector
+from tests.helpers.children import RecordingChild
 
 PR_URL = "https://bitbucket.org/acme/orders/pull-requests/42"
 DIFF = "--- a/src/orders.py\n+++ b/src/orders.py\n@@ -10,6 +10,9 @@\n+refund = amount  # not capped at the paid amount"
 WAIT = 15
 SOURCE_ID = re.compile(r"\b(?:pr|ticket)-[0-9a-f]{8}\b")
-
-
-class FakeChild:
-    def __init__(self, text: str) -> None:
-        self.text, self.calls = text, []
-
-    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
-        self.calls.append((name, arguments))
-        return CallToolResult(content=[TextContent(type="text", text=self.text)])
 
 
 class FakeModel:
@@ -108,7 +100,7 @@ class ReviewPullRequestEndToEnd(unittest.IsolatedAsyncioTestCase):
                   ToolRoute("jira", "jira-child", "read_ticket", "jira__read_ticket"))
         self.projects = {"orders": ProjectConfig("orders", ("dev",), "dev")}
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), projects=self.projects, kb_root=KB_ROOT)
-        self.pr, self.jira = FakeChild(DIFF), FakeChild("AB-123: cap the refund at the paid amount")
+        self.pr, self.jira = RecordingChild(DIFF), RecordingChild("AB-123: cap the refund at the paid amount")
         self.runtime.child_connected("pr-child", self.pr, {
             "list_synced_prs": tool("list_synced_prs", read_only=True), "get_pr_file_changes": tool("get_pr_file_changes", read_only=False),
             "get_pr_context_pack": tool("get_pr_context_pack", read_only=False), "post_comment": tool("post_comment", read_only=False)})

@@ -24,7 +24,7 @@ from batonworks.flow.store import JobStore
 from batonworks.llm.config import AgentConfigError, load_agent_configs
 from batonworks.runners.remote import PushResult
 from batonworks.runners.worktree import GuardReport
-from tests.helpers.git import GitTestCase, git, init_bare, init_repo
+from tests.helpers.git import GitTestCase, git, init_repo_with_remote
 from tests.helpers.runs import Clock, FakeProtector, FakeTeam
 
 WAIT = 30
@@ -50,11 +50,9 @@ class Tick:
 
 class WriteCase(GitTestCase):
     async def asyncSetUp(self) -> None:
-        self.repo = init_repo(self.tmp / "orders", {"src/feature.txt": "todo\n", "check.py": CHECK, "README.md": "orders\n"})
-        self.bare = init_bare(self.tmp / "remote.git")
-        git(self.repo, "remote", "add", "origin", str(self.bare))
-        git(self.repo, "push", "-q", "origin", "main")
-        self.main_sha = git(self.repo, "rev-parse", "main")
+        self.repo, self.bare = self.tmp / "orders", self.tmp / "remote.git"
+        files = {"src/feature.txt": "todo\n", "check.py": CHECK, "README.md": "orders\n"}
+        self.main_sha = init_repo_with_remote(self.repo, self.bare, files)  # `main` is on `origin` from the start
         self.workspace = self.tmp / "hub"
         self.workspace.mkdir()
         self.clock = Clock()

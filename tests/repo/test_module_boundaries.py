@@ -11,8 +11,8 @@ import unittest
 from collections.abc import Iterable
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "batonworks"
-PACKAGE = "batonworks"
+from scripts.import_graph import SRC, imports_of, module_name
+
 ROOT_MODULES = {"", "__main__"}  # the package's own `__init__` and its `python -m` entry
 CHILD_CALL = "call_child_tool"  # the hub's path to a child MCP: `flow` gets a callable from `app` instead
 
@@ -35,55 +35,6 @@ LEAVES = {"jsonio", "clients", "tool_meta", "progress", "textnorm", "private_tem
 # Hub modules that serve a request: they must never import an extension.
 HUB_RUNTIME = {"server", "http", "instructions", "batch", "tool_pins", "child_lifecycle", "call_observers", "resources"}
 EXTENSION_LAYERS = {"activity_ui", "bitnet", "ext"}
-
-def module_name(path: Path, root: Path = SRC) -> str:
-    """Dotted name below batonworks: `jobs/runner.py` -> `jobs.runner`, `jobs/__init__.py` -> `jobs`, root -> ``."""
-    relative = path.relative_to(root).with_suffix("")
-    parts = list(relative.parts)
-    if parts and parts[-1] == "__init__":
-        parts.pop()
-    return ".".join(parts)
-
-
-def _package_parts(path: Path, root: Path = SRC) -> list[str]:
-    name = module_name(path, root)
-    if path.name == "__init__.py":
-        return name.split(".") if name else []
-    return name.split(".")[:-1] if "." in name else []
-
-
-def _resolve(node: ast.ImportFrom, package: list[str]) -> list[str]:
-    """Absolute module names (below batonworks) that one `from ... import ...` statement refers to."""
-    if node.level == 0:
-        base = (node.module or "").removeprefix(PACKAGE + ".").removeprefix(PACKAGE)
-        base_parts = [part for part in base.split(".") if part]
-    else:
-        anchor = package[: len(package) - (node.level - 1)] if node.level - 1 <= len(package) else []
-        base_parts = anchor + ([node.module] if node.module else [])
-    if node.module is None and node.level:
-        return [".".join([*base_parts, alias.name]) for alias in node.names]
-    return [".".join(base_parts)]
-
-
-def imports_of(path: Path, root: Path = SRC) -> list[tuple[str, str | None]]:
-    """(target module, private name or None) for every import in `path`, including lazy imports inside functions."""
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    package = _package_parts(path, root)
-    found: list[tuple[str, str | None]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == PACKAGE or alias.name.startswith(PACKAGE + "."):
-                    found.append((alias.name.removeprefix(PACKAGE).lstrip("."), None))
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and not (node.module or "").startswith(PACKAGE):
-                continue
-            for target in _resolve(node, package):
-                for alias in node.names:
-                    if alias.name.startswith("_") and not alias.name.startswith("__"):
-                        found.append((target, alias.name))
-                found.append((target, None))
-    return found
 
 
 def part_of(module: str) -> str | None:

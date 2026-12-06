@@ -142,7 +142,9 @@ class SupervisedChildTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.audit.named("server.connect.failed", "hang")[0]["error_type"], "TimeoutError")
         self.assertEqual([route["tool"] for route in self.audit.named("route.skipped", "hang")], ["echo_unicode"])
         self.assertFalse((await self.echo(runtime, "fake", "ok")).is_error)
-        pid = int(re.search(r"pid=(\d+)", (self.tmp / "children" / "hang.log").read_text(encoding="utf-8"))[1])
+        log = self.tmp / "children" / "hang.log"  # a busy machine can be slow to write the child's first line
+        await wait_until(lambda: log.is_file() and re.search(r"pid=(\d+)", log.read_text(encoding="utf-8")))
+        pid = int(re.search(r"pid=(\d+)", log.read_text(encoding="utf-8"))[1])
         await wait_until(lambda: not process_alive(pid), timeout=5)
 
     async def test_invalid_utf8_on_stdout_is_replaced_and_stderr_is_logged(self) -> None:

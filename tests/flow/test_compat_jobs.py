@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import Tool
 
 from batonworks.app.flow_wiring import build_flow
 from batonworks.core.audit import AuditLog
@@ -29,21 +29,13 @@ from batonworks.llm.config import AGENT_NAMES, AgentConfig
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 from tests.helpers.legacy_jobs import insert_legacy_job
 from tests.helpers.runs import Clock, FakeProtector
+from tests.helpers.children import RecordingChild
 
 WAIT = 15
 SOURCE_ID = re.compile(r"\b(?:runtime|source|ticket)-[0-9a-f]{8}\b")
 SECRET = "sk-test-123456789012345678901234"
 CONFIGURED_KEY = "configured-agent-key-0001"
 SEARCH = ("logs__search_openobserve_logs", {"organization": "org1", "stream": "orders-dev", "query": "error"})
-
-
-class FakeChild:
-    def __init__(self, text: str) -> None:
-        self.text, self.calls = text, []
-
-    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
-        self.calls.append((name, arguments))
-        return CallToolResult(content=[TextContent(type="text", text=self.text)])
 
 
 class FakeModel:
@@ -101,7 +93,7 @@ class JobCase(unittest.IsolatedAsyncioTestCase):
                   ToolRoute("jira", "jira-child", "read_ticket", "jira__read_ticket"))
         self.settings = Settings(jobs=self.jobs_settings())
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, self.settings, projects=self.projects, kb_root=KB_ROOT)
-        self.logs, self.source, self.jira = FakeChild("500 on /orders at 10:01"), FakeChild("core.py:10 retry loop"), FakeChild("EX-9: cap retries")
+        self.logs, self.source, self.jira = RecordingChild("500 on /orders at 10:01"), RecordingChild("core.py:10 retry loop"), RecordingChild("EX-9: cap retries")
         read_only = {"readOnlyHint": True}
         schema = {"type": "object"}
         self.runtime.child_connected("logs-child", self.logs, {"search_openobserve_logs": Tool(name="search_openobserve_logs", input_schema=schema, annotations=read_only)})

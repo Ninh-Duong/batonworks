@@ -33,7 +33,9 @@ def _client() -> object:
 
 class PinTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
+        # A pin is saved by a background thread that can still be writing when the test ends; Windows then refuses to
+        # remove the folder, and a leftover temporary folder is no failure of what this test checks.
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.audit = AuditLog(self.root / "audit.jsonl")

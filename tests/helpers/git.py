@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -59,12 +60,44 @@ def init_repo(
     content = dict(files or {"README.md": "hello\n"})
     key = repr((sorted(content.items()), identity, branch))
     if key not in _TEMPLATES:
-        if not _TEMPLATE_ROOT:
-            _TEMPLATE_ROOT.append(Path(tempfile.mkdtemp(prefix="batonworks-git-templates-")))
-            atexit.register(_remove_template_root)
-        _TEMPLATES[key] = _build_repo(_TEMPLATE_ROOT[0] / f"template-{len(_TEMPLATES)}", content, identity, branch)
+        _TEMPLATES[key] = _build_repo(_template_root() / f"template-{len(_TEMPLATES)}", content, identity, branch)
     shutil.copytree(_TEMPLATES[key], path)
     return path
+
+
+def _template_root() -> Path:
+    if not _TEMPLATE_ROOT:
+        _TEMPLATE_ROOT.append(Path(tempfile.mkdtemp(prefix="batonworks-git-templates-")))
+        atexit.register(_remove_template_root)
+    return _TEMPLATE_ROOT[0]
+
+
+_REMOTE_TEMPLATES: dict[str, tuple[Path, Path, str]] = {}
+
+
+def init_repo_with_remote(repo: Path, bare: Path, files: Mapping[str, str] | None = None) -> str:
+    """`init_repo` plus a bare `origin` that already has `main` pushed. Returns the commit `main` points at.
+
+    Built once per process and copied, like `init_repo`: the `git init --bare`, `remote add`, `push` and `rev-parse`
+    it saves are four more process starts for every test. The copy's `origin` is pointed at the copied bare folder.
+    """
+    content = dict(files or {"README.md": "hello\n"})
+    key = repr(sorted(content.items()))
+    if key not in _REMOTE_TEMPLATES:
+        number = len(_REMOTE_TEMPLATES)
+        template_repo = init_repo(_template_root() / f"remote-repo-{number}", content)
+        template_bare = init_bare(_template_root() / f"remote-bare-{number}")
+        git(template_repo, "remote", "add", "origin", str(template_bare))
+        git(template_repo, "push", "-q", "origin", "main")
+        _REMOTE_TEMPLATES[key] = (template_repo, template_bare, git(template_repo, "rev-parse", "main"))
+    template_repo, template_bare, main_sha = _REMOTE_TEMPLATES[key]
+    shutil.copytree(template_repo, repo)
+    shutil.copytree(template_bare, bare)
+    config = repo / ".git" / "config"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(re.sub(r"(\[remote \"origin\"\][^\[]*?\burl = )[^\r\n]*", lambda match: match.group(1) + bare.as_posix(), text),
+                      encoding="utf-8", newline="\n")
+    return main_sha
 
 
 def _build_repo(path: Path, files: Mapping[str, str], identity: bool, branch: str) -> Path:

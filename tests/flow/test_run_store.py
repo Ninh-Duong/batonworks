@@ -5,34 +5,15 @@ import hashlib
 import sqlite3
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from batonworks.flow.run_store import GATE_CHANNELS, GATES, RUN_STATES, RUN_TRANSITIONS
 from batonworks.flow.store import JobStore
 from tests.helpers.legacy_jobs import insert_legacy_job
+from tests.helpers.runs import Clock, FakeProtector
 
 SECRET = "plain-text-secret-marker"
-
-
-class FakeProtector:
-    """Marks every sealed blob so a test can see what reached the file; unprotect reverses it."""
-    available = True
-
-    def protect(self, data: bytes) -> bytes:
-        return b"SEALED:" + bytes(reversed(data))
-
-    def unprotect(self, data: bytes) -> bytes:
-        assert data.startswith(b"SEALED:"), "a blob was stored without protect"
-        return bytes(reversed(data[len(b"SEALED:"):]))
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
-
-    def __call__(self) -> datetime:
-        return self.now
 
 
 class StateTablesTest(unittest.TestCase):

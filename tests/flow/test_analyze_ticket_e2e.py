@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import Tool
 
 from batonworks.agents.roster import load_roster
 from batonworks.app.hub_session import HubSessions
@@ -29,20 +29,12 @@ from batonworks.hub.server import HubRuntime, create_mcp_server
 from batonworks.core.config import PIPELINES_ROOT
 from batonworks.llm.providers import ModelToolCall, ModelTurn
 from tests.helpers.runs import Clock, FakeProtector
+from tests.helpers.children import RecordingChild
 
 STANDARD = ("language: en\n\n## Summary\n\n## Ticket requirements\n\n## What the code does today\n\n"
             "## Gaps, risks and hypotheses\n\n## Other evidence\n\n## Questions and next steps\n")
 WAIT = 15
 SOURCE_ID = re.compile(r"\b(?:ticket|source)-[0-9a-f]{8}\b")
-
-
-class FakeChild:
-    def __init__(self, text: str) -> None:
-        self.text, self.calls = text, []
-
-    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
-        self.calls.append((name, arguments))
-        return CallToolResult(content=[TextContent(type="text", text=self.text)])
 
 
 class FakeModel:
@@ -104,7 +96,7 @@ class AnalyzeTicketEndToEnd(unittest.IsolatedAsyncioTestCase):
         self.projects = {"orders": ProjectConfig("orders", ("dev",), "dev")}
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), projects=self.projects,
                                   kb_root=root / "kb")
-        self.jira, self.source = FakeChild("AB-123: cap retries at 3 (acceptance: at most 3)"), FakeChild("core.py:10 retry loop")
+        self.jira, self.source = RecordingChild("AB-123: cap retries at 3 (acceptance: at most 3)"), RecordingChild("core.py:10 retry loop")
         read_only = {"readOnlyHint": True}
         self.runtime.child_connected("jira-child", self.jira, {"read_ticket": Tool(name="read_ticket", input_schema={"type": "object"}, annotations=read_only)})
         self.runtime.child_connected("source-child", self.source, {"search": Tool(name="search", input_schema={"type": "object"}, annotations=read_only)})

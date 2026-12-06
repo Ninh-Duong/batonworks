@@ -16,6 +16,12 @@ import os
 import sys
 import time
 
+if os.environ.get("FAKE_CHILD_HANG_INITIALIZE") == "1":
+    # Before the heavy imports below: on a busy machine they take seconds, and a test that waits for this line must not
+    # depend on how fast they are.
+    print(f"pid={os.getpid()}", file=sys.stderr, flush=True)
+    time.sleep(3600)
+
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 from mcp.types import (
@@ -97,9 +103,6 @@ async def main() -> None:
         _WIRE = os.dup(1)
     if os.environ.get("FAKE_CHILD_STDERR"):
         print(os.environ["FAKE_CHILD_STDERR"], file=sys.stderr, flush=True)
-    if os.environ.get("FAKE_CHILD_HANG_INITIALIZE") == "1":
-        print(f"pid={os.getpid()}", file=sys.stderr, flush=True)
-        time.sleep(3600)
     server = Server(
         "fake-child",
         on_list_tools=list_tools,

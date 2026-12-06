@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from mcp import Client
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import Tool
 
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
@@ -15,16 +15,7 @@ from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.hub_client import HubClient, HubError
 from batonworks.core.settings import Settings
 from batonworks.hub.server import HubRuntime, create_mcp_server
-
-
-class _Child:
-    def __init__(self, answer: str) -> None:
-        self.answer = answer
-        self.calls: list[tuple[str, dict]] = []
-
-    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
-        self.calls.append((name, arguments))
-        return CallToolResult(content=[TextContent(type="text", text=self.answer)])
+from tests.helpers.children import RecordingChild
 
 
 def _read_only(name: str) -> Tool:
@@ -45,7 +36,7 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
         routes = (ToolRoute("logs", "logs-child", "query", "logs__query"), ToolRoute("jira", "jira-child", "read", "jira__read"),
                   ToolRoute("jira", "jira-child", "sync", "jira__sync"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), kb_root=root / "kb")
-        self.logs, self.jira = _Child("log rows"), _Child("ticket text")
+        self.logs, self.jira = RecordingChild("log rows"), RecordingChild("ticket text")
         self.runtime.child_connected("logs-child", self.logs, {"query": _read_only("query")})
         self.runtime.child_connected("jira-child", self.jira, {
             "read": _read_only("read"),

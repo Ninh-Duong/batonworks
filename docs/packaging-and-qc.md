@@ -7,7 +7,7 @@
 | Feature | Windows | macOS / Linux |
 |---|---|---|
 | Per-client stdio Hub (`start.ps1` / `start.sh`), child supervision, result cache, audit log | Yes | Yes |
-| `scripts/smoke.py`, `scripts/package_qc.py` | Yes | Yes |
+| `scripts/smoke.py`, `scripts/package_qc.py`, `scripts/run_tests.py` | Yes | Yes |
 | Shared service (`batonctl.ps1`: Task Scheduler, `pythonw.exe`), stdio bridge, `http_headers.ps1` | Yes | No |
 | Dashboard service controls (stop/restart run `batonctl.ps1`) | Yes | No (`503`) |
 | Desktop status app (Qt; installer `batonworks-status-setup-<version>.exe`, or `python -m batonworks.desktop` from source) | Yes, per-user installer with Start Menu shortcut and an optional sign-in entry; frosted glass on Windows 10/11 through the acrylic accent | From source only: runs with a display, opaque (no glass), shows **Not installed** without the shared service; no installer, no sign-in entry, and Start Hub reports a failure |
@@ -64,7 +64,7 @@ uv run --locked --python 3.12 python scripts/package_qc.py
 It runs, in order, and stops at the first failure:
 
 1. `python -m ruff check .` — lint: syntax errors (`E9`), pyflakes (`F`: unused imports and variables, undefined names), bugbear (`B`: likely bugs), and pyupgrade (`UP`: newer Python spellings), configured in `pyproject.toml`.
-2. `python -m coverage run -m unittest discover -s tests -t .` — the unit tests, measured for line and branch coverage of `src/batonworks`.
+2. `python -m coverage erase`, then `python -m coverage run --parallel-mode --concurrency=multiprocessing,thread scripts/run_tests.py`, then `python -m coverage combine` — every unit test, in parallel worker processes ([below](#run-the-tests-faster-or-only-the-ones-a-change-affects)), measured for line and branch coverage of `src/batonworks`. Each worker saves its own coverage data file and `combine` merges them.
 3. `python -m coverage report --fail-under=85` — fails below 85 % (`COVERAGE_FAIL_UNDER`: the measured 88 % baseline rounded down to a multiple of 5). Raise it when coverage grows.
 4. `python scripts/check_leaks.py` — machine paths, real emails, private path components. The absolute-path rule does not apply under `.specify/` (generated Spec Kit tooling); emails and private paths are still checked there.
 5. `python scripts/check_code_standards.py` — English only, function length, every module imported by a test.
@@ -85,6 +85,31 @@ uv run --locked --python 3.12 python scripts/package_qc.py --live-smoke
 ```
 
 Use `--live-smoke` only when private Hub configuration and required upstream credentials are available (children without an account show `WARN`, which does not fail it). A missing private configuration is a local environment condition, not a failure of the offline package checks.
+
+## Run the tests faster, or only the ones a change affects
+
+While you work, do not wait for the whole suite. `scripts/run_tests.py` runs the unit tests in parallel and can pick the ones that your change can affect:
+
+```sh
+uv run --no-sync python scripts/run_tests.py                     # every test, in up to eight worker processes
+uv run --no-sync python scripts/run_tests.py --changed           # the tests the git diff affects
+uv run --no-sync python scripts/run_tests.py playbooks/ docs/    # the tests a change to those files affects
+uv run --no-sync python scripts/run_tests.py --changed --list    # show which tests would run, and why; run nothing
+```
+
+`--changed` compares with the commit where the branch left `master` (or with `HEAD` on `master`) and adds untracked files; `--since <ref>` compares with another commit. `-j N` sets the number of workers and `--durations N` the number of slowest tests shown (default 10). The exit code is 1 when a test fails, and a failed test's printed output is shown with its traceback.
+
+**How the tests are picked** (`scripts/select_tests.py`, on the import graph of `scripts/import_graph.py`):
+
+- A changed Python file selects every test that imports it, directly or through other modules, or names it in a string that code really uses: `patch("batonworks.x.y")`, `import_module(...)`, or `"-m", "batonworks"` in an argument list. A changed test file selects itself, and a changed helper in `tests/helpers/` selects the tests that import it.
+- Files that code reads without importing them map to the modules that read them (`DATA_RULES`): `playbooks/`, `skills/`, `pipelines/`, `kb/`, `contracts/`, `docs/`, `config/`, `README.md` and `AGENTS.md`. A data file inside `src/` or `tests/` selects what depends on its folder.
+- A script, launcher or fixture selects the tests whose source names it (`start.ps1`, `fake_stdio_child.py`).
+- `specs/`, `.specify/` and `.claude/` select nothing. `pyproject.toml`, `uv.lock`, a Python file that no longer exists, and any file that no rule covers select every test: a test left out by mistake costs more than a slow run.
+- With any Python change, the architecture tests (`test_module_boundaries`, `test_test_hygiene`) run as well.
+
+The selection is a way to work faster, not a gate: `package_qc.py` and CI always run every test, and run it before a commit.
+
+**How the tests run.** Every test is a unit of work that goes to the next free worker, so a few slow tests cannot hold the rest back. A class that has its own `setUpClass` or `tearDownClass` stays in one piece. Workers are started with `spawn`, never `fork` (Qt and threads do not survive a fork), and a worker's stdout and stderr go to a temporary file that is shown only when a test fails. The default is the number of CPUs, at most eight, because starting git and PowerShell, which the slow tests do, stops getting faster beyond that. A test that needs a pool of its own must run the runner in a subprocess, because a worker cannot start child processes through `multiprocessing`; a run refuses to start inside two other runs, so a test that starts the runner on itself fails instead of starting processes without end.
 
 ## Continuous integration
 
