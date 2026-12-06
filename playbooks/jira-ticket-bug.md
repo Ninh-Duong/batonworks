@@ -8,20 +8,31 @@ includes: [rcid-bug, service-errors]
 ---
 ## Goal
 
-Investigate the cause of a Jira bug, not a general ticket-summary task.
+Find the cause of a Jira bug. This is an investigation, not a ticket summary.
 
 ## Steps and tool inputs
 
-1. Ask for project/env/issue_key. `jira__read_ticket(issue_key)` reads ticket and history from encrypted cache. It must precede any sync or asset read.
-2. A never-synced ticket is synced automatically once by the Hub (`jira__sync_ticket(issue_key, force=false)` inside the same read call), and the read returns the synced ticket; tell the user the encrypted local cache was written. If the cache is stale or the auto-sync failed, report cache_missing/cache_stale with the receipt, ask the user for permission, and continue the plan with writes containing jira__sync_ticket. Never refresh a denied/unreadable cache as a workaround.
-3. `jira__sync_ticket(issue_key, force=false)` runs only with permission. Report refreshed, then `jira__read_ticket` reads the refreshed evidence. This intentional post-refresh read is allowed; continuation itself does not replay anything. force=true requires a separate explicit request and plan.
-4. `jira__read_asset(issue_key, filename)` reads relevant cached attachments listed by ticket evidence. Sync includes images and documents; report unavailable files. Use original filenames, content and ticket references to identify the case each file supports, and label uncertain or unsupported interpretations.
-5. Extract rcid/service/time/environment. Fill only missing context through provide_input. Confirm a proposed log time with the user before logs; a different environment/project requires an authorized new plan.
-6. Report has_rcid or has_service to enter the explicitly referenced workflow. Ask for missing facts instead of searching blindly. Log targets are required only when a logs stage starts.
+1. **Read the ticket first.** Ask for project, env and issue_key. `jira__read_ticket(issue_key)` reads the ticket and its history from the encrypted cache; it comes before any sync or attachment read.
+2. **Cache.** A never-synced ticket is synced once by the Hub inside the read (`jira__sync_ticket(issue_key, force=false)`); tell the user the encrypted local cache was written. If the cache is stale or that sync failed, report `cache_missing` or `cache_stale` with the receipt, ask permission, and continue with `jira__sync_ticket` in `writes`. After `refreshed`, read the ticket again. `force=true` needs a separate explicit request. Never refresh to get around an access or decryption error.
+3. **Attachments.** `jira__read_asset(issue_key, filename)` reads only files the ticket lists. Map each file to the case it supports by name, content and ticket references; label uncertain readings.
+4. **Ticket facts.** Extract expected and actual behavior, reproduction steps, environment, rcid, service, time, and any stack trace or exception text. List linked issues (parent, subtasks, links) as related context; do not read them in this plan.
+5. **Change context.** Use the ticket history (status, reopen and field changes) and linked issues; ask the user about deploys or configuration changes near the first report.
+6. **Route.** Fill only missing context through `provide_input`, and confirm a proposed log time with the user. Then report:
+   - `has_rcid`: enter the rcid-bug workflow;
+   - `has_service`: enter the service-errors workflow;
+   - `has_code_reference`: a stack frame, class or method, or exact exception text, but no rcid or service; enter the source search of service-errors. Use the most specific application frame or the exact exception text as the query.
+
+   Ask for missing facts instead of searching blindly. Log targets are needed only when a logs stage starts.
 
 ## Answer and stop conditions
 
-Return the issue key, ticket facts used, cause/hypothesis and log/source evidence. No rcid/service or no useful evidence: finish insufficient. Access/configuration errors: blocked. Use only offered tools.
+Use the **Investigation** answer of the playbook standard. Add the issue key, the ticket facts used (expected, actual, reproduction, environment) and the linked issues. No rcid, service or code reference and no useful evidence: finish insufficient. Access or configuration errors: blocked.
+
+## Never
+
+- Read a linked or related ticket in this plan.
+- Use a different environment or project than the ticket and the user confirmed, without a new plan.
+- Read an attachment the ticket does not list.
 
 ## Workflow definition
 
@@ -51,7 +62,8 @@ Return the issue key, ticket facts used, cause/hypothesis and log/source evidenc
         "cache_missing": "refresh",
         "cache_stale": "refresh",
         "has_rcid": "@rcid-bug",
-        "has_service": "@service-errors"
+        "has_service": "@service-errors",
+        "has_code_reference": "service-errors.source_search"
       },
       "after": {
         "jira__read_asset": "jira__read_ticket"
@@ -78,7 +90,8 @@ Return the issue key, ticket facts used, cause/hypothesis and log/source evidenc
       ],
       "reports": {
         "has_rcid": "@rcid-bug",
-        "has_service": "@service-errors"
+        "has_service": "@service-errors",
+        "has_code_reference": "service-errors.source_search"
       },
       "after": {
         "jira__read_asset": "jira__read_ticket"

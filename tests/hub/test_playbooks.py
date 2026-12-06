@@ -75,6 +75,22 @@ class LoadPlaybooksTest(unittest.TestCase):
     def test_a_missing_directory_has_no_playbooks(self) -> None:
         self.assertEqual(load_playbooks(self.root / "none"), {})
 
+    def test_shared_standard_appended_once_with_includes(self) -> None:
+        write(self.root, "basic", BASIC)
+        write(self.root, "outer", BASIC.replace("id: basic", "id: outer").replace("needs: [logs]", "includes: [basic]"))
+        (self.root / "shared").mkdir()
+        write(self.root / "shared", "playbook-standard", "## Evidence\nCite receipts.\n")
+        playbooks = load_playbooks(self.root)
+        self.assertEqual(set(playbooks), {"basic", "outer"})  # the shared folder is not a playbook
+        for playbook in playbooks.values():
+            with self.subTest(playbook.id):
+                self.assertEqual(playbook.body.count("# Playbook standard"), 1)
+                self.assertTrue(playbook.body.endswith("## Evidence\nCite receipts."))
+
+    def test_missing_standard_appends_nothing(self) -> None:
+        write(self.root, "basic", BASIC)
+        self.assertNotIn("# Playbook standard", load_playbooks(self.root)["basic"].body)
+
 
 class RepositoryPlaybooksTest(unittest.TestCase):
     def test_the_shipped_playbooks_load_and_name_only_allowlisted_tools(self) -> None:
@@ -87,6 +103,46 @@ class RepositoryPlaybooksTest(unittest.TestCase):
             with self.subTest(playbook.id):
                 self.assertLessEqual(set(playbook.tools), set(allowlisted))
                 self.assertLessEqual({allowlisted[tool] for tool in playbook.tools}, set(playbook.servers))
+
+    def test_shipped_playbooks_follow_the_standard(self) -> None:
+        required = ["## Goal", "## Steps and tool inputs", "## Answer and stop conditions", "## Never", "## Workflow definition"]
+        for path in sorted((HUB_ROOT / "playbooks").glob("*.md")):
+            if path.name.lower() == "readme.md":
+                continue
+            with self.subTest(path.stem):
+                headings = h2_headings(path.read_text(encoding="utf-8"))
+                self.assertEqual([h for h in headings if h in required], required)
+                self.assertEqual(headings[0], "## Goal")
+                self.assertEqual(headings[-1], "## Workflow definition")
+                answer = section(path.read_text(encoding="utf-8"), "## Answer and stop conditions")
+                self.assertRegex(answer, ANSWER_SHAPE)
+
+    def test_the_shared_standard_is_appended_to_every_shipped_playbook(self) -> None:
+        standard = (HUB_ROOT / "playbooks" / "shared" / "playbook-standard.md").read_text(encoding="utf-8")
+        self.assertNotIn("```workflow", standard)
+        for playbook in load_playbooks().values():
+            with self.subTest(playbook.id):
+                self.assertEqual(playbook.body.count("# Playbook standard"), 1)
+
+
+ANSWER_SHAPE = r"Use the \*\*(Investigation|Review|Requirements)\*\* answer of the playbook standard"
+
+
+def h2_headings(text: str) -> list[str]:
+    """The `## ` headings outside fenced code blocks, in order."""
+    headings, fenced = [], False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            headings.append(line.strip())
+    return headings
+
+
+def section(text: str, heading: str) -> str:
+    """The text between `heading` and the next `## ` heading."""
+    after = text.split(f"\n{heading}\n", 1)[1]
+    return after.split("\n## ", 1)[0]
 
 
 if __name__ == "__main__":

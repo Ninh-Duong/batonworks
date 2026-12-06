@@ -80,7 +80,9 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         pid = await create_plan(self.runtime, playbook="service-errors", rcid=None)
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
         await self.report(pid, "cache_miss", ref)
-        ref = self.receipt(await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream"))
+        window = {"from": "2026-11-22T00:00:00Z", "to": "2026-11-22T01:00:00Z"}
+        self.assertTrue((await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream")).is_error)
+        ref = self.receipt(await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream", **window))
         await self.report(pid, "service_selected", ref)
         self.assertFalse((await self.operation(pid, "provide_input", inputs={"service": "orders-api"})).is_error)
         args = self.logs(pid)
@@ -221,7 +223,89 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="retry", glob="*.py"))
         state = await self.report(pid, "answered", ref)
         self.assertFalse(state["receipts"][0]["complete"])
-        self.assertIn("500", state["limitations"][0])
+        self.assertIn("exact repository-wide count", state["limitations"][0])
+        self.assertNotIn("500", state["limitations"][0])
+
+    async def test_source_entry_and_symbol_paths_unlock_reads(self):
+        pid = await create_plan(self.runtime, playbook="source-search", query="CreateOrder")
+        self.data(matches=[{"path": "api/orders.py", "line": 3}], total=1)
+        self.assertTrue((await self.tool(pid, "source__find_entry", project="orders", query="Other")).is_error)
+        ref = self.receipt(await self.tool(pid, "source__find_entry", project="orders", query="CreateOrder"))
+        await self.report(pid, "source_found", ref)
+        self.data(text="CreateOrder -> Repo.save (lib/repo.py:9)")
+        self.receipt(await self.tool(pid, "source__trace", project="orders", entry="CreateOrder"))
+        self.assertTrue((await self.tool(pid, "source__read", project="orders", path="lib/repo.py")).is_error)
+        self.data(path="lib/repo.py", start_line=9, code="def save(): ...")
+        self.receipt(await self.tool(pid, "source__read_symbol", project="orders", symbol="Repo.save"))
+        self.receipt(await self.tool(pid, "source__read", project="orders", path="lib/repo.py"))
+        ref = self.receipt(await self.tool(pid, "source__outline", project="orders", path="api/orders.py"))
+        await self.report(pid, "source_read", ref)
+
+    async def test_service_no_errors_reads_warning(self):
+        pid = await create_plan(self.runtime, playbook="service-errors", service="orders-api", rcid=None)
+        ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
+        await self.report(pid, "cache_miss", ref)
+        args = self.logs(pid)
+        args.pop("rcid")
+        window = {"from": args["from"], "to": args["to"]}
+        self.data(services=[{"name": "orders-api", "count": 0}])
+        self.assertTrue((await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream",
+                                         **{**window, "from": "2026-11-21T00:00:00Z"})).is_error)
+        self.receipt(await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream", **window))
+        self.data(total=0, logs=[])
+        ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error"))
+        state = await self.report(pid, "no_errors", ref)
+        self.assertEqual(state["active_stage"], "warning_logs")
+        self.assertTrue((await self.tool(pid, "logs__get_openobserve_service_logs", **{**args, "limit": 40},
+                                         service="orders-api", level="Error")).is_error)
+        self.data(total=1, logs=[{"level": "Warning", "message": "timeout"}])
+        ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Warning"))
+        await self.report(pid, "findings", ref, needs_source=False)
+        self.assertFalse((await self.operation(pid, "finish", outcome="supported", refs=[ref])).is_error)
+
+    async def test_jira_code_reference_enters_source_stage(self):
+        pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1", rcid=None)
+        self.data(ticket="NullReferenceException at OrderService.Create")
+        ref = self.receipt(await self.tool(pid, "jira__read_ticket", issue_key="EX-1"))
+        state = await self.report(pid, "has_code_reference", ref)
+        self.assertEqual(state["active_stage"], "service-errors.source_search")
+        self.assertEqual(state["missing_inputs"], [])
+        self.data(matches=[{"path": "app.py", "line": 1}], total=1)
+        ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="OrderService.Create"))
+        state = await self.report(pid, "source_found", ref)
+        self.assertEqual(state["active_stage"], "service-errors.source_read")
+
+    async def review_diff(self):
+        pid = await self.pr_review()
+        ref = self.receipt(await self.tool(pid, "pr__get_pr_file_changes", pr_url="https://example.com/pr/1", file_id="1"))
+        return pid, ref
+
+    async def test_pr_optional_ticket_and_impact(self):
+        pid, ref = await self.review_diff()
+        state = await self.report(pid, "check_ticket", ref)
+        self.assertEqual((state["active_stage"], state["missing_inputs"]), ("ticket", ["issue_key"]))
+        self.assertFalse((await self.operation(pid, "provide_input", inputs={"issue_key": "EX-1"})).is_error)
+        self.data(ticket="Acceptance criteria")
+        ref = self.receipt(await self.tool(pid, "jira__read_ticket", issue_key="EX-1"))
+        state = await self.report(pid, "check_impact", ref)
+        self.assertEqual((state["active_stage"], state["missing_inputs"]), ("impact", ["project"]))
+        self.assertFalse((await self.operation(pid, "provide_input", inputs={"project": "orders"})).is_error)
+        self.data(matches=[{"path": "app.py", "line": 1}], total=1)
+        ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="changed_symbol"))
+        await self.report(pid, "impact_checked", ref)
+        self.assertFalse((await self.operation(pid, "finish", outcome="supported", refs=[ref])).is_error)
+
+    async def test_pr_bound_project_still_ends_ready_without_opt_in(self):
+        pid, ref = await self.review_diff()
+        self.assertFalse((await self.operation(pid, "provide_input", inputs={"project": "orders"})).is_error)
+        state = await self.report(pid, "review_complete", ref)
+        self.assertEqual(state["active_stage"], "ready")
+
+    async def test_pr_review_plans_with_only_the_pr_server(self):
+        pid = await create_plan(self.runtime, playbook="pr-review", pr_url="https://example.com/pr/1", servers=["mcp-pr-companion"],
+                                project=None, env=None, rcid=None, since=None, until=None)
+        self.assertTrue((await self.tool(pid, "jira__read_ticket", issue_key="EX-1")).is_error)
+        self.assertIn("pr__get_pr_context_pack", json.loads((await self.operation(pid)).content[0].text)["required_writes"])
 
     async def test_continuation_refuses_scope_change_and_retains_old_on_failure(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1")
@@ -252,6 +336,14 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error"))
         self.assertFalse((await self.operation(pid, "finish", outcome="insufficient", refs=[ref])).is_error)
         self.assertNotIn("list_openobserve_services", [name for name, _ in self.client.calls])
+
+    async def test_plan_summary_carries_standard_once(self):
+        result = await call(self.runtime, "hub__plan", {"task": "Bug EX-1", "playbook": "jira-ticket-bug", "project": "orders",
+                                                         "env": "dev", "issue_key": "EX-1"})
+        self.assertFalse(result.is_error, result.content)
+        text = result.content[0].text
+        self.assertEqual(text.count("# Playbook standard"), 1)
+        self.assertEqual(text.count("# Included: "), 2)
 
     async def test_stale_ticket_refresh_reads_new_revision_and_listed_asset_only(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1")

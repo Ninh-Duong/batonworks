@@ -16,9 +16,11 @@ playbooks/
   pr-review.md         # Review a pull request
   source-search.md     # Search a registered source repository
   change-review.md     # Review local git changes, caller impact, duplicates, and /ponytail
+  shared/
+    playbook-standard.md  # Evidence, outcomes, confidence, severity and answer shapes for every playbook
 ```
 
-At startup, the Hub loads each Markdown definition in this directory and skips README.md. It builds the playbook choices for `hub__plan` from each file's `id` and `when`. The catalog is for navigation, not a second runtime configuration. Use `includes` to reuse another playbook's definition instead of copying it.
+At startup, the Hub loads each Markdown definition in this directory (not its subfolders) and skips README.md. It builds the playbook choices for `hub__plan` from each file's `id` and `when`, and appends `shared/playbook-standard.md` once to every playbook body, after `includes` are merged, so every plan answer carries it. The catalog is for navigation, not a second runtime configuration. Use `includes` to reuse another playbook's definition instead of copying it.
 
 ## Catalog
 
@@ -48,14 +50,22 @@ Create `playbooks/<id>.md`. The `id` must match the file name and use lowercase 
 
 A list value may continue on indented lines.
 
-After the frontmatter, write for the agent in this order:
+After the frontmatter, write for the agent with these `##` sections, in this order:
 
-- **Goal.**
-- **Steps:** exact tool names and arguments, the first narrow call, how to widen it, and when to stop.
-- **Answer:** the shape of the reply.
-- **Never:** the mistakes this task invites.
+1. `## Goal`: one or two sentences.
+2. `## Steps and tool inputs`: numbered steps. Each step names the exact tool and arguments, where each input comes from, the permission it needs, the evidence it expects, the decision to report, and when to stop. Start narrow and say how to widen.
+3. Optional extra sections, such as a scope section.
+4. `## Answer and stop conditions`: start with "Use the **Investigation**, **Review** or **Requirements** answer of the playbook standard", then the playbook's own required elements and stop conditions.
+5. `## Never`: the mistakes this task invites.
+6. `## Workflow definition`: the `workflow` block.
 
-Name only tools that are in `config/hub.example.json`. `tests/hub/test_playbooks.py` checks this, and checks that every playbook loads.
+Rules for the text:
+
+- Keep it short: every plan answer and every continuation carries the whole body plus the standard. Do not repeat what `shared/playbook-standard.md` says.
+- Describe each tool as it behaves (its contract in `contracts/`). Do not state a number that a child owns, such as a file-scan limit; rely on the returned `truncated` and `total`.
+- `source__trace(project, entry)` lists callees as text; callers come from bounded `source__search`.
+
+Name only tools that are in `config/hub.example.json`. `tests/hub/test_playbooks.py` checks this, the section order, the answer shape, and that every playbook loads and carries the standard once.
 
 A playbook change takes effect at the next Hub start (`batonctl restart`).
 
@@ -63,18 +73,18 @@ A playbook change takes effect at the next Hub start (`batonctl restart`).
 
 Each shipped playbook includes one fenced `workflow` block containing JSON with entry, inputs, nodes and optional entry_choices/subflows. Each node declares tools, requires and reports (event to target stage). A report target may be a fixed stage or a data-only input/present/missing branch; this only tests whether a bound input exists, never executes expressions. Optional arguments declares literal per-tool argument constraints, such as Error before related Warning logs. Optional after maps a tool to a prerequisite tool; diff context must follow the same file's diff. Terminal targets are ready or blocked. Invalid tools, targets, references and graph cycles fail startup. There is no script/condition evaluation.
 
-Use explicit subflows to reference another definition: Jira declares rcid-bug and service-errors and reports to @rcid-bug or @service-errors. One level is supported; recursive/nested subflows are rejected. includes still combines tools/prose, not graphs. Keep graph and prose tool names and branches in agreement.
+Use explicit subflows to reference another definition: Jira declares rcid-bug and service-errors and reports to @rcid-bug or @service-errors. A target `@<subflow>` enters the subflow's entry stage; a target `<subflow>.<stage>` enters one of its stages directly (Jira's `has_code_reference` enters `service-errors.source_search`). A subflow's playbook must also be in `includes`, so its tools are declared. One level is supported; recursive/nested subflows are rejected. includes still combines tools/prose, not graphs. Keep graph and prose tool names and branches in agreement.
 
 Every step must document its tool, input provenance, required permission, expected evidence, next decision and stop condition. Generic report/finish actions, waiting context, refresh continuation and receipt semantics are defined once in [usage policy](../docs/usage-policy.md#client-workflow-harness).
 
 | Playbook | Branches to maintain and test |
 |---|---|
-| rcid-bug | Cache hit/miss/insufficient; request error/no error; optional service/source; missing time; access failure. |
-| jira-ticket-bug | Cached/missing/stale ticket; refresh granted/declined; optional listed attachment; rcid/service branch; missing facts; conflicting env. |
-| service-errors | Cache hit/miss; service selection; no errors; selected error group; request/source follow-up; truncated data. |
-| pr-review | Missing URL; permission before write-capable readers; context/files/diffs; optional same-file context/threads; revision change; limited/no findings. |
-| source-search | Search or direct user path; locations/explanation/observed count; no matches; truncated/bounded search; unknown project. |
-| ticket-review | Ticket gaps; cache permissions; source/related-ticket confirmation; BE/DB/optional FE comparison; grouped questions and related-feature impact. |
-| change-review | Optional Jira ticket/related-ticket context; `changed_paths` + multi-source impact scan (`source__trace`, `source__search`, `source__read`); Gate 1 risk confirmation (`confirm_risks`); `/ponytail` simplification scan (`ponytail_check`) awaiting approval; end-to-end Mermaid workflow diagram. |
+| rcid-bug | Cache hit/miss/insufficient; request error/no error; optional service/source; missing time; access failure; timeline and change context. |
+| jira-ticket-bug | Cached/missing/stale ticket; refresh granted/declined; optional listed attachment; rcid/service branch; code-reference branch (`service-errors.source_search`); missing facts; conflicting env. |
+| service-errors | Cache hit/miss; service selection; window counts (`logs__list_openobserve_services` in the plan window); no errors (`no_errors` → `warning_logs`); selected error group; request/source follow-up; truncated data. |
+| pr-review | Missing URL; permission before write-capable readers; context/files/test changes/diffs; optional same-file context/threads; revision change; opt-in `check_ticket` and `check_impact` after the review; re-planning without a disconnected child; limited/no findings. |
+| source-search | Search (symbol or text mode), entry lookup or direct user path; symbol read, outline and trace in the read stage; locations/explanation/observed count; no matches; truncated/bounded search; unknown project. |
+| ticket-review | Ticket gaps, INVEST/Definition of Ready and non-functional requirements; cache permissions; source/related-ticket confirmation; BE/DB/optional FE comparison with symbol tools; grouped questions and related-feature impact. |
+| change-review | Optional Jira ticket/related-ticket context; git collection including staged, untracked and renamed files; `changed_paths` + multi-source impact scan (callers by bounded `source__search`, callees by `source__trace`, tests); Gate 1 risk confirmation (`confirm_risks`); `/ponytail` simplification scan (`ponytail_check`) awaiting approval; end-to-end Mermaid workflow diagram. |
 
 `ticket-review` and `change-review` opt into `multi_source` and `multi_ticket`. In `ticket-review`, an interaction-only confirmation node (`confirm_sources`) requires successful ticket evidence before selecting registered `be_project`/`db_project`/`fe_project` aliases and optional `related_issue_keys`. In `change-review`, `impact_scan` requires `source_selection` and comma-separated relative `changed_paths` (locked after the first `source__*` call), then stops at `confirm_risks` (requiring source evidence via `evidence_any`) before `ponytail_check` and `ready`. `source_coverage` requires source evidence from every selected alias before reporting stage completion. Other playbooks retain their original project and ticket restrictions.

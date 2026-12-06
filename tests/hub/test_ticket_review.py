@@ -225,7 +225,10 @@ class TicketReviewContractTest(unittest.TestCase):
     def test_report_sections_and_no_unrequested_write_or_sql_tools(self):
         book = load_playbooks()["ticket-review"]
         self.assertTrue(book.workflow.multi_source)
-        self.assertEqual(set(book.tools), {"jira__read_ticket", "jira__sync_ticket", "jira__read_asset", "source__search", "source__read"})
+        self.assertEqual(set(book.tools), {"jira__read_ticket", "jira__sync_ticket", "jira__read_asset", "source__search", "source__read",
+                                           "source__find_entry", "source__outline", "source__read_symbol", "source__trace"})
+        for check in ("Non-functional requirements", "INVEST", "Definition of Ready"):
+            self.assertIn(check, book.body)
         for section in ("Ticket summary", "Missing or ambiguous requirements", "Ticket versus source", "Common/product",
                         "BE (including DB/SP)", "FE", "QC", "Related feature impact", "Acceptance and QC matrix", "limitations"):
             self.assertIn(section, book.body)

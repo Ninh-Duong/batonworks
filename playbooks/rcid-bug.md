@@ -9,20 +9,28 @@ needs: [logs]
 ---
 ## Goal
 
-Explain one request failure using bounded logs and relevant source evidence.
+Explain one request failure with bounded log evidence and the relevant source code.
 
 ## Steps and tool inputs
 
-1. Ask for project, env, rcid and an absolute time window. No default lookback. Use `hub__workflow provide_input` for missing values; keep confirmed scope fixed.
-2. `logs__list_ai_context_snapshots(env)` first. Report cache_hit/cache_miss with its receipt. Never batch cache listing with an upstream search.
-3. On a hit, `logs__read_ai_context(snapshot, file, offset, limit)` reads the matching export. Report cache_insufficient, or findings with needs_source true/false. Coverage is client-reported.
-4. On a miss, `logs__find_openobserve_logs_by_rcid(env, organization, stream, field, rcid, from, to, limit)` uses the exact plan targets/window and at most 50 rows. No matches: finish insufficient; ask before widening scope.
-5. If request rows contain no error, report request_without_error, bind the service observed in those rows, then `logs__get_openobserve_service_logs` with level Warning, the same targets/window and limit at most 50.
-6. When code is needed, report findings with needs_source true. `source__search(project, query, limit)` finds the stack method/exception; report source_found, then `source__read(project, path, start_line, max_lines)` reads the relevant excerpt (normally 60 lines). Read only searched or user-bound paths. Report source_read.
+1. **Scope.** Ask for project, env, rcid and an absolute time window; there is no default lookback. Fill missing values once with `hub__workflow provide_input` and keep the confirmed scope fixed.
+2. **Cache first.** `logs__list_ai_context_snapshots(env)`; report `cache_hit` or `cache_miss` with its receipt. Never batch the cache listing with an upstream search.
+3. **Cache hit.** `logs__read_ai_context(snapshot, file, offset, limit)` reads the matching export. Report `cache_insufficient`, or `findings` with `needs_source` true or false.
+4. **Cache miss.** `logs__find_openobserve_logs_by_rcid(env, organization, stream, field, rcid, from, to, limit)` with the plan's targets and window, at most 50 rows. No match: finish insufficient and ask before widening.
+5. **Request without an error.** Report `request_without_error`, bind the service seen in those rows, then `logs__get_openobserve_service_logs` with `level: "Warning"`, the same targets and window, at most 50 rows.
+6. **Timeline.** Order the rows you used by UTC timestamp and service; this becomes the Timeline of the answer.
+7. **Source.** When code explains the failure, report `findings` with `needs_source: true`. `source__search(project, query, limit)` finds the method or exception from the stack; report `source_found`. `source__read(project, path, start_line, max_lines)` reads only a searched or user-bound path (normally 60 lines); report `source_read`.
+8. **Change context.** Note the `branch` and `commit` that source results report, and any `stale` file. No tool shows deploys or configuration changes: when the cause is unclear, ask the user whether a deploy, configuration or flag change happened near the failure time.
 
 ## Answer and stop conditions
 
-Return cause or hypothesis, timestamp/service and source file:line evidence, confidence and missing information. Stop logs once sufficient. Truncation is a limitation, not a full population count. Access/configuration failures block the task. Finish supported only at ready; otherwise insufficient/blocked. Ask before any wider search or changed environment.
+Use the **Investigation** answer of the playbook standard. Name the rcid, the failing service and timestamp, and the `alias:path:line` of the code that fails. Stop reading logs once the evidence is sufficient. Finish supported only at `ready`; otherwise insufficient or blocked.
+
+## Never
+
+- Infer or widen the time window, or change the environment, without the user's answer.
+- Read a source path that was neither searched nor given by the user.
+- Treat a truncated result as the full population.
 
 ## Workflow definition
 

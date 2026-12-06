@@ -7,51 +7,51 @@ max_limit: 100
 ---
 ## Goal
 
-Review uncommitted workspace git changes (or a newly coded feature) across confirmed BE, database, and optional FE repositories, optionally aligned with a Jira ticket. Verify shared-caller impact for every modified function, audit every newly added function against existing codebase helpers, stop for requester confirmation on potential bug risks, run a `/ponytail` simplification scan whose suggestions wait for explicit user approval before any workspace edit, and finish with a clear Mermaid workflow diagram of the feature flow.
+Review uncommitted workspace changes (or a new feature) across the confirmed BE, database and optional FE repositories, optionally against a Jira ticket: who calls what changed, whether new functions duplicate existing helpers, which tests cover the change, and what the requester must confirm. Then propose `/ponytail` simplifications that wait for approval, and end with a Mermaid diagram of the feature flow.
 
 ## Steps and tool inputs
 
-1. **Inspect local workspace git diff first.** In the active workspace (outside the read-only Hub), inspect `git status` and `git diff` to collect the exact changed hunks, modified functions/methods/SPs/endpoints, newly added functions/helpers, and the comma-separated relative POSIX `changed_paths`. Never leak absolute roots, secrets, or private config files.
-2. **Optional Jira ticket context.** When the user provides an `issue_key` (and optional `related_issue_keys`), the workflow starts at `ticket`. Call `jira__read_ticket(issue_key)` first and `jira__read_asset(issue_key, filename)` only for listed attachments when needed. If the cache is missing or stale, report `cache_missing`/`cache_stale`, ask permission for `jira__sync_ticket`, continue via `continue_from` with exact write permission, sync with `force=false`, report `refreshed`, and read the refreshed ticket. Report `ticket_reviewed` to proceed to `related_tickets` (if selected) or `impact_scan`. When no `issue_key` is given, the workflow starts directly at `impact_scan`.
-3. **Bind sources and changed paths.** Ensure at least one registered source alias (`be_project`, `db_project`, `fe_project` from `status.source_choices`) and `changed_paths` are bound in `hub__plan` or `hub__workflow(action="provide_input")`. Once the first `source__*` call runs, the selected repositories and `changed_paths` are locked; start a new scoped plan to widen them.
-4. **Analyze shared-caller impact and duplicate functions (`impact_scan`).**
-   - Use `source__outline(project, path)` or `source__read(project, path, start_line, max_lines)` on `changed_paths` to inspect every changed and newly added symbol.
-   - For every **modified** function, method, stored procedure, or endpoint, find callers with `source__trace(project, symbol)` and `source__search(project, query, glob, limit)` across BE, DB, and FE aliases (including SQL/SP, route, and dynamic/reflection references). Use `source__read_symbol(project, symbol)` / `source__read` on discovered caller paths to verify whether shared callers are affected or broken by signature, contract, nullability, exception, or behavioral changes.
-   - For every **newly added** function or helper, search the codebase with `source__search` (symbol and text), `source__find_entry`, and `source__outline` in related modules to verify whether equivalent functionality already exists. Report concrete reuse candidates and explain why a new function was introduced instead of reusing existing code.
-   - Call `source__index(project)` only if an indexed repository's graph needs a freshness check; never pass `force=true` inside a playbook workflow.
-   - Ensure source evidence is read from every selected source alias (`source_coverage`), then report `impact_analyzed` with actual `impact_scan` receipts to enter Gate 1 (`confirm_risks`).
-5. **Gate 1 — Confirm potential bugs and requester checks (`confirm_risks`).**
-   - This is an interaction-only orchestrator stage (`tools: []`). Present the structured Gate 1 findings to the user: changed-files summary, shared-caller impact matrix, new-function vs. existing-code audit, potential bug/regression risks, and concrete items for the requester to check or confirm (business edge cases, backward compatibility, data migration, cross-service callers).
-   - **STOP and wait for the requester's reply.** Do not proceed past Gate 1 until the user confirms or clarifies the risk questions.
-   - After the user confirms, call `hub__workflow(action="report", decision="risks_confirmed", refs=[...])` to enter `ponytail_check` (or `risks_confirmed_ready` only if the user explicitly skips the `/ponytail` scan).
-6. **Gate 2 — `/ponytail` code review scan (`ponytail_check`).**
-   - Re-inspect the changed code (and any targeted `source__read` / `source__read_symbol` / `source__search` checks needed) against `/ponytail` standards: YAGNI (remove dead or speculative code/abstractions), standard-library or existing-helper reuse, minimal lines and indirection, and zero unnecessary dependencies or bloat — while preserving every security/trust boundary and explicitly requested requirement.
-   - Report `ponytail_complete` with receipts to reach `ready`, then call `hub__workflow(action="finish", outcome="supported", refs=[...])` (or `insufficient`/`blocked` with limitations if a required source could not be verified).
-   - **Never apply `/ponytail` edits automatically.** Present every proposed simplification in a clear table and ask the user to confirm which items (if any) to apply to the workspace.
-7. **End with a simple Mermaid workflow diagram.** Conclude the final review report with a concise `mermaid` (`flowchart TD` or `sequenceDiagram`) diagram showing how the changed feature executes end-to-end so the requester can verify the flow at a glance.
+1. **Collect the changes in the workspace** (outside the Hub):
+   - `git status --porcelain` for the overview;
+   - `git diff --name-status -M HEAD` for added, modified, deleted and renamed files, staged or not;
+   - `git diff HEAD` for the hunks;
+   - `git ls-files --others --exclude-standard` for new untracked files (read them whole);
+   - `git diff <base>...HEAD` instead, when the user names a base branch.
+   List deleted files separately. Build `changed_paths` as comma-separated POSIX paths relative to the **registered alias root** (not the git root in a monorepo). Never include absolute paths, secrets or private configuration files.
+2. **Optional ticket.** With an `issue_key` (and optional `related_issue_keys`) the workflow starts at `ticket`: `jira__read_ticket(issue_key)`, listed attachments with `jira__read_asset`. On `cache_missing` or `cache_stale`, ask permission for `jira__sync_ticket` (`force=false`), continue with `continue_from`, report `refreshed` and read again. Report `ticket_reviewed`. Without a key the workflow starts at `impact_scan`.
+3. **Bind the scope.** At least one source alias (`be_project`, `db_project`, `fe_project` from `status.source_choices`) and `changed_paths`. Both lock at the first `source__*` call; widening needs a new plan.
+4. **Impact scan (`impact_scan`).**
+   - Inspect every changed and new symbol with `source__outline(project, path)` or `source__read` on `changed_paths`.
+   - **Callers** of each modified function, method, stored procedure or endpoint: bounded `source__search(project, query, glob, limit)` with `mode: "symbol"`, then `mode: "text"` for SQL, route, reflection or dynamic references, in every selected alias. Read caller sites with `source__read` or `source__read_symbol` and judge signature, contract, null, exception and behavior changes. Caller coverage from search is bounded; say so.
+   - **Downstream:** `source__trace(project, entry)` lists the callees of a changed symbol as text; read them with `source__read_symbol`.
+   - **New functions:** search for equivalent helpers (`source__search`, `source__find_entry`, `source__outline` in related modules) and explain why reuse was or was not possible.
+   - **Tests:** search the test folders of each alias for every changed and new symbol; record the tests found and the missing ones.
+   - `source__index(project)` only for a freshness check, never `force=true`.
+   - Read evidence from every selected alias, then report `impact_analyzed`.
+5. **Gate 1 (`confirm_risks`).** Present the Gate 1 report, **stop and wait** for the requester. After the answer, report `risks_confirmed` (or `risks_confirmed_ready` only when the user skips `/ponytail`).
+6. **Gate 2 (`ponytail_check`).** Re-read the changed code against `/ponytail`: remove dead or speculative code, reuse the standard library or existing helpers, fewer lines and less indirection, no needless dependencies, while keeping every security boundary and requested requirement. Report `ponytail_complete`, then finish.
 
-## Required review report
+## Answer and stop conditions
 
-Respond in the user's language and preserve technical identifiers.
+Use the **Review** answer of the playbook standard, in two reports.
 
-### Gate 1 report (at `confirm_risks`, before waiting for user confirmation)
+**Gate 1** (before waiting):
+1. **Change overview:** `changed_paths`, deleted and renamed files, aliases, ticket alignment, modified versus new symbols.
+2. **Shared-caller impact analysis:** `Modified symbol | Callers found (alias:path:line) | Impact (Safe / Breaking / Needs check) | Evidence`, with the search method and its bounds.
+3. **New function vs. existing codebase audit:** `New function (path:line) | Helpers checked | Reuse verdict | Rationale`.
+4. **Test impact:** `Symbol | Tests found | Gap`.
+5. **Risks and requester checklist:** edge cases, null, boundary, concurrency, contract, migration, and security (injection, authorization, secrets or personal data in logs), as numbered questions.
 
-1. **Change overview:** changed files (`changed_paths`), confirmed source roles/aliases, optional Jira ticket alignment (`issue_key` / `related_issue_keys`), and summary of modified vs. newly added symbols.
-2. **Shared-caller impact analysis:** table of `Modified symbol | Callers found (alias:path:line) | Impact assessment (Safe / Breaking / Needs check) | Explanation & evidence`. State clearly when dynamic/non-indexed callers were checked via bounded `source__search` (at most 500 files).
-3. **New function vs. existing codebase audit:** table of `New function (path:line) | Existing similar helpers checked | Reuse verdict | Rationale for creating new vs. reusing`.
-4. **Potential bug risks & requester checklist:** numbered list of edge cases, null/boundary/concurrency/contract/migration risks, and specific questions the requester must verify before merging.
-
-### Gate 2 final report (at `ready`, after Gate 1 confirmation)
-
-5. **`/ponytail` simplification proposals (confirm before editing):** table of `# | File / symbol | Issue (bloat / YAGNI / over-abstraction / duplicate) | Proposed simpler alternative | Risk / trade-off`. Explicitly ask the user which proposals to apply before modifying any workspace file.
-6. **Feature workflow diagram:** one simple `mermaid` flowchart or sequence diagram illustrating the feature's end-to-end flow (entry point -> validation/logic -> shared dependencies/DB/downstream -> output/error paths) so the requester can verify the flow matches intent.
-7. **Limitations:** note any unindexed languages checked only via bounded text search, unselected repositories (e.g., FE omitted), or unavailable related tickets, and confirm that no workspace files were edited during the review.
+**Final** (after Gate 1):
+6. **`/ponytail` proposals:** `# | File / symbol | Issue | Simpler alternative | Risk`; ask which ones to apply.
+7. **Feature flow:** one `mermaid` flowchart or sequence diagram from entry point to output and error paths.
+8. **Limitations:** text-only checks, unselected repositories, unavailable tickets, and that no workspace file was edited.
 
 ## Never
 
-- Never edit workspace files or apply `/ponytail` suggestions before the user explicitly confirms them.
-- Never claim complete repository-wide caller coverage from bounded `source__search` alone; distinguish call-graph results (`source__trace`) from bounded text search (`<= 500` files); the reverse-lookup tool `source__callers` is not exposed yet.
-- Never pass `force=true` to `source__index` inside the workflow, never read unselected repositories, and never include secrets or absolute local paths in reports.
+- Edit workspace files or apply `/ponytail` proposals before the user confirms them.
+- Claim complete caller coverage from bounded searches, or present `source__trace` callees as callers; `source__callers` is not exposed.
+- Pass `force=true` to `source__index`, read unselected repositories, or report secrets or absolute paths.
 
 ## Workflow definition
 

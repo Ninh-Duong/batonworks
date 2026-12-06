@@ -54,9 +54,9 @@ A plan can name a playbook (`playbooks/<id>.md`, [list](../playbooks/README.md))
 
 A plan with a playbook:
 
-- **Children:** takes its `servers` from the playbook. A plan that names `servers` may name only the playbook's.
+- **Children:** takes its `servers` from the playbook. A plan that names `servers` may name only the playbook's. A plan without `servers` is refused while one of the playbook's children is not connected; plan again with the connected ones. `pr-review` uses three children (PR, Jira, source); with only `mcp-pr-companion` it still reviews the diff and skips its optional ticket and impact stages.
 - **Log targets:** for a playbook that `needs: [logs]`, the plan must name a `project` and an `env` that has log targets in `config/private/projects.json` ([shared-agent-hub.md](operations/shared-agent-hub.md)). The env defaults to the project's `default_env`. Without targets the plan is refused, and the agent is told to ask the user to add them. It never discovers them.
-- **Answer:** returns the playbook's steps and the targets to pass: `organization`, `stream`, `field` (the request-ID field), and `project` for source tools.
+- **Answer:** returns the playbook's steps, followed once by the shared playbook standard (`playbooks/shared/playbook-standard.md`: evidence, outcomes, confidence, severity and answer shapes), and the targets to pass: `organization`, `stream`, `field` (the request-ID field), and `project` for source tools.
 - **Enforcement:** the plan may call only the playbook's tools, with a `limit` (a number, or a string that holds one) no larger than its `max_limit`, and with exactly those targets.
 
 ## Enforced rules
@@ -133,7 +133,7 @@ Each child call carries workflow metadata at `_meta["batonworks/workflow"]` with
 
 Scope is checked before execution. A batch is validated as a whole; it cannot cross stages or include a dependent call before its prerequisite evidence. Write-capable tools cannot be batched. One request owns the plan lock at a time; concurrent requests queue cleanly up to `policy.workflowLockTimeoutSeconds` (default 30 s) before refusal. Cancellation records a cancelled receipt and releases the lock. Receipt count and input size are bounded by policy settings; bounded plan metadata (never raw tool results or secrets) is persisted atomically to `config/private/plans.json` with a 2-hour TTL so active plans survive Hub restarts, while evicted or expired plans require a new plan.
 
-Source reads use searched paths or a relative path explicitly supplied by the user. Search is substring matching across at most 500 files, so counts cannot be claimed as complete repository-wide totals. Result truncation and unknown completeness remain visible. PR context reads follow diff evidence for the same file. When the child reports a source commit/revision, a changed revision blocks further calls rather than mixing revisions; no revision means unknown, not a guaranteed stable view.
+Source reads use paths returned by a search, an entry lookup or a symbol read, or a relative path explicitly supplied by the user; `source__trace` text unlocks no path. Text search is substring matching over a bounded set of files (the child sets `truncated` when it stops early), so counts cannot be claimed as complete repository-wide totals. `source__find_entry`, like `source__search`, must use the plan's bound `query`. `logs__list_openobserve_services` must use the plan's exact `from`/`to`, like the other log searches. Result truncation and unknown completeness remain visible. PR context reads follow diff evidence for the same file. When the child reports a source commit/revision, a changed revision blocks further calls rather than mixing revisions; no revision means unknown, not a guaranteed stable view.
 
 Use scripts/call_report.py for aggregate workflow calls/refusals/finishes and tool time, and status for per-plan evidence and progress. Workflow audit events store bounded metadata, not task text, arguments or result content. These metrics do not measure the client's internal token usage or certify its answer.
 

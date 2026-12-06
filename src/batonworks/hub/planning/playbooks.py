@@ -15,8 +15,9 @@ run follow their own skill files and the plan the engine builds for them. Its fr
     ---
 
 `needs: [logs]` means the plan must name a project and an environment with log targets in
-`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. Pure parsing:
-the files are read once at start, never on the tool-call path.
+`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. The shared
+standard in `shared/playbook-standard.md` is appended once to every final body. Pure parsing: the files are
+read once at start, never on the tool-call path.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from ...core.config import PLAYBOOKS_ROOT, ConfigError
 from .workflow_definition import WorkflowDefinition, parse_definition, compile_definition
 
 PLAYBOOK_DIR = PLAYBOOKS_ROOT
+STANDARD_FILE = Path("shared") / "playbook-standard.md"
 NEEDS = frozenset({"logs", "source"})
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _LIST_KEYS = ("servers", "tools", "needs", "includes")
@@ -58,8 +60,16 @@ def load_playbooks(directory: Path = PLAYBOOK_DIR) -> dict[str, Playbook]:
         raw[playbook.id] = playbook
     merged = {playbook_id: _merged(raw[playbook_id], raw) for playbook_id in raw}
     definitions = {name: playbook.workflow for name, playbook in raw.items()}
-    return {name: replace(playbook, workflow=compile_definition(name, definitions, set(playbook.tools)))
-            if playbook.workflow else playbook for name, playbook in merged.items()}
+    standard = _standard(directory)
+    return {name: replace(playbook, body=playbook.body + standard,
+                          workflow=compile_definition(name, definitions, set(playbook.tools)) if playbook.workflow else None)
+            for name, playbook in merged.items()}
+
+
+def _standard(directory: Path) -> str:
+    """The shared playbook standard, appended once to every final body; empty when `shared/` has none."""
+    path = directory / STANDARD_FILE
+    return f"\n\n# Playbook standard\n\n{path.read_text(encoding='utf-8').strip()}" if path.is_file() else ""
 
 
 def parse_playbook(text: str, file_id: str) -> Playbook:

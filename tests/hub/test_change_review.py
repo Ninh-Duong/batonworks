@@ -75,20 +75,21 @@ class ChangeReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.op(pid, "provide_input", inputs={"fe_project": "frontend"})).is_error)
         self.assertTrue((await self.op(pid, "provide_input", inputs={"changed_paths": "src/svc.cs,src/new.cs"})).is_error)
 
-        # source__trace unlocks the discovered path for source__read.
-        callers_payload = {
-            "target": {"symbol": "Svc.Run", "path": "src/svc.cs", "start_line": 1},
-            "callers": [{"caller": "Api.Get", "path": "src/api.cs", "start_line": 5, "call_lines": [8]}],
-            "total": 1, "truncated": False,
-        }
-        self.client.result = CallToolResult(content=[TextContent(type="text", text=json.dumps(callers_payload))])
-        callers_ref = self.ref(await self.tool(pid, "source__trace", project="backend", entry="Svc.Run"))
+        # source__trace lists callees as text and unlocks no path.
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Svc.Run\n  -> Repo.Save (src/repo.cs:4)")])
+        trace_ref = self.ref(await self.tool(pid, "source__trace", project="backend", entry="Svc.Run"))
+        self.assertTrue((await self.tool(pid, "source__read", project="backend", path="src/repo.cs")).is_error)
+
+        # Callers come from a bounded search; its matches unlock source__read.
+        matches = {"matches": [{"path": "src/api.cs", "line": 8, "text": "svc.Run()"}], "total": 1, "truncated": False}
+        self.client.result = CallToolResult(content=[TextContent(type="text", text=json.dumps(matches))])
+        callers_ref = self.ref(await self.tool(pid, "source__search", project="backend", query="Run(", mode="text"))
 
         self.client.result = CallToolResult(content=[TextContent(type="text", text="caller implementation")])
         read_ref = self.ref(await self.tool(pid, "source__read", project="backend", path="src/api.cs", max_lines=100))
 
         # Gate 1: confirm_risks (interaction, orchestrate).
-        gate1 = await self.op(pid, "report", decision="impact_analyzed", refs=[outline_ref, callers_ref, read_ref])
+        gate1 = await self.op(pid, "report", decision="impact_analyzed", refs=[outline_ref, trace_ref, callers_ref, read_ref])
         self.assertFalse(gate1.is_error, gate1.content)
         gate1_state = json.loads(gate1.content[0].text)
         self.assertEqual((gate1_state["active_stage"], gate1_state["active_tier"], gate1_state["allowed_tools"]),
@@ -136,9 +137,11 @@ class ChangeReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.op(pid, "provide_input", inputs={"related_issue_keys": ""})).is_error)
         self.assertTrue((await self.op(pid, "provide_input", inputs={"related_issue_keys": "EX-457,EX-458"})).is_error)
 
-        # Callers path discovered in backend must NOT unlock the same path in database.
-        callers_payload = {"callers": [{"caller": "Api.Get", "path": "shared/x.sql", "start_line": 1}], "total": 1}
-        self.client.result = CallToolResult(content=[TextContent(type="text", text=json.dumps(callers_payload))])
+        # A caller path found in backend must NOT unlock the same path in database.
+        matches = {"matches": [{"path": "shared/x.sql", "line": 1, "text": "EXEC sp_run"}], "total": 1}
+        self.client.result = CallToolResult(content=[TextContent(type="text", text=json.dumps(matches))])
+        self.ref(await self.tool(pid, "source__search", project="backend", query="sp_run"))
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Svc.Run -> Repo.Save")])
         be_ref = self.ref(await self.tool(pid, "source__trace", project="backend", entry="Svc.Run"))
         self.assertTrue((await self.tool(pid, "source__read", project="database", path="shared/x.sql")).is_error)
 
@@ -174,8 +177,11 @@ class ChangeReviewContractAndRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("source__trace", book.tools)
         self.assertNotIn("sql__run_select", book.tools)
         for phrase in ("Shared-caller impact analysis", "New function vs. existing codebase audit",
-                       "/ponytail", "mermaid"):
+                       "/ponytail", "mermaid", "Test impact", "git diff --name-status -M HEAD",
+                       "git ls-files --others --exclude-standard", "callees"):
             self.assertIn(phrase, book.body)
+        self.assertNotIn("500", book.body)
+        self.assertNotIn("callers with `source__trace`", book.body)
         self.assertTrue((PLAYBOOKS_ROOT / "change-review.md").is_file())
 
         bad_missing = {"entry": "gate", "inputs": [], "nodes": {"gate": {"tools": [], "interaction": True,

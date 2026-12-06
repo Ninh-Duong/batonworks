@@ -91,7 +91,7 @@ class Workflow:
     def limitations(self) -> list[str]:
         notes = []
         if any(r.tool == "source__search" for r in self.receipts.values()):
-            notes.append("Source search examines at most 500 files; do not infer an exact repository-wide count.")
+            notes.append("Source search scans a bounded set of files and may be truncated; do not infer an exact repository-wide count.")
         if self.definition.multi_ticket:
             read = {r.issue_key for r in self.receipts.values() if r.tool == "jira__read_ticket" and r.outcome == "succeeded"}
             missing = related_issues(self.context) - read

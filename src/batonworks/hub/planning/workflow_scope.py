@@ -113,6 +113,7 @@ def check_scope(tool: str, arguments: dict[str, Any], context: dict[str, Any], m
         check_logs(tool, arguments, context, max_limit)
     if tool == "logs__list_openobserve_services":
         require_bound(arguments, context, ("env", "organization", "stream"))
+        check_window(arguments, context)
     if tool == "logs__read_ai_context" and not all(isinstance(arguments.get(k), str) and arguments[k] for k in ("snapshot", "file")):
         raise WorkflowError("Cache reads require snapshot and file from listed evidence.")
 
@@ -129,13 +130,13 @@ def check_source(tool: str, arguments: dict[str, Any], context: dict[str, Any], 
         require_bound(arguments, context, ("project",))
     elif arguments.get("project") not in projects:
         raise WorkflowError("Use only a confirmed source project alias.")
-    if tool == "source__search":
+    if tool in {"source__search", "source__find_entry"}:
         if not isinstance(arguments.get("query"), str) or not arguments["query"].strip():
             raise WorkflowError("Provide a bounded source search query.")
         if "query" in context and projects is None:
             require_bound(arguments, context, ("query",))
-        if "glob" in context:
-            require_bound(arguments, context, ("glob",))
+    if tool == "source__search" and "glob" in context:
+        require_bound(arguments, context, ("glob",))
     if tool in {"source__read", "source__outline"}:
         path = arguments.get("path")
         user_paths = ({context.get("path")} if projects is None else set()) | changed_paths(context)
@@ -151,13 +152,17 @@ def check_logs(tool: str, arguments: dict[str, Any], context: dict[str, Any], ma
         require_bound(arguments, context, ("service",))
         if arguments.get("level") not in {"Error", "Warning"}:
             raise WorkflowError("Read Error or related Warning rows before other levels.")
+    check_window(arguments, context)
+    limit = arguments.get("limit")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= max_limit:
+        raise WorkflowError(f"Pass an explicit log limit between 1 and {max_limit}.")
+
+
+def check_window(arguments: dict[str, Any], context: dict[str, Any]) -> None:
     actual = (absolute(arguments.get("from")), absolute(arguments.get("to")))
     expected = (absolute(context.get("since")), absolute(context.get("until")))
     if actual != expected:
         raise WorkflowError("Use exactly the plan's absolute from/to window.")
-    limit = arguments.get("limit")
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= max_limit:
-        raise WorkflowError(f"Pass an explicit log limit between 1 and {max_limit}.")
 
 
 def _extract_paths(data: dict[str, Any], max_items: int, max_chars: int) -> tuple[str, ...]:
