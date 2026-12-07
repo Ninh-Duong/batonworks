@@ -1,6 +1,6 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "pins", "migrate")]
+    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "pins", "migrate", "uninstall")]
     [string]$Command = "status",
     # start, restart, install: run activity and connected-client tracking for this start,
     # even when the saved mode (desktop app: Settings > Hub > Track AI clients) is fast.
@@ -21,7 +21,10 @@ param(
     [string]$ServerId,
     # start, restart, install: a process id that is not stopped before the environment sync. The updater runs from
     # .venv, which the sync clears of other processes, so it passes its own id.
-    [int]$KeepPid = 0
+    [int]$KeepPid = 0,
+    # uninstall: list what would be removed and remove nothing; -Yes skips the confirmation.
+    [switch]$WhatIf,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,6 +33,8 @@ $ErrorActionPreference = "Stop"
 $taskName = "batonworks"
 # Written by the desktop app's installer: where batonworks-status.exe lives.
 $statusAppKey = "HKCU:\Software\batonworks-status"
+# Written by Inno Setup: the installed version and the uninstaller of the desktop app.
+$statusAppUninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{10E2C381-6C43-42AD-B74C-5A98EC2AA2E8}_is1"
 # The names before the rename to batonworks (spec 011). Move-FromMcpHub moves an installation away from them; nothing
 # else in this script uses them.
 $oldTaskName = "mcp-hub"
@@ -480,8 +485,7 @@ function Start-SourceStatusApp {
 
 function Get-StatusAppVersion {
     # Inno Setup registers this per-user version; the windowed app has no stdout.
-    $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{10E2C381-6C43-42AD-B74C-5A98EC2AA2E8}_is1"
-    $version = [string](Get-ItemProperty -Path $uninstallKey -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
+    $version = [string](Get-ItemProperty -Path $statusAppUninstallKey -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
     if ($version -notmatch '^\d+\.\d+\.\d+$') {
         throw "The installed app has no valid installer version metadata."
     }
@@ -694,6 +698,138 @@ function Invoke-AcceptPins {
     Write-Output ($res | ConvertTo-Json -Depth 4 -Compress)
 }
 
+# --- uninstall: removes what Setup installed, never what the user filled in ---------------------------------------------
+
+function Test-InsideRepo {
+    # True only for a path below this repository (never the repository itself).
+    param([string]$Path)
+    $prefix = $repoRoot.TrimEnd("\") + "\"
+    return [IO.Path]::GetFullPath($Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-UninstallRoot {
+    $pyproject = Join-Path $repoRoot "pyproject.toml"
+    $isRepo = (Test-Path -LiteralPath $pyproject -PathType Leaf) -and ((Get-Content -LiteralPath $pyproject -Raw) -match '(?m)^name\s*=\s*"batonworks"')
+    if (-not $isRepo -or $repoRoot.Length -le 3 -or $repoRoot -eq $env:USERPROFILE) {
+        throw "This does not look like the batonworks repository, so nothing was removed."
+    }
+}
+
+function Get-UninstallTargets {
+    # Folders inside the repository that Setup creates. Not listed: config\private, the child repositories, the data under
+    # %LOCALAPPDATA% and %APPDATA%, vendor\ (the BitNet runtime and model, installed from the app on request) and the
+    # build\ and dist\ folders of a build.
+    $targets = @(".venv", ".tools", ".uv-cache", "logs") | ForEach-Object { Join-Path $repoRoot $_ }
+    return @($targets | Where-Object { (Test-Path -LiteralPath $_) -and (Test-InsideRepo $_) })
+}
+
+function Write-UninstallPlan {
+    param([string[]]$Targets)
+    Write-SetupLine -Text "Uninstall removes the Hub's sign-in task, the Status app with its sign-in entry, and these folders of the repository:"
+    foreach ($target in $Targets) { Write-SetupLine -Text ("  " + $target.Substring($repoRoot.Length + 1)) }
+    if (-not $Targets.Count) { Write-SetupLine -Text "  (none: they are already gone)" }
+    Write-SetupLine -Text "It keeps config\private, the child repositories, the data under %LOCALAPPDATA% and %APPDATA%, the AI clients' settings, vendor\ (BitNet), and the Python, Node.js and Git that winget installed."
+}
+
+function Confirm-Uninstall {
+    if ($Yes) { return }
+    if ((Read-Host "Type YES to remove these") -cne "YES") { throw "Cancelled: nothing was removed." }
+}
+
+function Stop-HubForUninstall {
+    try { Stop-HubTask }
+    catch {
+        # The processes are stopped below (Stop-RepoProcesses): the Hub is never stopped by killing its task.
+        Write-SetupLine -Level WARN -Text ("The Hub did not stop gracefully ({0}); its processes are stopped next." -f $_.Exception.Message)
+    }
+}
+
+function Remove-HubTask {
+    if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { return }
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+    Write-SetupLine -Text "Removed the scheduled task $taskName."
+}
+
+function Wait-StatusAppRemoved {
+    # Inno Setup's uninstaller hands over to a copy of itself and returns at once: wait for the app to be gone.
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Get-InstalledStatusApp) -and -not (Test-Path -Path $statusAppUninstallKey)) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+function Uninstall-StatusApp {
+    $executable = Get-InstalledStatusApp
+    $registered = [string](Get-ItemProperty -Path $statusAppUninstallKey -Name UninstallString -ErrorAction SilentlyContinue).UninstallString
+    if (-not $executable -and -not $registered) { Write-SetupLine -Text "The Status app is not installed."; return }
+    if ($executable) { [void](Stop-InstalledStatusApp -Executable $executable) }
+    $uninstaller = if ($registered -match '^"([^"]+)"') { $Matches[1] } else { $registered.Trim() }
+    if ($uninstaller -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
+        $result = Invoke-Streamed -FilePath $uninstaller -Arguments "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Label "Status app uninstaller"
+        if ($result.ExitCode -ne 0) { Write-SetupLine -Level WARN -Text "The Status app uninstaller exited with code $($result.ExitCode); remove it in Windows Settings > Apps." }
+        elseif (-not (Wait-StatusAppRemoved)) { Write-SetupLine -Level WARN -Text "The Status app is still listed after a minute; remove it in Windows Settings > Apps." }
+        else { Write-SetupLine -Text "Removed the Status app." }
+    }
+    Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "batonworks-status" -ErrorAction SilentlyContinue
+}
+
+function Stop-RepoProcesses {
+    # Python and uv processes that run from this repository (the Hub, the children that borrow its .venv) lock its files.
+    $prefix = $repoRoot.TrimEnd("\") + "\"
+    $names = @("python.exe", "pythonw.exe", "uv.exe")
+    $running = @(Get-CimInstance -ClassName Win32_Process | Where-Object {
+        $names -contains $_.Name -and $_.ProcessId -ne $PID -and (
+            ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
+            ($_.CommandLine -and $_.CommandLine.IndexOf($repoRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0)) })
+    foreach ($process in $running) {
+        Write-SetupLine -Text ("Stopping {0} (process {1})." -f $process.Name, $process.ProcessId)
+        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    if ($running.Count) { Start-Sleep -Seconds 1 }
+}
+
+function Remove-ReparsePoints {
+    # A junction or symlink is removed as the link it is: Remove-Item -Recurse in Windows PowerShell 5.1 would follow it
+    # and delete what it points to.
+    param([string]$Path)
+    $root = Get-Item -LiteralPath $Path -Force
+    $links = @($root) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+    foreach ($link in @($links | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })) {
+        if ($link.PSIsContainer) { & cmd.exe /c rmdir ('"{0}"' -f $link.FullName) 2>$null | Out-Null }
+        else { Remove-Item -LiteralPath $link.FullName -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Remove-RepoFolder {
+    param([string]$Path)
+    if (-not (Test-InsideRepo $Path)) { throw "Refusing to remove a path outside the repository: $Path" }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $name = $Path.Substring($repoRoot.Length + 1)
+    Remove-ReparsePoints -Path $Path
+    for ($attempt = 1; (Test-Path -LiteralPath $Path) -and $attempt -le 3; $attempt++) {
+        try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop }
+        catch { & cmd.exe /c rd /s /q ('"{0}"' -f $Path) 2>$null | Out-Null; Start-Sleep -Seconds 2 }
+    }
+    if (Test-Path -LiteralPath $Path) { Write-SetupLine -Level WARN -Text "Could not remove $name completely (a file is in use); close what uses it and run uninstall again." }
+    else { Write-SetupLine -Text "Removed $name." }
+}
+
+function Invoke-Uninstall {
+    Assert-UninstallRoot
+    $targets = Get-UninstallTargets
+    Write-UninstallPlan -Targets $targets
+    if ($WhatIf) { Write-SetupLine -Text "-WhatIf: nothing was removed."; return }
+    Confirm-Uninstall
+    Stop-HubForUninstall
+    Remove-HubTask
+    Uninstall-StatusApp
+    Stop-RepoProcesses
+    foreach ($target in $targets) { Remove-RepoFolder -Path $target }
+    Write-SetupLine -Text ("Uninstalled. To install again, run Setup.cmd.")
+}
+
 # Dot-sourcing (. .\scripts\batonctl.ps1, as the tests do) loads the functions and runs no command.
 if ($MyInvocation.InvocationName -eq ".") { return }
 
@@ -747,6 +883,7 @@ switch ($Command) {
         if (-not $env:BATONWORKS_SETUP_LOG) { Write-Output ("Log: " + (Start-SetupLog)) }
         Move-FromMcpHub
     }
+    "uninstall" { Invoke-Uninstall }
 }
 } catch {
     Write-TerminalFailure -Message $_.Exception.Message

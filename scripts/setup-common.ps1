@@ -13,6 +13,7 @@ $script:SetupLastTail = @()
 $script:SetupMaxLines = 500
 $script:SetupTailSize = 10
 $script:DownloadRetryDelaySeconds = 2
+$script:DownloadTimeoutSeconds = 120
 
 function Get-Sha256Hex {
     # .NET hashing: the cmdlet-based hash is missing from some powershell.exe builds that batonctl starts (CI runner).
@@ -50,7 +51,8 @@ function Invoke-Download {
     Enable-Tls12
     $ProgressPreference = "SilentlyContinue"
     for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
-        try { Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing; return } catch {
+        # -TimeoutSec: Windows PowerShell 5.1 waits for ever by default, so a stalled connection froze Setup.
+        try { Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec $script:DownloadTimeoutSeconds; return } catch {
             if (Test-RateLimited $_) { throw "GitHub rate limit reached (403) while downloading $Uri." }
             if ($attempt -eq $Attempts) { throw "Could not download $Uri after $Attempts attempts: $($_.Exception.Message)" }
             Start-Sleep -Seconds ($RetryDelaySeconds * $attempt)
@@ -183,12 +185,32 @@ function Start-HiddenProcess {
     return $process
 }
 
+function Stop-ProcessTree {
+    # The process and everything it started: a program that waits on a hidden window (winget asking for permission) has
+    # children, and stopping only the parent would leave them running.
+    param([int]$ProcessId)
+    & (Join-Path $env:SystemRoot "System32\taskkill.exe") /PID $ProcessId /T /F 2>&1 | Out-Null
+}
+
+function Get-WaitingOn {
+    # " (running: a.exe, b.exe)" for the programs the process started, so a quiet step says what it waits for.
+    param([int]$ProcessId)
+    try {
+        $names = @(Get-CimInstance -ClassName Win32_Process -Filter ("ParentProcessId={0}" -f $ProcessId) -ErrorAction Stop |
+            Select-Object -ExpandProperty Name -First 3)
+    } catch { return "" }
+    if (-not $names.Count) { return "" }
+    return " (running: " + ($names -join ", ") + ")"
+}
+
 function Invoke-Streamed {
     # Shows stdout and stderr as they arrive (console and log), a "still working" line after HeartbeatSeconds without
     # output, and returns the exit code, the last lines, every line (up to 500), and how many were PowerShell warnings
     # (a nested batonctl prints its WARN lines that way). Both streams are read with ReadLineAsync, because a
     # DataReceived handler written in PowerShell has no runspace on the thread that calls it and drops lines.
     # NoLog: the child already writes the Setup log itself (batonctl), so its lines are only shown.
+    # TimeoutSeconds: after this long the process and its children are stopped, TimedOut is true and the exit code is
+    # 124; 0 waits for ever. After a minute of silence the "still working" line names the programs the process started.
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string]$Arguments = "",
@@ -198,6 +220,7 @@ function Invoke-Streamed {
         [int]$HeartbeatSeconds = 20,
         [hashtable]$Environment = @{},
         [string]$Indent = "     ",
+        [int]$TimeoutSeconds = 0,
         [switch]$NoLog
     )
     if (-not $Label) { $Label = Split-Path -Leaf $FilePath }
@@ -208,23 +231,34 @@ function Invoke-Streamed {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $quiet = [Diagnostics.Stopwatch]::StartNew()
     $drain = [Diagnostics.Stopwatch]::new()
+    $silent = [Diagnostics.Stopwatch]::StartNew()  # since the last line of output; $quiet also restarts at each "still working"
+    $timedOut = $false
     while (@($streams | Where-Object { $_.Task }).Count -gt 0) {
         $tasks = [Threading.Tasks.Task[]]@($streams | Where-Object { $_.Task } | ForEach-Object { $_.Task })
         [void][Threading.Tasks.Task]::WaitAny($tasks, 1000)
         $received = $false
         foreach ($state in $streams) { if (Receive-StreamLine -State $state -Tail $tail -All $all -Context $Context) { $received = $true } }
-        if ($received) { $quiet.Restart(); $drain.Reset() } elseif ($process.HasExited -and -not $drain.IsRunning) { $drain.Start() }
+        if ($received) { $quiet.Restart(); $silent.Restart(); $drain.Reset() } elseif ($process.HasExited -and -not $drain.IsRunning) { $drain.Start() }
         # A process that left a helper behind can keep its pipes open after it exited: stop waiting for them after 2 s.
         if ($drain.Elapsed.TotalSeconds -ge 2) { break }
+        if ($TimeoutSeconds -gt 0 -and -not $timedOut -and $clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+            $timedOut = $true
+            $message = "Timed out after {0}: {1}" -f (Format-Duration $clock.Elapsed), $Label
+            Write-SetupLine -Text ("     " + $message) -Level WARN -Context $Context
+            $tail.Enqueue($message)
+            Stop-ProcessTree -ProcessId $process.Id
+        }
         if ($quiet.Elapsed.TotalSeconds -ge $HeartbeatSeconds) {
-            Write-SetupLine -Text ("     ... still working: {0} ({1}). Do not close this window." -f $Label, (Format-Duration $clock.Elapsed)) -Context $Context
+            $waiting = if ($silent.Elapsed.TotalSeconds -ge 60) { Get-WaitingOn -ProcessId $process.Id } else { "" }
+            Write-SetupLine -Text ("     ... still working: {0} ({1}){2}. Do not close this window." -f $Label, (Format-Duration $clock.Elapsed), $waiting) -Context $Context
             $quiet.Restart()
         }
     }
     $process.WaitForExit()
     $script:SetupLastTail = @($tail.ToArray())
     return [pscustomobject]@{
-        ExitCode = $process.ExitCode
+        ExitCode = $(if ($timedOut) { 124 } else { $process.ExitCode })
+        TimedOut = $timedOut
         Tail     = $script:SetupLastTail
         Lines    = @($all.ToArray())
         Warnings = @($all | Where-Object { $_ -match '^WARNING: ' }).Count
@@ -234,13 +268,15 @@ function Invoke-Streamed {
 # Known failures, checked in this order. Each class has a plain reason and one next step; see
 # specs/010-setup-reliability-hardening/data-model.md.
 $script:FailurePatterns = [ordered]@{
-    no_winget    = 'winget.*(is not installed|not recognized|not found|cannot be found)|Windows Package Manager'
+    timed_out    = 'Timed out after'
+    no_winget   = 'winget.*(is not installed|not recognized|not found|cannot be found)|Windows Package Manager'
     rate_limit   = 'rate limit|\(403\)|403 \(Forbidden\)'
     files_locked = 'os error 32|being used by another process|failed to remove file|Access is denied.*\.venv'
     acl_failed   = 'Could not restrict (write )?access'
     no_acl       = 'icacls'
     not_admin    = 'automatic install failed|elevat|requires administrator|Access is denied|cancelled by the user'
     network      = 'secure channel|No such host|timed out|unable to connect|error sending request|dns error|connection (was )?(closed|refused|reset)|remote name could not be resolved|could not resolve host|failed to connect to'
+    child_check  = '(?m)^\s*\S+\s+FAIL\s'
 }
 
 function Get-FailureClass {
@@ -264,6 +300,8 @@ function Resolve-SetupFailure {
         files_locked = @("AI clients or the status app are using Hub files.", "Close the AI clients and the status app, then run Setup again.")
         acl_failed   = @("Windows would not let Setup restrict the Hub files to your account.", "Make sure you own the batonworks folder and can change its permissions (Properties > Security), then run Setup again.")
         no_acl       = @("This drive does not support Windows permissions.", "Setup continued; move batonworks to an NTFS drive for better protection.")
+        timed_out    = @("A program did not finish in time and was stopped.", "Check the network, and look for a Windows permission window hidden behind other windows (winget asks for one), then run Setup again.")
+        child_check  = @("A child MCP or the Hub did not pass its check (the FAIL line above).", "Fix what that line names (the child's account in config\private, or its network; for the Hub, logs\batonworks.jsonl), then run Setup again.")
     }
     if ($reasons.ContainsKey($Class)) { return [pscustomobject]@{ Class = $Class; Why = $reasons[$Class][0]; Next = $reasons[$Class][1] } }
     $shown = if ($lines.Count) { $lines } else { @($Message) }

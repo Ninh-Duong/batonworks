@@ -125,6 +125,81 @@ class SetupStepsTest(unittest.TestCase):
         )
         self.assertIn("CALL=app -Install", output)
 
+    def check_status(self, exit_code: int, *lines: str) -> str:
+        quoted = ", ".join("'" + line.replace("'", "''") + "'" for line in lines) or "@()"
+        output = self.steps(f"'STATUS=' + (Resolve-CheckStatus -ExitCode {exit_code} -Lines @({quoted}) | Select-Object -Last 1)")
+        return next(line[len("STATUS="):] for line in output.splitlines() if line.startswith("STATUS="))
+
+    LOGS_UNREACHABLE = "mcp-server-logs   FAIL  13 tools, logs__list_openobserve_organizations dev=failed stg=unset prod=failed"
+    SQL_UNREACHABLE = "mcp-sqlserver     FAIL  14 tools, sql__check_connection failed"
+    HUB_OK = "batonworks        PASS  hub__status ok, 5/5 children connected"
+
+    def test_a_child_whose_own_service_does_not_answer_is_a_warning_with_advice_not_a_failed_install(self) -> None:
+        output = self.steps(
+            f"$r = Resolve-CheckStatus -ExitCode 1 -Lines @('{self.LOGS_UNREACHABLE}', '{self.SQL_UNREACHABLE}', '{self.HUB_OK}'); 'STATUS=' + $r"
+        )
+        flat = " ".join(output.split())  # the console wraps a long warning
+        self.assertIn("STATUS=WARN", flat)
+        self.assertIn("the service behind these did not answer: mcp-server-logs, mcp-sqlserver.", flat)
+        self.assertIn("not a failed install", flat)
+
+    def test_a_child_or_hub_that_does_not_work_is_still_a_failed_step(self) -> None:
+        for name, lines in {
+            "not connected": ("mcp-jira-sync     FAIL  not connected: server.connect.failed (TimeoutError)",),
+            "no tools": ("mcp-jira-sync     FAIL  no exposed tools: jira__read_ticket",),
+            "tool missing": ("mcp-jira-sync     FAIL  5 tools, check tool not exposed: jira__check_connection",),
+            "hub": ("batonworks        FAIL  hub__status is missing or malformed (see logs/batonworks.jsonl)",),
+            "mixed": (self.LOGS_UNREACHABLE, "mcp-jira-sync     FAIL  not connected: server.connect.failed (TimeoutError)"),
+            "no FAIL line": ("smoke=FAIL (RuntimeError: Hub config is invalid)",),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.check_status(1, *lines), "FAILED")
+
+    def test_a_passing_check_is_ok_and_prints_no_advice(self) -> None:
+        self.assertEqual(self.check_status(0, self.HUB_OK), "OK")
+
+    def test_the_check_runs_with_a_time_limit_and_keeps_its_lines(self) -> None:
+        (self.parent / "scripts").mkdir()
+        (self.parent / "scripts" / "smoke.py").write_text("print('mcp-x   PASS  1 tools, x ok')\n", encoding="utf-8")
+        output = self.steps(
+            f"$repoRoot = '{ps_path(self.parent)}'; $hubPython = '{ps_path(sys.executable)}'; $script:CheckLines = @(); "
+            "$exit = Show-Check; 'EXIT=' + $exit; 'LINES=' + ($script:CheckLines -join '|'); 'LIMIT=' + $limits.Check"
+        )
+        self.assertIn("EXIT=0", output)
+        self.assertIn("LINES=mcp-x   PASS  1 tools, x ok", output)
+        self.assertIn("LIMIT=600", output)
+
+    def test_every_long_program_has_a_time_limit(self) -> None:
+        text = SETUP.read_text(encoding="utf-8")
+        for call in ("Invoke-Batonctl @(\"migrate\") -TimeoutSeconds $limits.Migrate", "Invoke-Batonctl @(\"install\") -TimeoutSeconds $limits.Install",
+                     "Invoke-Batonctl @(\"app\", \"-Install\") -TimeoutSeconds $limits.StatusApp", "-TimeoutSeconds $limits.Clone",
+                     "-TimeoutSeconds $limits.Winget", "-TimeoutSeconds $limits.Check"):
+            self.assertIn(call, text)
+
+    def test_the_pc_check_names_a_path_that_tends_to_break_node_tools(self) -> None:
+        output = self.steps(
+            "$repoRoot = 'work\\Ng' + [char]0x00F4 + '\\OneDrive\\batonworks'; (Get-PcProblems | ForEach-Object { $_.Level + ':' + $_.Text }) -join \"`n\""
+        )
+        self.assertIn("WARN:The folder path has characters outside plain English letters", output)
+        self.assertIn("WARN:This folder is inside OneDrive", output)
+
+    def test_a_plain_short_path_has_nothing_to_warn_about(self) -> None:
+        output = self.steps(
+            "$repoRoot = $env:SystemDrive + '\\batonworks'; $found = @(Get-PcProblems | Where-Object { $_.Level -eq 'WARN' -and $_.Text -notlike 'Only*' }); 'COUNT=' + $found.Count"
+        )
+        self.assertIn("COUNT=0", output)
+
+    def test_the_pc_check_warns_when_github_does_not_answer_and_stops_only_for_a_fail(self) -> None:
+        warned = self.steps("function Get-PcProblems { @() }; function Test-GitHubReachable { $false }; 'RESULT=' + (Invoke-PcCheck | Select-Object -Last 1)")
+        self.assertIn("github.com did not answer", warned)
+        self.assertIn("RESULT=True", warned)
+        stopped = self.steps(
+            "function Test-GitHubReachable { $true }; function Get-PcProblems { [pscustomobject]@{ Level = 'FAIL'; Text = 'Only 0.2 GB is free' } }; "
+            "'RESULT=' + (Invoke-PcCheck | Select-Object -Last 1)"
+        )
+        self.assertIn("Only 0.2 GB is free", stopped)
+        self.assertIn("RESULT=False", stopped)
+
     def test_status_app_failure_warns_and_setup_can_continue(self) -> None:
         output = self.steps(
             "function Get-ItemProperty { $null }; function Invoke-Batonctl { $false }; "
@@ -152,14 +227,33 @@ class SetupStepsTest(unittest.TestCase):
 
     def test_only_the_missing_children_are_cloned_and_a_complete_set_clones_nothing(self) -> None:
         names = list(REPOSITORIES)
-        (self.parent / names[0]).mkdir()
-        (self.parent / names[1]).mkdir()
+        for name in names[:2]:
+            (self.parent / name).mkdir()
+            (self.parent / name / "README.md").write_text("a child", encoding="utf-8")
         calls = self.clone_calls()
         self.assertEqual(len(calls), len(names) - 2)
         self.assertFalse(any(names[0] in call or names[1] in call for call in calls))
         for name in names:
             (self.parent / name).mkdir(exist_ok=True)
+            (self.parent / name / "README.md").write_text("a child", encoding="utf-8")
         self.assertEqual(self.clone_calls(), [])
+
+    def test_an_empty_folder_left_by_a_cancelled_clone_is_downloaded_again(self) -> None:
+        names = list(REPOSITORIES)
+        for name in names:
+            (self.parent / name).mkdir()
+            (self.parent / name / "README.md").write_text("a child", encoding="utf-8")
+        (self.parent / names[0] / "README.md").unlink()  # an empty folder, as a cancelled clone leaves it
+        calls = self.clone_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].endswith(REPOSITORIES[names[0]]))
+
+    def test_a_folder_path_with_spaces_and_accents_reaches_git_as_one_argument(self) -> None:
+        output = self.steps(
+            "$odd = 'work\\bat onworks\\t' + [char]0x00E9 + 'st'; $text = ConvertTo-ArgumentString @('-C', $odd, 'clone', '--quiet', 'https://example.com/x.git'); "
+            "'ARGS=' + ($text -replace [char]0x00E9, 'e')"  # the accent is replaced so that the output needs no console code page
+        )
+        self.assertIn('ARGS=-C "work\\bat onworks\\test" clone --quiet https://example.com/x.git', output)
 
     def test_one_failed_download_is_reported_and_the_others_are_still_downloaded(self) -> None:
         bad = list(REPOSITORIES)[0]
@@ -336,6 +430,7 @@ class SetupFlowTest(unittest.TestCase):
             "function Invoke-PrivateConfigInit { $script:order += 'init'; [pscustomobject]@{ ExitCode = 0; "
             "Files = @('config\\private\\projects.json (project aliases and log targets)') } }; "
             "function Show-AccountNextSteps { param($Files) $script:order += 'accounts' }; "
+            "function Invoke-PcCheck { $true }; "
             + extra +
             " try { $code = Invoke-Setup | Select-Object -Last 1; \"CODE=$code\" } catch { \"THROWN: $($_.Exception.Message)\" }; "
             "\"ORDER=$($script:order -join ',')\""
@@ -393,6 +488,28 @@ class SetupFlowTest(unittest.TestCase):
                                           "if ($Arguments[0] -eq 'migrate') { $script:BatonctlWarnings = 1 }; $true }; "))
         self.assertRegex(text, r"\[1/7\] Move from mcp-hub\s+WARN")
         self.assertIn("CODE=0", text)
+
+    def test_children_whose_own_service_does_not_answer_make_step_5_a_warning_and_the_run_still_succeeds(self) -> None:
+        text = "\n".join(self.flow(extra=(
+            "function Show-Check { $script:CheckLines = @('mcp-server-logs   FAIL  13 tools, logs__x dev=failed', "
+            "'batonworks        PASS  hub__status ok, 5/5 children connected'); 1 }; ")))
+        self.assertRegex(text, r"\[5/7\] Check the children and the Hub\s+WARN")
+        self.assertIn("CODE=0", text)
+        self.assertIn("Check the account or the network of the children named in step 5", text)
+
+    def test_a_child_that_does_not_work_keeps_step_5_failed(self) -> None:
+        text = "\n".join(self.flow(extra=(
+            "function Show-Check { $script:CheckLines = @('mcp-jira-sync     FAIL  not connected: server.connect.failed (TimeoutError)'); "
+            "$script:SetupLastTail = $script:CheckLines; 1 }; ")))
+        self.assertRegex(text, r"\[5/7\] Check the children and the Hub\s+FAILED")
+        self.assertIn("did not pass its check", text)  # the plain Why for a FAIL line, not "The step stopped with an error"
+        self.assertIn("CODE=1", text)
+
+    def test_a_pc_that_cannot_run_setup_stops_it_before_any_step(self) -> None:
+        lines = self.flow(extra="function Invoke-PcCheck { $false }; ")
+        self.assertIn("CODE=1", lines)
+        self.assertIn("ORDER=", lines)  # nothing ran
+        self.assertIn("Setup stopped before it changed anything", "\n".join(lines))
 
     def test_a_hub_that_cannot_be_installed_skips_the_steps_that_need_it_and_exits_one(self) -> None:
         lines = self.flow(batonctl_ok="$false")

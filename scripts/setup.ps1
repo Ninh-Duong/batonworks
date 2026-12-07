@@ -18,6 +18,8 @@ $hubPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $setupLogDirectory = Join-Path $repoRoot "logs"
 $stepCount = 7
+# Longest a program may run before it and its children are stopped (setup-common.ps1, Invoke-Streamed).
+$limits = @{ Clone = 300; Winget = 900; Migrate = 900; StatusApp = 600; Install = 1500; Check = 600 }
 # AI clients that docs/clients/ covers: a command on PATH or a folder in the user profile shows it is installed.
 $aiClients = [ordered]@{
     "Claude Code"       = @{ Commands = @("claude"); Folders = @(".claude") }
@@ -52,20 +54,20 @@ function Write-Step {
 function Invoke-Batonctl {
     # batonctl runs as its own process and writes the Setup log itself (BATONWORKS_SETUP_LOG), so its output is only shown here,
     # through the same streaming and heartbeat as every other long step. $script:BatonctlWarnings: how many warnings it printed.
-    param([string[]]$Arguments)
+    param([string[]]$Arguments, [int]$TimeoutSeconds = 0)
     $command = ConvertTo-ArgumentString (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $batonctl) + $Arguments)
-    $result = Invoke-Streamed -FilePath $powershell -Arguments $command -WorkingDirectory $repoRoot -Label ("batonctl " + ($Arguments -join " ")) -Indent "" -NoLog
+    $result = Invoke-Streamed -FilePath $powershell -Arguments $command -WorkingDirectory $repoRoot -Label ("batonctl " + ($Arguments -join " ")) -Indent "" -NoLog -TimeoutSeconds $TimeoutSeconds
     $script:BatonctlWarnings = $result.Warnings
     return $result.ExitCode -eq 0
 }
 
 function Invoke-Tool {
     # git or winget through Invoke-Streamed: its output is shown and logged, and a quiet one gets a heartbeat. Returns its exit code.
-    param([Parameter(Mandatory)][string]$Name, [string[]]$Arguments = @(), [string]$Label = "")
+    param([Parameter(Mandatory)][string]$Name, [string[]]$Arguments = @(), [string]$Label = "", [int]$TimeoutSeconds = 0)
     $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $command) { throw "$Name could not be started." }
     if (-not $Label) { $Label = $Name }
-    return (Invoke-Streamed -FilePath $command.Source -Arguments (ConvertTo-ArgumentString $Arguments) -WorkingDirectory $repoRoot -Label $Label).ExitCode
+    return (Invoke-Streamed -FilePath $command.Source -Arguments (ConvertTo-ArgumentString $Arguments) -WorkingDirectory $repoRoot -Label $Label -TimeoutSeconds $TimeoutSeconds).ExitCode
 }
 
 function Get-DefaultChildren {
@@ -86,7 +88,7 @@ function Assert-Git {
     if (Test-Command git) { return }
     Assert-Winget
     Write-SetupLine -Text "Installing Git (needed to download the child MCPs) ..."
-    [void](Invoke-Tool winget @("install", "--id", "Git.Git", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements") -Label "Install Git with winget")
+    [void](Invoke-Tool winget @("install", "--id", "Git.Git", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements") -Label "Install Git with winget" -TimeoutSeconds $limits.Winget)
     Update-SessionPath
     if (-not (Test-Command git)) { throw "Git could not be installed. Install it from https://git-scm.com and run Setup again." }
 }
@@ -94,14 +96,19 @@ function Assert-Git {
 function Get-ChildRepositories {
     # Clones each default child that is not already next to this repository. Returns the ones that could not be cloned.
     $children = Get-DefaultChildren
-    $missing = @($children.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $parent $_) -PathType Container) })
+    # An empty folder (a clone that was cancelled) counts as missing: git clones into it, and a child with no files would
+    # only fail later with a message that does not say the download was the problem.
+    $missing = @($children.Keys | Where-Object {
+        $folder = Join-Path $parent $_
+        -not ((Test-Path -LiteralPath $folder -PathType Container) -and @(Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1).Count)
+    })
     if (-not $missing.Count) { Write-SetupLine -Text "All default child MCPs are already next to batonworks."; return @() }
     Assert-Git
     $failed = @()
     $failedTail = @()
     foreach ($name in $missing) {
         Write-SetupLine -Text "Downloading $name ..."
-        if ((Invoke-Tool git @("-C", $parent, "clone", "--quiet", $children[$name]) -Label "Download $name") -ne 0) {
+        if ((Invoke-Tool git @("-C", $parent, "clone", "--quiet", $children[$name]) -Label "Download $name" -TimeoutSeconds $limits.Clone) -ne 0) {
             if (-not $failed.Count) { $failedTail = @($script:SetupLastTail) }
             $failed += $name
             Write-SetupLine -Level WARN -Text "Could not download $name; run Setup again later."
@@ -114,7 +121,7 @@ function Get-ChildRepositories {
 
 function Install-StatusApp {
     $script:BatonctlWarnings = 0
-    if (-not (Invoke-Batonctl @("app", "-Install"))) {
+    if (-not (Invoke-Batonctl @("app", "-Install") -TimeoutSeconds $limits.StatusApp)) {
         Write-SetupLine -Level WARN -Text "The Status app could not be installed or refreshed. Setup will continue; try the repository's Releases page later."
         return "WARN"
     }
@@ -125,8 +132,32 @@ function Show-Check {
     # Children one after another, then the Hub (scripts/smoke.py). Returns its exit code: 1 only when something FAILED.
     $arguments = ConvertTo-ArgumentString @((Join-Path $repoRoot "scripts\smoke.py"))
     # Unbuffered, or Python holds its lines back until it exits and the step looks frozen.
-    $check = Invoke-Streamed -FilePath $hubPython -Arguments $arguments -WorkingDirectory $repoRoot -Label "Check every child MCP and the Hub" -Environment @{ PYTHONUNBUFFERED = "1" }
+    $check = Invoke-Streamed -FilePath $hubPython -Arguments $arguments -WorkingDirectory $repoRoot -Label "Check every child MCP and the Hub" -Environment @{ PYTHONUNBUFFERED = "1" } -TimeoutSeconds $limits.Check
+    $script:CheckLines = @($check.Lines)
     return $check.ExitCode
+}
+
+function Get-UnreachableChildren {
+    # Children that are connected and list their tools, but whose own service did not answer the check (smoke.py: "<id> FAIL
+    # <n> tools, <tool> ... failed"). Returns $null when anything else failed: a child or the Hub that does not work.
+    param([string[]]$Lines)
+    $failed = @($Lines | Where-Object { $_ -match '^\s*\S+\s+FAIL\s' })
+    if (-not $failed.Count) { return $null }
+    $notWorking = @($failed | Where-Object { $_ -notmatch '^\s*\S+\s+FAIL\s+\d+ tools, \S+ .*\bfailed\b' -or $_ -match 'not connected|no exposed tools|not found|not exposed' })
+    if ($notWorking.Count) { return $null }
+    return @($failed | ForEach-Object { ($_ -split '\s+' | Where-Object { $_ })[0] })
+}
+
+function Resolve-CheckStatus {
+    # OK, WARN or FAILED for step 5. Setup installed the Hub; a child whose own service did not answer (a wrong or expired
+    # account, a VPN that is off) is a warning with its own advice, not a failed install.
+    param([int]$ExitCode, [string[]]$Lines)
+    if ($ExitCode -eq 0) { return "OK" }
+    $unreachable = Get-UnreachableChildren -Lines $Lines
+    if ($null -eq $unreachable) { return "FAILED" }
+    Write-SetupLine -Level WARN -Text ("The Hub and the children are installed and running, but the service behind these did not answer: {0}." -f ($unreachable -join ", "))
+    Write-SetupLine -Level WARN -Text "That is an account or network problem, not a failed install: check the address and credentials in config\private\mcps\<child>.json and that a VPN is on if it needs one; then run: $(Get-BatonctlCommand 'restart')"
+    return "WARN"
 }
 
 function Find-AiClients {
@@ -222,6 +253,9 @@ function Get-SetupTodo {
         if ($row.Number -eq 2 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
         else { $todo += ("Fix the problem shown for step {0} ({1}), then run Setup again." -f $row.Number, $row.Title) }
     }
+    if (@($Rows | Where-Object { $_.Number -eq 5 -and $_.Status -eq "WARN" }).Count) {
+        $todo += "Check the account or the network of the children named in step 5 (a wrong token, a VPN that is off), then run the check again."
+    }
     foreach ($file in $Files) { $todo += ("Fill {0} (yourself, never through Setup or an AI chat)." -f $file) }
     if (-not $Files.Count) { $todo += "Run Setup again once the Hub is installed: it creates and lists the config files you fill in." }
     $todo += ("Restart the Hub: {0}" -f (Get-BatonctlCommand "restart"))
@@ -259,7 +293,7 @@ function Invoke-SetupSteps {
         # sign-in task. Its warnings (an item to change by hand) make this one WARN.
         Invoke-SubStep -Name "Move an old installation to batonworks" -Usual "under a minute; longer when Python is installed first" -Action {
             $script:BatonctlWarnings = 0
-            if (-not (Invoke-Batonctl @("migrate"))) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
+            if (-not (Invoke-Batonctl @("migrate") -TimeoutSeconds $limits.Migrate)) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
         }
     }
     Invoke-SetupStep 2 "Download the default child MCPs that are missing" "Download child MCPs" {
@@ -275,7 +309,7 @@ function Invoke-SetupSteps {
         # batonctl prints its own sub-steps (and its own Why and Next); its warnings make this one WARN.
         Invoke-SubStep -Name "Install and start the Hub" -Usual "3-10 minutes" -Action {
             $script:BatonctlWarnings = 0
-            if (-not (Invoke-Batonctl @("install"))) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
+            if (-not (Invoke-Batonctl @("install") -TimeoutSeconds $limits.Install)) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
         }
     }
     $hub = $script:SetupRows | Where-Object { $_.Number -eq 4 }
@@ -285,7 +319,10 @@ function Invoke-SetupSteps {
     } else {
         Invoke-SetupStep 5 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
             Invoke-SubStep -Name "Check every child MCP and the Hub" -Usual "1-3 minutes" -Action {
-                if ((Show-Check) -ne 0) { "FAILED" }
+                $script:CheckLines = @()
+                $exit = Show-Check
+                $status = Resolve-CheckStatus -ExitCode $exit -Lines $script:CheckLines
+                if ($status -ne "OK") { $status }
             }
         }
         Invoke-SetupStep 6 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
@@ -294,6 +331,46 @@ function Invoke-SetupSteps {
         Invoke-SubStep -Name "Create the private config files and list what to fill" -Usual "a few seconds" -Action { Initialize-PrivateConfigFiles }
         Show-AccountNextSteps -Files $script:FilesToFill
     }
+}
+
+function Get-PcProblems {
+    # Findings about this PC that make a failure likely, in plain words: Level WARN, or FAIL when Setup cannot work at all.
+    $problems = @()
+    try { $free = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($repoRoot)).AvailableFreeSpace / 1GB } catch { $free = $null }
+    if ($null -ne $free -and $free -lt 1) {
+        $problems += [pscustomobject]@{ Level = "FAIL"; Text = ("Only {0:N1} GB is free on the drive of this folder, and Setup needs about 3 GB. Free some space, then run Setup again." -f $free) }
+    } elseif ($null -ne $free -and $free -lt 3) {
+        $problems += [pscustomobject]@{ Level = "WARN"; Text = ("Only {0:N1} GB is free on the drive of this folder; Setup needs about 3 GB and may run out." -f $free) }
+    }
+    if ($repoRoot -match '[^\x00-\x7F]') {
+        $problems += [pscustomobject]@{ Level = "WARN"; Text = "The folder path has characters outside plain English letters, and some Node.js tools fail on such paths. If a step fails, move batonworks to a short plain path, directly under a drive." }
+    }
+    if ($repoRoot.Length -gt 80) {
+        $problems += [pscustomobject]@{ Level = "WARN"; Text = ("The folder path is long ({0} characters); Node.js packages nest deeply and Windows stops at 260. If a step fails, move batonworks to a shorter path." -f $repoRoot.Length) }
+    }
+    if ($repoRoot -match '\\OneDrive') {
+        $problems += [pscustomobject]@{ Level = "WARN"; Text = "This folder is inside OneDrive, which can lock files while Setup installs them. If a step reports a file in use, move batonworks outside OneDrive." }
+    }
+    return $problems
+}
+
+function Test-GitHubReachable {
+    try {
+        Enable-Tls12
+        $ProgressPreference = "SilentlyContinue"
+        [void](Invoke-WebRequest -Uri "https://github.com" -Method Head -UseBasicParsing -TimeoutSec 8)
+        return $true
+    } catch { return $false }
+}
+
+function Invoke-PcCheck {
+    # Prints what could go wrong on this PC before any work starts. Returns $false only when Setup cannot work.
+    $problems = @(Get-PcProblems)
+    if (-not (Test-GitHubReachable)) {
+        $problems += [pscustomobject]@{ Level = "WARN"; Text = "github.com did not answer within 8 seconds, so the downloads (child repositories, uv, the status app) fail until the connection or proxy works." }
+    }
+    foreach ($problem in $problems) { Write-SetupLine -Level $problem.Level -Text $problem.Text }
+    return -not @($problems | Where-Object { $_.Level -eq "FAIL" }).Count
 }
 
 function Write-ZipWarning {
@@ -309,6 +386,7 @@ function Invoke-Setup {
     $script:FailedChildren = @()
     $script:FilesToFill = @()
     Write-ZipWarning
+    if (-not (Invoke-PcCheck)) { Write-SetupLine -Level FAIL -Text "Setup stopped before it changed anything. Fix the problem above, then run Setup again."; return 1 }
     Invoke-SetupSteps
     Write-SetupSummary -Rows $script:SetupRows -Todo (Get-SetupTodo -Rows $script:SetupRows -FailedChildren $script:FailedChildren -Files $script:FilesToFill) -Log $log
     if (@($script:SetupRows | Where-Object { $_.Status -eq "FAILED" }).Count) {

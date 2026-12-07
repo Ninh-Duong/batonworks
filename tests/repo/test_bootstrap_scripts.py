@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -357,7 +358,7 @@ class StatusAppRefreshTest(unittest.TestCase):
                 "[pscustomobject]@{ draft = $false; prerelease = $false; tag_name = 'v2.0.0'; assets = @( "
                 "[pscustomobject]@{name='batonworks-status-setup-2.0.0.exe'; browser_download_url='installer'}, "
                 "[pscustomobject]@{name='batonworks-status-setup-2.0.0.exe.sha256'; browser_download_url='checksum'}) } }; "
-                "function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) "
+                "function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec) "
                 "if ($Uri -eq 'installer') { [IO.File]::WriteAllText($OutFile, 'release') } "
                 "else { Get-Sha256Hex -Path ($OutFile -replace '\\.sha256$', '') "
                 "| Set-Content -LiteralPath $OutFile } }; "
@@ -645,6 +646,45 @@ class StreamedOutputTest(unittest.TestCase):
         for text in ("out1", "err1", "out2", "out3"):
             self.assertIn(text, output)  # the console shows the same lines
 
+    def test_a_program_past_its_time_limit_is_stopped_with_its_children_and_says_so(self) -> None:
+        pid_file = self.root / "child.pid"
+        fake = self.root / "hang.py"
+        fake.write_text(
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open(r'{pid_file}', 'w').write(str(child.pid))\n"
+            "print('started', flush=True)\n"
+            "time.sleep(60)\n", encoding="utf-8")
+        started = time.monotonic()
+        output = run_batonctl(
+            f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-u \"{fake}\"' -Label 'Hanging step' -TimeoutSeconds 3; "
+            "'EXIT=' + $r.ExitCode; 'TIMEDOUT=' + $r.TimedOut; 'TAIL=' + ($r.Tail -join '|'); "
+            "'CLASS=' + (Resolve-SetupFailure -Tail $r.Tail).Class"
+        )
+        self.assertLess(time.monotonic() - started, 45)  # it did not wait the 60 seconds
+        self.assertEqual((value_of(output, "EXIT"), value_of(output, "TIMEDOUT"), value_of(output, "CLASS")), ("124", "True", "timed_out"))
+        self.assertIn("Timed out after", value_of(output, "TAIL"))
+        self.assertIn("Hanging step", value_of(output, "TAIL"))
+        alive = run_batonctl(f"'ALIVE=' + [bool](Get-Process -Id {pid_file.read_text(encoding='utf-8')} -ErrorAction SilentlyContinue)")
+        self.assertEqual(value_of(alive, "ALIVE"), "False")  # the grandchild went with its parent
+
+    def test_a_program_that_finishes_in_time_is_not_marked_timed_out(self) -> None:
+        output = run_batonctl(
+            f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-c \"print(1)\"' -TimeoutSeconds 30; "
+            "'EXIT=' + $r.ExitCode; 'TIMEDOUT=' + $r.TimedOut"
+        )
+        self.assertEqual((value_of(output, "EXIT"), value_of(output, "TIMEDOUT")), ("0", "False"))
+
+    def test_a_quiet_step_names_the_programs_it_started(self) -> None:
+        output = run_batonctl(
+            "$p = Start-Process -FilePath cmd.exe -ArgumentList '/c ping -n 8 127.0.0.1 > nul' -PassThru -WindowStyle Hidden; "
+            "Start-Sleep -Seconds 2; 'WAIT=' + (Get-WaitingOn -ProcessId $p.Id); "
+            "'NONE=' + (Get-WaitingOn -ProcessId 999999) + '|'; Stop-Process -Id $p.Id -Force"
+        )
+        self.assertIn("running:", value_of(output, "WAIT"))
+        self.assertIn("ping", value_of(output, "WAIT").lower())
+        self.assertEqual(value_of(output, "NONE"), "|")
+
     def test_a_process_that_prints_nothing_still_returns_its_exit_code(self) -> None:
         output = run_batonctl(
             f"$r = Invoke-Streamed -FilePath '{sys.executable}' -Arguments '-c \"raise SystemExit(7)\"'; "
@@ -743,7 +783,7 @@ class DownloadAndBootstrapTest(unittest.TestCase):
 
     def download(self, behavior: str) -> str:
         return run_batonctl(
-            "$script:calls = 0; function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) "
+            "$script:calls = 0; function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec) "
             f"$script:calls++; Write-Host ('PROGRESS=' + $ProgressPreference); {behavior} }}; "
             "try { Invoke-Download -Uri 'https://example.com/x' -OutFile 'x' -RetryDelaySeconds 0; 'RESULT=ok' } "
             "catch { 'RESULT=' + $_.Exception.Message }; 'CALLS=' + $script:calls; "
@@ -756,6 +796,13 @@ class DownloadAndBootstrapTest(unittest.TestCase):
         self.assertEqual(value_of(output, "CALLS"), "3")
         self.assertEqual(value_of(output, "TLS12"), "True")
         self.assertEqual(value_of(output, "PROGRESS"), "SilentlyContinue")
+
+    def test_every_download_has_a_time_limit_because_powershell_5_waits_for_ever_by_default(self) -> None:
+        output = run_batonctl(
+            "function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec) Write-Host ('LIMIT=' + $TimeoutSec) }; "
+            "Invoke-Download -Uri 'https://example.com/x' -OutFile 'x'"
+        )
+        self.assertEqual(value_of(output, "LIMIT"), "120")
 
     def test_a_download_gives_up_after_three_attempts_with_the_reason(self) -> None:
         output = self.download("throw 'offline'")
@@ -1151,6 +1198,87 @@ class SetupReliabilityHelpersTest(unittest.TestCase):
 
 
 @unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
+class UninstallTest(unittest.TestCase):
+    """`batonctl uninstall` on a copy of the layout in a temporary folder, with the Hub, task, app and process steps faked."""
+
+    FAKES = (
+        "function Stop-HubForUninstall { Write-Host 'STEP=hub' }; function Remove-HubTask { Write-Host 'STEP=task' }; "
+        "function Uninstall-StatusApp { Write-Host 'STEP=app' }; function Stop-RepoProcesses { Write-Host 'STEP=processes' }; "
+    )
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.outside = Path(self.tmp.name) / "mcp-jira-sync"  # a child repository: next to batonworks, never inside it
+        self.repo = Path(self.tmp.name) / "bat onworks tést"  # spaces and an accent: a path some users really have
+        for folder in (".venv/Lib", ".tools", "logs", "vendor/bitnet", "build", "config/private", "kb"):
+            (self.repo / folder).mkdir(parents=True)
+        (self.repo / "pyproject.toml").write_text('[project]\nname = "batonworks"\n', encoding="utf-8")
+        (self.repo / ".venv/Lib/x.py").write_text("x", encoding="utf-8")
+        (self.repo / "config/private/secret.json").write_text("account", encoding="utf-8")
+        (self.repo / "vendor/bitnet/model.bin").write_text("model", encoding="utf-8")
+        self.outside.mkdir()
+        (self.outside / "keep.txt").write_text("child", encoding="utf-8")
+
+    def run_uninstall(self, switches: str = "$Yes = $true", extra: str = "") -> str:
+        return run_batonctl(f"$repoRoot = '{ps_quote(self.repo)}'; {self.FAKES}{extra}{switches}; Invoke-Uninstall")
+
+    def test_the_list_holds_what_setup_creates_and_never_the_users_files(self) -> None:
+        output = self.run_uninstall("$WhatIf = $true")
+        lines = output.splitlines()
+        for removed in (".venv", ".tools", "logs"):
+            self.assertIn(f"  {removed}", lines)
+        for kept in ("config", "vendor", "build", "kb", "mcp-jira-sync"):
+            self.assertFalse([line for line in lines if line.startswith(f"  {kept}")], kept)
+        self.assertIn("-WhatIf: nothing was removed", output)
+        self.assertTrue((self.repo / ".venv/Lib/x.py").exists())
+        self.assertNotIn("STEP=", output)
+
+    def test_it_stops_the_hub_removes_the_task_and_the_app_then_the_folders_and_keeps_the_rest(self) -> None:
+        output = self.run_uninstall()
+        self.assertEqual(re.findall(r"STEP=(\w+)", output), ["hub", "task", "app", "processes"])
+        for gone in (".venv", ".tools", "logs"):
+            self.assertFalse((self.repo / gone).exists(), gone)
+        self.assertEqual((self.repo / "config/private/secret.json").read_text(encoding="utf-8"), "account")
+        self.assertTrue((self.repo / "vendor/bitnet/model.bin").exists())
+        self.assertTrue((self.repo / "build").exists())
+        self.assertEqual((self.outside / "keep.txt").read_text(encoding="utf-8"), "child")
+
+    def test_a_junction_inside_a_folder_is_removed_as_a_link_and_what_it_points_to_stays(self) -> None:
+        link = self.repo / ".venv" / "Lib" / "linked"
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.outside)], capture_output=True, check=False)
+        if made.returncode:
+            self.skipTest("this account cannot make a junction")
+        self.run_uninstall()
+        self.assertFalse((self.repo / ".venv").exists())
+        self.assertEqual((self.outside / "keep.txt").read_text(encoding="utf-8"), "child")
+
+    def test_a_second_run_finds_nothing_left_to_remove(self) -> None:
+        self.run_uninstall()
+        output = self.run_uninstall()
+        self.assertIn("(none: they are already gone)", output)
+
+    def test_a_folder_that_is_not_the_batonworks_repository_is_refused_before_anything_is_touched(self) -> None:
+        (self.repo / "pyproject.toml").write_text('[project]\nname = "other"\n', encoding="utf-8")
+        with self.assertRaises(AssertionError) as refused:
+            self.run_uninstall()
+        self.assertIn("does not look like the batonworks repository", str(refused.exception))
+        self.assertTrue((self.repo / ".venv").exists())
+
+    def test_a_path_outside_the_repository_is_never_removed(self) -> None:
+        with self.assertRaises(AssertionError) as refused:
+            run_batonctl(f"$repoRoot = '{ps_quote(self.repo)}'; Remove-RepoFolder -Path '{ps_quote(self.outside)}'")
+        self.assertIn("outside the repository", str(refused.exception))
+        self.assertTrue((self.outside / "keep.txt").exists())
+
+    def test_without_the_yes_switch_it_asks_and_anything_but_YES_cancels(self) -> None:
+        with self.assertRaises(AssertionError) as refused:
+            self.run_uninstall("function Read-Host { 'no' }")
+        self.assertIn("Cancelled: nothing was removed", str(refused.exception))
+        self.assertTrue((self.repo / ".venv").exists())
+
+
+@unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
 class MoveFromOldNameTest(unittest.TestCase):
     """`batonctl migrate` (Move-FromMcpHub): the machine side of the rename, with every cmdlet faked (spec 011 T037)."""
 
@@ -1248,8 +1376,9 @@ $script:exit = 0
 
     def test_migrate_is_a_command_of_the_script(self) -> None:
         script = BATONCTL.read_text(encoding="utf-8")
-        self.assertIn('"pins", "migrate")]', script)
+        self.assertIn('"pins", "migrate", "uninstall")]', script)
         self.assertIn('"migrate" {', script)
+        self.assertIn('"uninstall" { Invoke-Uninstall }', script)
 
 
 class DesktopPackagingTest(unittest.TestCase):
