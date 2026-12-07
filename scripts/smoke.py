@@ -98,7 +98,10 @@ CHECKS = {
     ),
     "mcp-pr-companion": (("bitbucket", "pr__check_bitbucket_connection", {}, _is_connected),),
     "mcp-read-source": (("projects", "source__check_connection", {}, _has_project_aliases),),
-    "mcp-sqlserver": (("sqlserver", "sql__check_connection", {}, _is_connected),),
+    "mcp-sqlserver": tuple(
+        (env, "sql__check_connection", {"env": env}, _is_connected)
+        for env in ("dev", "stg", "prod")
+    ),
 }
 
 

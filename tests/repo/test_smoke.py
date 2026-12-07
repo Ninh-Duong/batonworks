@@ -86,7 +86,10 @@ class SmokeChecksTest(unittest.TestCase):
         self.assertFalse(self.check(result))
 
     def test_sqlserver_check_uses_the_read_only_connection_tool(self) -> None:
-        self.assertEqual(CHECKS["mcp-sqlserver"], (("sqlserver", "sql__check_connection", {}, _is_connected),))
+        self.assertEqual(
+            CHECKS["mcp-sqlserver"],
+            tuple((env, "sql__check_connection", {"env": env}, _is_connected) for env in ("dev", "stg", "prod")),
+        )
 
     def test_pr_companion_check_uses_the_bitbucket_health_tool(self) -> None:
         self.assertEqual(CHECKS["mcp-pr-companion"], (("bitbucket", "pr__check_bitbucket_connection", {}, _is_connected),))

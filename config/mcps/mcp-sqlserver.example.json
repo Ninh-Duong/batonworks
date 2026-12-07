@@ -10,21 +10,42 @@
     "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-sqlserver.json"
   },
   "mssql": {
-    "server_alias": "DEV",
-    "server": "",
-    "port": 1433,
-    "username": "",
-    "password": "",
-    "database": "master",
+    "default_env": "dev",
     "encrypt": true,
     "trust_server_certificate": false,
-    "allowed_databases": [],
     "connect_timeout": 10,
     "query_timeout": 30,
     "isolation": "read_uncommitted",
     "lock_timeout_ms": 3000,
     "max_rows": 100,
     "masked_column_patterns": "password|passwd|pwd|token|secret|salt|hash|api_?key",
-    "context_directory": "./ai-context"
+    "context_directory": "./ai-context",
+    "dev": {
+      "server_alias": "DEV",
+      "server": "",
+      "port": 1433,
+      "username": "",
+      "password": "",
+      "database": "master",
+      "allowed_databases": []
+    },
+    "stg": {
+      "server_alias": "UAT",
+      "server": "",
+      "port": 1433,
+      "username": "",
+      "password": "",
+      "database": "master",
+      "allowed_databases": []
+    },
+    "prod": {
+      "server_alias": "PROD",
+      "server": "",
+      "port": 1433,
+      "username": "",
+      "password": "",
+      "database": "master",
+      "allowed_databases": []
+    }
   }
 }
