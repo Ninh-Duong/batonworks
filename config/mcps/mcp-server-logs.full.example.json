@@ -1,0 +1,24 @@
+{
+  "_comment": "Reference sample, not read by the Hub. Copy only the values you need into config/private/mcps/mcp-server-logs.json (the short mcp-server-logs.example.json is the starter). openobserve takes dev, stg and prod accounts; seq is the alternative provider. A value that starts with your_ or ends with @example.com counts as unset, so a sample cannot be mistaken for an account.",
+  "transport": "stdio",
+  "command": "node",
+  "args": ["start.mjs"],
+  "cwd": "../mcp-server-logs",
+  "inheritEnv": ["PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA"],
+  "timeoutSeconds": 600,
+  "env": {
+    "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-server-logs.json",
+    "AI_CONTEXT_DIR": "ai-context",
+    "AI_CONTEXT_TIME_ZONE": "UTC"
+  },
+  "openobserve": {
+    "default_env": "dev",
+    "dev": { "url": "your_dev_openobserve_url", "email": "you@example.com", "token": "your_dev_token" },
+    "stg": { "url": "your_stg_openobserve_url", "email": "you@example.com", "token": "your_stg_token" },
+    "prod": { "url": "your_prod_openobserve_url", "email": "you@example.com", "token": "your_prod_token" }
+  },
+  "seq": {
+    "server_url": "your_seq_server_url",
+    "api_key": "your_seq_api_key"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "_comment": "Reference sample, not read by the Hub. Copy only what you need to config/private/hub.json; it is merged over config/hub.example.json by server and feature key. Keep it small. Do not copy features.<name>.tools: that replaces the whole default tool list and its cacheSeconds. The desktop app writes servers.<id>.enabled and extensions for you. settings keys are listed in docs/settings.md; an unknown key stops the Hub.",
+  "servers": {
+    "mcp-server-logs": { "enabled": true },
+    "mcp-jira-sync": { "enabled": true },
+    "mcp-pr-companion": { "enabled": true },
+    "mcp-read-source": { "enabled": true },
+    "mcp-sqlserver": { "enabled": false }
+  },
+  "features": {
+    "sql": { "enabled": false }
+  },
+  "extensions": ["activity-ui"],
+  "settings": {
+    "http": { "port": 8765 },
+    "policy": { "mode": "enforce", "confirmPlaybook": "always", "confirmExecution": "always" },
+    "protocol": { "validateArguments": "warn", "toolExposure": "all" },
+    "security": { "toolPinMode": "warn", "redactResults": true },
+    "children": { "startupWaitSeconds": 10 },
+    "jobs": { "maxActive": 2, "retentionDays": 30 },
+    "flow": { "maxSeconds": 900, "maxCalls": 30, "reviewRounds": 2 },
+    "logs": { "maxBytes": 5242880, "backups": 3 }
+  }
+}

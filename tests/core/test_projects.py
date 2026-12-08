@@ -32,8 +32,8 @@ class ProjectConfigTest(unittest.TestCase):
         project = loaded["example-service"]
         self.assertEqual(project.default_env, "dev")
         self.assertEqual(project.allowed_envs, ("dev", "stg", "prod"))
-        self.assertEqual(project.logs["dev"], LogTarget("<SET_BY_USER>", "<SET_BY_USER>", "rcid"))
-        self.assertEqual(project.sql["dev"], SqlTarget("<SET_BY_USER>", ("<SET_BY_USER>",)))
+        self.assertEqual(project.logs["dev"], LogTarget("default", "example_service_dev", "rcid"))
+        self.assertEqual(project.sql["dev"], SqlTarget("Crm", ("Crm", "Billing")))
 
     def test_loads_registered_aliases_and_validates_default_environment(self) -> None:
         from batonworks.core.projects import load_projects

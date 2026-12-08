@@ -1,0 +1,12 @@
+{
+  "_comment": "Reference sample, not read by the Hub. Copy only the values you need into config/private/mcps/mcp-read-source.json (the short mcp-read-source.example.json is the starter). This file holds launch settings only: the child has no account block. Project folders go in the child's own config/private/projects.json (see ../mcp-read-source/config/projects.full.example.json). useHubVenv runs the child with the Hub's Python; pythonPath is added to PYTHONPATH relative to cwd.",
+  "transport": "stdio",
+  "useHubVenv": true,
+  "pythonPath": "src",
+  "command": "python",
+  "args": ["-m", "mcp_read_source.server"],
+  "cwd": "../mcp-read-source",
+  "env": {},
+  "inheritEnv": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"],
+  "timeoutSeconds": 60
+}

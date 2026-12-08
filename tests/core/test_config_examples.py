@@ -1,9 +1,17 @@
 import json
 import math
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlparse
 
+from batonworks.core import config
 from batonworks.core.config import HUB_ROOT
+from batonworks.core.projects import load_projects
+from batonworks.core.settings import parse_settings
+from batonworks.llm.config import read_agent_report
 
 
 class ConfigExamplesTest(unittest.TestCase):
@@ -91,6 +99,81 @@ class ConfigExamplesTest(unittest.TestCase):
             self.assertEqual(ttl[name], 60, name)
         self.assertTrue(all(isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
                             for value in ttl.values()))
+
+def _key_paths(value: object, prefix: str = "") -> set[str]:
+    if not isinstance(value, dict):
+        return set()
+    return {path for key, item in value.items() for path in ({f"{prefix}{key}"} | _key_paths(item, f"{prefix}{key}."))}
+
+
+class FullExamplesTest(unittest.TestCase):
+    """The `*.full.example.json` files are complete samples: never copied by Setup, but every one must really load."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.private = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _read(self, relative: str) -> dict:
+        return json.loads((HUB_ROOT / "config" / relative).read_text(encoding="utf-8"))
+
+    def test_every_child_starter_has_a_full_sample_with_all_its_keys_and_no_placeholder(self) -> None:
+        for starter in sorted((HUB_ROOT / "config" / "mcps").glob("mcp-*.example.json")):
+            if starter.name.endswith(".full.example.json"):
+                continue
+            with self.subTest(starter=starter.name):
+                full = starter.with_name(starter.name.replace(".example.json", ".full.example.json"))
+                self.assertTrue(full.is_file())
+                sample = json.loads(full.read_text(encoding="utf-8"))
+                self.assertLessEqual(_key_paths(json.loads(starter.read_text(encoding="utf-8"))), _key_paths(sample))
+                # A placeholder would make the Hub skip the child as `credentials required`.
+                self.assertNotIn("<SET_BY_USER>", json.dumps(sample))
+
+    def test_every_child_full_sample_is_accepted_by_the_hub_as_that_childs_private_file(self) -> None:
+        parent = Path(self.tmp.name).resolve()
+        root = parent / "batonworks"
+        (root / "config" / "private" / "mcps").mkdir(parents=True)
+        shutil.copy2(HUB_ROOT / "config" / "hub.example.json", root / "config" / "hub.example.json")
+        children = list(self._read("hub.example.json")["servers"])
+        for child in children:
+            (parent / child).mkdir()
+            shutil.copy2(HUB_ROOT / "config" / "mcps" / f"{child}.full.example.json", root / "config" / "private" / "mcps" / f"{child}.json")
+        private = root / "config" / "private"
+        with patch.object(config, "HUB_ROOT", root), patch.object(config, "PRIVATE_ROOT", private),                 patch.object(config, "_DEFAULT_CONFIG", private / "hub.json"):
+            private.joinpath("hub.json").write_text(json.dumps(
+                {"version": 1, "servers": {child: {"enabled": True} for child in children}, "features": {}}), encoding="utf-8")
+            loaded = config.load_config()
+        self.assertEqual(set(loaded.servers), set(children))
+        self.assertEqual(loaded.unavailable, {})
+
+    def test_projects_full_sample_loads_with_every_optional_key(self) -> None:
+        shutil.copy2(HUB_ROOT / "config" / "projects.full.example.json", self.private / "projects.json")
+        projects = load_projects(private_root=self.private)
+        self.assertEqual(set(projects), {"example-service", "example-readonly"})
+        full = projects["example-service"]
+        self.assertEqual(set(full.logs), {"dev", "stg", "prod"})
+        self.assertEqual(set(full.sql), {"dev", "stg", "prod"})
+        self.assertIsNotNone(full.write)
+        self.assertEqual(projects["example-readonly"].allowed_envs, ("stg", "prod"))
+
+    def test_agents_full_sample_loads_and_every_agent_is_configured_except_for_the_keys(self) -> None:
+        shutil.copy2(HUB_ROOT / "config" / "agents.full.example.json", self.private / "agents.json")
+        report = read_agent_report(private_root=self.private)
+        self.assertIsNone(report.conflict)
+        self.assertEqual(report.configs["writer"].runner, "claude-code")
+        self.assertEqual({config.provider for name, config in report.configs.items() if name != "writer"},
+                         {"openai", "gemini", "anthropic", "opencode"})
+
+    def test_hub_private_sample_holds_only_known_servers_features_and_valid_settings(self) -> None:
+        sample = self._read("hub.private.example.json")
+        defaults = self._read("hub.example.json")
+        self.assertLessEqual(set(sample["servers"]), set(defaults["servers"]))
+        self.assertLessEqual(set(sample["features"]), set(defaults["features"]))
+        self.assertTrue(all("tools" not in feature for feature in sample["features"].values()))
+        parse_settings(sample["settings"])
+
 
 if __name__ == "__main__":
     unittest.main()

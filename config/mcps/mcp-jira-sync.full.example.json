@@ -1,0 +1,21 @@
+{
+  "_comment": "Reference sample, not read by the Hub. Copy only the values you need into config/private/mcps/mcp-jira-sync.json (the short mcp-jira-sync.example.json is the starter). Keep every secret out of chat: fill it in the file yourself. Leave a value empty to let the child use its own .env.",
+  "transport": "stdio",
+  "useHubVenv": true,
+  "command": "../batonworks/.venv/Scripts/python.exe",
+  "args": ["server.py"],
+  "cwd": "../mcp-jira-sync",
+  "inheritEnv": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"],
+  "timeoutSeconds": 60,
+  "env": {
+    "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-jira-sync.json",
+    "AI_CONTEXT_DIR": "../mcp-jira-sync/.ai-context"
+  },
+  "jira": {
+    "base_url": "https://your-domain.atlassian.net",
+    "email": "you@example.com",
+    "api_token": "",
+    "ai_context_key": "",
+    "max_asset_size_mb": 15
+  }
+}

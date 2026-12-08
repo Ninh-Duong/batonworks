@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "_comment": "Reference sample, not read by the Hub. Copy it to config/private/agents.json and replace each api_key. provider is openai, gemini, anthropic or opencode; base_url is only for opencode (loopback http or https, no credentials). Model names are examples: use the ones your account has. Mix providers freely. The writer is a coding CLI (runner claude-code or codex), not a provider, and the code-reviewer's model must differ from the writer's model.",
+  "agents": {
+    "planner": { "provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "ticket": { "provider": "openai", "model": "gpt-5-mini", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "source": { "provider": "openai", "model": "gpt-5-mini", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "data": { "provider": "gemini", "model": "gemini-2.5-flash", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "runtime": { "provider": "gemini", "model": "gemini-2.5-flash", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "pr": { "provider": "anthropic", "model": "claude-haiku-5-5", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "analyst": { "provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "<SET_BY_USER>", "base_url": "" },
+    "test": { "provider": "opencode", "model": "example-local-model", "api_key": "<SET_BY_USER>", "base_url": "http://127.0.0.1:4096" },
+    "writer": { "runner": "claude-code", "model": "" },
+    "code-reviewer": { "provider": "openai", "model": "gpt-5", "api_key": "<SET_BY_USER>", "base_url": "" }
+  }
+}

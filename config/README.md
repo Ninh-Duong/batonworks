@@ -15,6 +15,28 @@ This folder holds tracked templates for `batonworks`. Real local configurations 
 | `mcps/example.example.json` | `config/private/mcps/<id>.json` | Minimal `stdio` template for adding a custom child MCP ([adding-a-child-mcp.md](../docs/adding-a-child-mcp.md)). |
 | `mcps/example-http.example.json` | `config/private/mcps/<id>.json` | Minimal `streamable-http` template for adding a remote HTTPS or loopback HTTP child MCP. |
 
+## Starter files and full samples
+
+Two kinds of template sit side by side, and only the first kind is ever copied for you:
+
+- **Starter** (`<name>.example.json`): safe to copy as it is. Secrets and required values are empty strings, so the Hub and the desktop app show exactly what is still missing, and the child falls back to its own local files. `Setup.cmd` and `private_config.py init` copy only these.
+- **Full sample** (`<name>.full.example.json`): every key the code reads, with a realistic value, so you can see the format. Never copied automatically and never read by the Hub. Open it, copy the values you need into your private file, and keep secrets out of chat. A `_comment` key at its top says where it goes; the Hub and the children ignore that key.
+
+| Full sample | Goes to | Shows |
+|---|---|---|
+| `mcps/mcp-jira-sync.full.example.json` | `config/private/mcps/mcp-jira-sync.json` | `jira` block: `base_url`, `email`, `api_token`, `ai_context_key`, `max_asset_size_mb`; `AI_CONTEXT_DIR` |
+| `mcps/mcp-pr-companion.full.example.json` | `config/private/mcps/mcp-pr-companion.json` | `bitbucket` block (`repository` is a comma-separated list; `allowed_emails` too) and the child's environment settings (`TICKET_PREFIXES`, `PRIVACY_*`, `AUTO_SYNC_ON_START`, ...) with their defaults |
+| `mcps/mcp-server-logs.full.example.json` | `config/private/mcps/mcp-server-logs.json` | `openobserve` for `dev`/`stg`/`prod` plus `default_env`, and `seq`; the `your_...` values count as unset |
+| `mcps/mcp-sqlserver.full.example.json` | `config/private/mcps/mcp-sqlserver.json` | `mssql` limits (timeouts, `isolation`, `max_rows`, masking) and a login per environment with `allowed_databases` |
+| `mcps/mcp-read-source.full.example.json` | `config/private/mcps/mcp-read-source.json` | Launch settings only; the child has no account block |
+| `mcps/example-http.full.example.json` | `config/private/mcps/<id>.json` | A remote `streamable-http` child with `headers` and both timeouts |
+| `projects.full.example.json` | `config/private/projects.json` | A project with all three environments, `logs`, `sql` and the four code-change keys, and a read-only project limited to `stg` and `prod` |
+| `agents.full.example.json` | `config/private/agents.json` | One provider and model per agent role, an `opencode` agent with `base_url`, and the `writer` runner |
+| `hub.private.example.json` | `config/private/hub.json` | The minimal overlay: server and feature switches, `extensions`, and one key from each commonly changed `settings` group |
+| `../mcp-read-source/config/projects.full.example.json` | `../mcp-read-source/config/private/projects.json` | Version 2 entries: `path`, `languages`, `url`, `environments` (branch per env), `default_env`, `fetch` |
+
+`tests/core/test_config_examples.py` loads every full sample with the real loaders, so a sample cannot drift from the code. A starter key missing from its full sample fails the same test.
+
 ## Provisioning the private files
 
 `uv run python scripts/private_config.py init [--server <id>]` copies each template above to its private target when the target does not exist (`mcps/<id>` for every default child, `projects`, `agents`, and the source child's own `projects.json` when `../mcp-read-source` exists). An existing file is never opened, merged or overwritten. `batonctl install` runs it (after the environment is prepared, before the Hub starts) and Setup step 7 runs it again to list the files to fill; details in [docs/manual-setup.md](../docs/manual-setup.md#private-files).
@@ -58,6 +80,8 @@ Both repositories use a private `projects.json`, with **different value shapes**
     }
   }
   ```
+
+A `version: 2` file also accepts an object per alias (`path`, `languages`, `url`, `environments`, `default_env`, `fetch`); see the child's `config/projects.full.example.json`.
 
 Putting a plain path string inside `batonworks/config/private/projects.json` causes Hub startup to fail with `ProjectConfigError: Project '<alias>' must be an object`.
 

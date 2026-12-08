@@ -1,0 +1,52 @@
+{
+  "_comment": "Reference sample, not read by the Hub. Copy only the values you need into config/private/mcps/mcp-sqlserver.json (the short mcp-sqlserver.example.json is the starter). Use a read-only SQL login. Keys are case-insensitive. server may also be host,port (port is then ignored). Every environment (dev, stg, prod) may set its own copy of any key under mssql; a key set at the mssql level applies to all of them. Environment variables MSSQL_* and the child's own dbconfig.json win over this file.",
+  "transport": "stdio",
+  "command": "publish/McpSqlServer.exe",
+  "args": ["serve"],
+  "cwd": "../mcp-sqlserver",
+  "inheritEnv": ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"],
+  "timeoutSeconds": 60,
+  "connectTimeoutSeconds": 300,
+  "env": {
+    "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-sqlserver.json"
+  },
+  "mssql": {
+    "default_env": "dev",
+    "encrypt": true,
+    "trust_server_certificate": true,
+    "connect_timeout": 10,
+    "query_timeout": 30,
+    "isolation": "read_uncommitted",
+    "lock_timeout_ms": 3000,
+    "max_rows": 100,
+    "masked_column_patterns": "password|passwd|pwd|token|secret|salt|hash|api_?key",
+    "context_directory": "./ai-context",
+    "dev": {
+      "server_alias": "DEV",
+      "server": "dev-db.example.internal",
+      "port": 1433,
+      "username": "mcp_readonly",
+      "password": "",
+      "database": "master",
+      "allowed_databases": ["Crm", "Billing"]
+    },
+    "stg": {
+      "server_alias": "UAT",
+      "server": "uat-db.example.internal",
+      "port": 1433,
+      "username": "mcp_readonly",
+      "password": "",
+      "database": "master",
+      "allowed_databases": ["Crm", "Billing"]
+    },
+    "prod": {
+      "server_alias": "PROD",
+      "server": "prod-db.example.internal",
+      "port": 1433,
+      "username": "mcp_readonly",
+      "password": "",
+      "database": "master",
+      "allowed_databases": ["Crm"]
+    }
+  }
+}

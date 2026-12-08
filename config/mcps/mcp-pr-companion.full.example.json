@@ -1,0 +1,28 @@
+{
+  "_comment": "Reference sample, not read by the Hub. Copy only the values you need into config/private/mcps/mcp-pr-companion.json (the short mcp-pr-companion.example.json is the starter). Only the bitbucket block holds account values; every other child setting is an environment variable under env. The values shown under env are the child's defaults.",
+  "transport": "stdio",
+  "command": "node",
+  "args": ["bin/cli.js", "server"],
+  "cwd": "../mcp-pr-companion",
+  "inheritEnv": ["PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA"],
+  "timeoutSeconds": 300,
+  "env": {
+    "CENTRAL_CONFIG_PATH": "../batonworks/config/private/mcps/mcp-pr-companion.json",
+    "TICKET_PREFIXES": "WCE-,PROJ-,JIRA-",
+    "AUTO_SYNC_ON_START": "false",
+    "FRESHNESS_TTL_SECONDS": "0",
+    "PRIVACY_MODE": "strict",
+    "PRIVACY_REMOVE_AUTHOR": "true",
+    "PRIVACY_FILE_PATH_MODE": "sanitized",
+    "PRIVACY_MAX_COMMIT_SUBJECTS": "10",
+    "AI_CONTEXT_ROOT": "ai-context",
+    "AI_CONTEXT_COMPANY": ""
+  },
+  "bitbucket": {
+    "email": "you@example.com",
+    "api_token": "",
+    "workspace": "your-workspace",
+    "repository": "service-api,service-db",
+    "allowed_emails": "you@example.com,teammate@example.com"
+  }
+}

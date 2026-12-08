@@ -2,24 +2,29 @@
   "version": 1,
   "projects": {
     "example-service": {
-      "repo": "<SET_BY_USER: local path of the git repository>",
-      "base_branch": "main",
-      "test_command": "<SET_BY_USER: command that runs the tests>",
-      "lint_command": "<SET_BY_USER: command that runs the linter>",
       "default_env": "dev",
       "allowed_envs": ["dev", "stg", "prod"],
       "logs": {
-        "dev": {
-          "organization": "<SET_BY_USER>",
-          "stream": "<SET_BY_USER>",
-          "rcid_field": "rcid"
-        }
+        "dev": { "organization": "default", "stream": "example_service_dev", "rcid_field": "rcid" },
+        "stg": { "organization": "default", "stream": "example_service_stg", "rcid_field": "rcid" },
+        "prod": { "organization": "default", "stream": "example_service_prod", "rcid_field": "rcid" }
       },
       "sql": {
-        "dev": {
-          "default_database": "<SET_BY_USER>",
-          "databases": ["<SET_BY_USER>"]
-        }
+        "dev": { "default_database": "Crm", "databases": ["Crm", "Billing"] },
+        "stg": { "default_database": "Crm", "databases": ["Crm", "Billing"] },
+        "prod": { "default_database": "Crm", "databases": ["Crm"] }
+      },
+      "repo": "../example-service",
+      "base_branch": "main",
+      "test_command": "dotnet test --nologo",
+      "lint_command": "dotnet format --verify-no-changes"
+    },
+    "example-readonly": {
+      "default_env": "stg",
+      "allowed_envs": ["stg", "prod"],
+      "logs": {
+        "stg": { "organization": "default", "stream": "example_readonly_stg" },
+        "prod": { "organization": "default", "stream": "example_readonly_prod" }
       }
     }
   }

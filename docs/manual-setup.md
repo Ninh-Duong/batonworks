@@ -160,6 +160,8 @@ Then fill each child's credentials and run `uv run python scripts/smoke.py`. `ba
 
 `init` never creates a child's own `.env` or `dbconfig.json`; the user fills those in the child repository.
 
+To see every key with a realistic value, open the matching `*.full.example.json` next to each template ([config/README.md](../config/README.md#starter-files-and-full-samples)). Those samples are never copied or read.
+
 ## Fill in each child's accounts
 
 Each child MCP manages its own credentials locally:

@@ -1,0 +1,10 @@
+{
+  "_comment": "Reference sample, not read by the Hub. A remote streamable-http child: https, or http only on loopback. headers carry the credential; fill them in the private file, never in chat. timeoutSeconds is one call; connectTimeoutSeconds is the wait for the connection.",
+  "transport": "streamable-http",
+  "url": "https://mcp.example.com/mcp",
+  "headers": {
+    "Authorization": "Bearer your_token_here"
+  },
+  "timeoutSeconds": 60,
+  "connectTimeoutSeconds": 120
+}
