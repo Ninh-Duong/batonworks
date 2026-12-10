@@ -322,6 +322,21 @@ class ServerPlanAssistTest(unittest.IsolatedAsyncioTestCase):
         ev = [json.loads(line) for line in lines if "hub.plan.created" in line][0]
         self.assertEqual(ev["assist"], "fallback")
 
+    async def test_assistant_answering_after_budget_within_grace_is_kept(self) -> None:
+        # The assistant may spend its whole budget on the model and then return its rule hints.
+        from dataclasses import replace
+        from batonworks.core.settings import BitnetSettings
+        self.runtime.settings = replace(self.runtime.settings, bitnet=BitnetSettings(plan_timeout_seconds=0.05))
+        hints = PlanHints(servers=("logs-server",), source="rules")
+        self.runtime.plan_assistant = FakePlanAssistant(hints=hints, delay=0.2)
+        args = {"task": "Find error", "steps": ["step 1"]}
+        res = await self.runtime.call_tool(self.ctx, CallToolRequestParams(name="hub__plan", arguments=args))
+        self.assertFalse(res.is_error)
+        lines = (self.root / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+        ev = [json.loads(line) for line in lines if "hub.plan.created" in line][0]
+        self.assertEqual(ev["assist"], "rules")
+        self.assertEqual(ev["servers"], ["logs-server"])
+
     async def test_hinted_env_outside_project_is_dropped(self) -> None:
         from batonworks.core.projects import ProjectConfig
         self.runtime.projects = {"myproj": ProjectConfig("myproj", ("dev", "stg"), default_env="dev")}

@@ -90,7 +90,7 @@ The values an operator may want to change live in one optional `settings` object
 | `bitnet` | `threads` | `0` | CPU threads for llama-server; `0` means auto (half the CPU count, at least 1). |
 | `bitnet` | `model` | `"BitNet-b1.58-2B-4T"` | Model folder name under `vendor/bitnet/models/`. |
 | `bitnet` | `maxRestarts` | `3` | Sidecar restarts before marked unavailable. |
-| `bitnet` | `planTimeoutSeconds` | `3` | Time budget in seconds for `PlanAssistant.hints`. |
+| `bitnet` | `planTimeoutSeconds` | `3` | Time budget in seconds for the local model's answer in `hub__plan`. When it runs out, the rule hints are still used; the Hub stops waiting for the assistant one second later. |
 | `bitnet` | `condenseTimeoutSeconds` | `8` | Time budget in seconds for `ResultCondenser.condense`. |
 | `bitnet` | `condenseMinChars` | `9000` | Minimum tool result text length to condense. |
 | `bitnet` | `fullResultTtlSeconds` | `1800` | Lifetime in seconds of a stored original result. |

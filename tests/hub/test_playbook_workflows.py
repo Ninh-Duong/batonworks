@@ -275,6 +275,20 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         state = await self.report(pid, "source_found", ref)
         self.assertEqual(state["active_stage"], "service-errors.source_read")
 
+    async def test_jira_data_reference_enters_read_only_sql_stage(self):
+        pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1", rcid=None)
+        query = "SELECT TOP 5 * FROM EntityDepartment WHERE EntityId = 2700"
+        self.assertTrue((await self.tool(pid, "sql__run_select", env="dev", query=query)).is_error)
+        self.data(ticket="Sale department missing for entity 2700")
+        ref = self.receipt(await self.tool(pid, "jira__read_ticket", issue_key="EX-1"))
+        state = await self.report(pid, "has_data_reference", ref)
+        self.assertEqual(state["active_stage"], "data")
+        self.assertTrue((await self.tool(pid, "sql__run_select", env="prod", query=query)).is_error)
+        self.data(rows=[{"EntityId": 2700, "Type": "SALE"}])
+        ref = self.receipt(await self.tool(pid, "sql__run_select", env="dev", query=query))
+        state = await self.report(pid, "sufficient", ref)
+        self.assertEqual(state["active_stage"], "ready")
+
     async def review_diff(self):
         pid = await self.pr_review()
         ref = self.receipt(await self.tool(pid, "pr__get_pr_file_changes", pr_url="https://example.com/pr/1", file_id="1"))

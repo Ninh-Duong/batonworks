@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, UTC
 from typing import Any
 
@@ -98,7 +99,13 @@ class BitnetPlanAssistant(PlanAssistant):
             return rule_res.hints
 
         system = _build_system_prompt(context, rule_res.unresolved)
-        model_reply = await self.client.complete_json(system, context.task, max_tokens=128, timeout=self.timeout)
+        try:
+            # The model gets the whole budget; when it runs out, the rule hints still stand.
+            model_reply = await asyncio.wait_for(
+                self.client.complete_json(system, context.task, max_tokens=128, timeout=self.timeout), self.timeout,
+            )
+        except TimeoutError:
+            model_reply = None
         m_pb, m_srv, m_env, m_since, m_until = _validate_model_reply(model_reply, context, rule_res.unresolved)
 
         model_filled = bool(m_pb or m_srv or m_env or (m_since and m_until))

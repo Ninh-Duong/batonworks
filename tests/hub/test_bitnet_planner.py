@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from datetime import datetime, UTC
 from typing import Any
@@ -10,15 +11,18 @@ from batonworks.core.extensions import PlanContext
 
 
 class _FakeBitnetClient(BitnetClient):
-    def __init__(self, reply: dict[str, Any] | None = None, should_raise: bool = False) -> None:
+    def __init__(self, reply: dict[str, Any] | None = None, should_raise: bool = False, delay: float = 0.0) -> None:
         self.reply = reply
         self.should_raise = should_raise
+        self.delay = delay
         self.called = False
 
     async def complete_json(
         self, system: str, user: str, *, max_tokens: int = 256, timeout: float = 3.0,
     ) -> dict[str, Any] | None:
         self.called = True
+        if self.delay:
+            await asyncio.sleep(self.delay)  # ignores `timeout`, like a request stuck past its budget
         if self.should_raise:
             raise RuntimeError("Client exploded")
         return self.reply
@@ -99,6 +103,20 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client.called)
         self.assertIsNotNone(hints)
         self.assertEqual(hints.source, "rules")
+
+    async def test_slow_model_keeps_rule_hints_within_budget(self) -> None:
+        task = "check logs in production hom nay"
+        client = _FakeBitnetClient(reply={"playbook": "rcid-bug"}, delay=5)
+        assistant = BitnetPlanAssistant(client, timeout=0.05)
+
+        hints = await asyncio.wait_for(assistant.hints(self._context(task)), 1)
+        self.assertTrue(client.called)
+        self.assertIsNotNone(hints)
+        self.assertEqual(hints.source, "rules")
+        self.assertIsNone(hints.playbook)
+        self.assertEqual(hints.servers, ("mcp-server-logs",))
+        self.assertEqual(hints.env, "prod")
+        self.assertIsNotNone(hints.since)
 
     async def test_window_hours_over_168_dropped(self) -> None:
         task = "investigate logs"

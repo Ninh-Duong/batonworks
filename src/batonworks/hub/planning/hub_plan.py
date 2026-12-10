@@ -34,6 +34,8 @@ from ..results.shape import result_error_summary, result_succeeded
 
 # The plan snapshot is written at most this often, however many calls change the plans.
 _SNAPSHOT_INTERVAL_SECONDS = 0.25
+# Time past `bitnet.plan_timeout_seconds` before the Hub gives up on the plan assistant (its rule fallback is instant).
+_PLAN_ASSIST_GRACE_SECONDS = 1.0
 
 
 class PlanningMixin:
@@ -63,9 +65,11 @@ class PlanningMixin:
             now=datetime.now(UTC),
         )
         try:
+            # The assistant keeps to plan_timeout_seconds itself and then falls back to its rules; the grace lets
+            # that fallback return instead of being cut off with the model call.
             hints = await processing_step(self.processing_observer, "plan", asyncio.wait_for(
                 self.plan_assistant.hints(context),
-                self.settings.bitnet.plan_timeout_seconds,
+                self.settings.bitnet.plan_timeout_seconds + _PLAN_ASSIST_GRACE_SECONDS,
             ))
         except Exception:
             hints = None

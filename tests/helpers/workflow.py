@@ -34,7 +34,7 @@ class FakeWorkflowClient:
 
 def runtime_fixture(root: Path, mode: str = "enforce"):
     playbooks = load_playbooks()
-    ids = {"logs": "mcp-server-logs", "source": "mcp-read-source", "jira": "mcp-jira-sync", "pr": "mcp-pr-companion"}
+    ids = {"logs": "mcp-server-logs", "source": "mcp-read-source", "jira": "mcp-jira-sync", "pr": "mcp-pr-companion", "sql": "mcp-sqlserver"}
     servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ids.values()}
     names = dict.fromkeys(name for playbook in playbooks.values() for name in playbook.tools)
     routes = tuple(ToolRoute(name.split("__")[0], ids[name.split("__")[0]], name.split("__")[1], name) for name in names)
