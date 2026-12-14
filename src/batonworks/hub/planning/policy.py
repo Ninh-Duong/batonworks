@@ -159,6 +159,9 @@ _PLAN_SCHEMA: dict[str, Any] = {
         "until": {"type": "string", "format": "date-time", "description": "UTC window for log/SQL time filters."},
         "confirm_token": {"type": "string",
                           "description": "The token from the offer of playbooks, sent with the playbook the user chose."},
+        "confirm_mode": {"type": "string", "enum": ["auto", "plan"],
+                         "description": "With the token of a mode offer: the user's choice for this session, auto (plan without "
+                                        "asking again) or plan (confirm each plan). Without a token: ask the user again."},
         "client": {"type": "string",
                    "description": "Optional AI client identifier (e.g. antigravity, claude-code, codex, cursor) when MCP clientInfo is generic."},
         "execution_mode": {"type": "string",

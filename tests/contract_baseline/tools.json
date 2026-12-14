@@ -291,6 +291,14 @@
           "description": "Optional AI client identifier (e.g. antigravity, claude-code, codex, cursor) when MCP clientInfo is generic.",
           "type": "string"
         },
+        "confirm_mode": {
+          "description": "With the token of a mode offer: the user's choice for this session, auto (plan without asking again) or plan (confirm each plan). Without a token: ask the user again.",
+          "enum": [
+            "auto",
+            "plan"
+          ],
+          "type": "string"
+        },
         "confirm_token": {
           "description": "The token from the offer of playbooks, sent with the playbook the user chose.",
           "type": "string"

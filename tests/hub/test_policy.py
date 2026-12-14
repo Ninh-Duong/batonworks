@@ -270,6 +270,81 @@ class ConfirmGateTest(RuntimeGateTest):
         self.runtime.plan_assistant.hints.assert_not_called()
 
 
+class SessionModeGateTest(RuntimeGateTest):
+    """With `session` (the default), the first plan of a session asks one question: auto or plan."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.runtime.settings = Settings(policy=PolicySettings(mode="enforce", confirm_playbook="session"))
+        self.runtime.confirm_tokens = plan_confirm.ConfirmTokens(600)
+        self.runtime.confirm_modes = plan_confirm.SessionModes()
+        self.session = SimpleNamespace(client_params=None)
+
+    async def call_in(self, session: object, arguments: dict) -> CallToolResult:
+        ctx = SimpleNamespace(request_id=1, session=session)
+        return await self.runtime.call_tool(ctx, CallToolRequestParams(name="hub__plan", arguments=arguments))
+
+    async def choose(self, mode: str, session: object | None = None) -> CallToolResult:
+        session = self.session if session is None else session
+        offer = await self.call_in(session, plan_args())
+        self.assertIn("confirm_mode", offer.content[0].text)
+        token = re.search(r"confirm_token: (\S+?)\.?$", offer.content[0].text, re.M)[1]
+        return await self.call_in(session, plan_args(confirm_mode=mode, confirm_token=token))
+
+    async def test_the_first_plan_asks_auto_or_plan_and_nothing_else(self) -> None:
+        offer = await self.call_in(self.session, plan_args())
+        self.assertFalse(offer.is_error)
+        self.assertIn("- auto:", offer.content[0].text)
+        self.assertIn("- plan:", offer.content[0].text)
+        self.assertNotIn("Playbook choices", offer.content[0].text)
+        self.assertEqual(self.events("hub.plan.created"), [])
+
+    async def test_auto_plans_now_and_never_asks_again_in_the_session(self) -> None:
+        first = await self.choose("auto")
+        self.assertRegex(first.content[0].text, r'hub_plan_id="')
+        second = await self.call_in(self.session, plan_args(task="Another task"))
+        self.assertRegex(second.content[0].text, r'hub_plan_id="')
+        self.assertEqual(len(self.events("hub.plan.confirm_requested")), 1)
+
+    async def test_plan_mode_keeps_confirming_each_plan(self) -> None:
+        answered = await self.choose("plan")
+        self.assertIn("Choices:", answered.content[0].text)
+        self.assertNotIn("hub_plan_id", answered.content[0].text)
+        later = await self.call_in(self.session, plan_args(task="Another task"))
+        self.assertIn("Choices:", later.content[0].text)
+
+    async def test_another_session_is_asked_again(self) -> None:
+        await self.choose("auto")
+        other = await self.call_in(SimpleNamespace(client_params=None), plan_args())
+        self.assertIn("confirm_mode", other.content[0].text)
+
+    async def test_a_mode_without_a_token_asks_again_and_a_playbook_token_cannot_set_a_mode(self) -> None:
+        await self.choose("auto")
+        again = await self.call_in(self.session, plan_args(confirm_mode="plan"))
+        self.assertIn("confirm_mode", again.content[0].text)
+        token = self.runtime.confirm_tokens.issue(plan_args()["task"], ["find-request", "none"])
+        refused = await self.call_in(self.session, plan_args(confirm_mode="auto", confirm_token=token))
+        self.assertTrue(refused.is_error)
+        self.assertEqual(len(self.events("hub.plan.confirm_refused")), 1)
+
+    async def test_auto_fills_the_one_playbook_that_matches_a_task(self) -> None:
+        self.runtime.playbooks = {"find-request": PLAYBOOK}
+        self.runtime.projects = PROJECTS
+        self.runtime.confirm_modes.set(self.session, "auto")
+        result = await self.call_in(self.session, {"task": "Why did this rcid fail?", "project": "orders"})
+        self.assertFalse(result.is_error, result.content[0].text)
+        self.assertEqual(self.events("hub.plan.created")[0]["playbook"], "find-request")
+
+
+class SessionModesTest(unittest.TestCase):
+    def test_a_session_that_cannot_be_held_weakly_is_still_remembered(self) -> None:
+        modes, session = plan_confirm.SessionModes(), ["unhashable"]
+        modes.set(session, "auto")
+        self.assertEqual(modes.get(session), "auto")
+        modes.set(None, "plan")
+        self.assertEqual(modes.get(None), "plan")
+
+
 class ExecutionConfirmGateTest(RuntimeGateTest):
     """Per-client session execution mode/model confirmation and defaults."""
 

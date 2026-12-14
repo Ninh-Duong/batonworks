@@ -11,8 +11,10 @@ import hashlib
 import re
 import secrets
 import time
+import weakref
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from ...core.client_profiles import ClientProfile
 from .playbooks import Playbook
@@ -51,6 +53,12 @@ def needs_confirmation(mode: str, task: str, playbooks: Mapping[str, Playbook]) 
     if mode == "always":
         return True
     return sum(1 for score in _scores(task, playbooks).values() if score > 0) != 1
+
+
+def single_match(task: str, playbooks: Mapping[str, Playbook]) -> str | None:
+    """The one playbook whose wording matches the task, or None when none or several do."""
+    matched = [pb_id for pb_id, score in _scores(task, playbooks).items() if score > 0]
+    return matched[0] if len(matched) == 1 else None
 
 
 def offer_text(token: str, options: Iterable[tuple[str, str]]) -> str:
@@ -152,3 +160,50 @@ class ConfirmTokens:
         now = self.clock()
         for token in [token for token, entry in self._issued.items() if now > entry.expires]:
             del self._issued[token]
+
+
+# The two answers to the once-per-session question of `policy.confirmPlaybook = session`.
+AUTO_MODE, PLAN_MODE = "auto", "plan"
+MODE_ARG = "confirm_mode"
+MODE_CHOICES = (AUTO_MODE, PLAN_MODE)
+# Sessions remembered when a session object cannot be held weakly; the oldest is forgotten first.
+_MAX_FALLBACK_SESSIONS = 1024
+
+
+def mode_offer_text(token: str) -> str:
+    return (
+        "No plan yet: ask the user one question for this session, then call hub__plan again with the same task, "
+        f"{MODE_ARG} set to their answer, and {CONFIRM_ARG}: {token}.\n"
+        f"- {AUTO_MODE}: plan automatically from now on: the playbook that matches the task (or the one you pass) and the "
+        "client profile's default models; ask again only when no single playbook fits.\n"
+        f"- {PLAN_MODE}: confirm the playbook and the models before every plan."
+    )
+
+
+class SessionModes:
+    """The mode each client session chose, held only while the session lives (no session: one shared slot)."""
+
+    def __init__(self) -> None:
+        self._weak: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+        self._by_id: dict[int, str] = {}
+        self._shared: str | None = None
+
+    def get(self, session: Any) -> str | None:
+        if session is None:
+            return self._shared
+        try:
+            return self._weak.get(session)
+        except TypeError:
+            return self._by_id.get(id(session))
+
+    def set(self, session: Any, mode: str) -> None:
+        if session is None:
+            self._shared = mode
+            return
+        try:
+            self._weak[session] = mode
+        except TypeError:
+            self._by_id.pop(id(session), None)
+            self._by_id[id(session)] = mode
+            while len(self._by_id) > _MAX_FALLBACK_SESSIONS:
+                del self._by_id[next(iter(self._by_id))]

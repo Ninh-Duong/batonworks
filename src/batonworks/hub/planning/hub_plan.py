@@ -85,16 +85,15 @@ class PlanningMixin:
         return replace(hints, playbook=pb, servers=servers, env=env)
 
     async def _create_plan(
-        self, arguments: dict[str, Any], request_id: str, client_name: str = "unknown",
+        self, arguments: dict[str, Any], request_id: str, client_name: str = "unknown", session: Any = None,
     ) -> CallToolResult:
         """`hub__plan`: store a new plan and return its ID, its tools, and each planned child's contract."""
         fields = {"request_id": request_id, "feature": "hub", "server": "batonworks", "tool": PLAN_TOOL}
+        # An agent of a run needs no confirmation: the Planner's workflow is the user's choice (research R2).
+        internal = self.internal_sessions.current() is not None
         try:
-            # An agent of a run needs no confirmation: the Planner's workflow is the user's choice (research R2).
-            internal = self.internal_sessions.current() is not None
-            offer, execution, playbook_confirmed = (
-                (None, None, False) if internal else self._confirm_and_execution(arguments, fields, client_name)
-            )
+            offer, execution, playbook_confirmed, arguments = self._plan_confirmation(
+                arguments, fields, client_name, session, internal)
         except PolicyRefused as exc:
             self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
             return error_result(f"Policy: {exc}")
@@ -194,22 +193,68 @@ class PlanningMixin:
             self._plans_dirty = False
             await asyncio.to_thread(self._write_plan_snapshot, path, *self._plan_write_args())
 
+    def _plan_confirmation(
+        self, arguments: dict[str, Any], fields: dict[str, Any], client_name: str, session: Any, internal: bool,
+    ) -> tuple[CallToolResult | None, SessionExecution | None, bool, dict[str, Any]]:
+        """The session's mode question, then playbook and execution confirmation; returns the arguments to plan with."""
+        if internal:
+            return None, None, False, arguments
+        gate, arguments, mode = self._session_mode_gate(arguments, fields, session)
+        if gate is not None:
+            return gate, None, False, arguments
+        return (*self._confirm_and_execution(arguments, fields, client_name, mode), arguments)
+
+    def _session_mode_gate(
+        self, arguments: dict[str, Any], fields: dict[str, Any], session: Any,
+    ) -> tuple[CallToolResult | None, dict[str, Any], str | None]:
+        """Under `confirmPlaybook = session`: ask once per session for auto or plan, and return (offer_or_error,
+        arguments, mode). In auto mode the one playbook that matches the task fills a plan that names none."""
+        task = arguments.get("task")
+        if (self.settings.policy.confirm_playbook != "session" or arguments.get("continue_from") is not None
+                or not isinstance(task, str) or not task.strip()):
+            return None, arguments, None
+        requested = arguments.get(plan_confirm.MODE_ARG)
+        rest = {key: value for key, value in arguments.items() if key != plan_confirm.MODE_ARG}
+        ask_again = requested is not None and arguments.get(plan_confirm.CONFIRM_ARG) is None
+        if requested is not None and not ask_again:
+            try:
+                offer = self.confirm_tokens.redeem(rest.pop(plan_confirm.CONFIRM_ARG), task, requested)
+                if offer.playbooks != frozenset(plan_confirm.MODE_CHOICES):
+                    raise PolicyRefused(f"'{plan_confirm.MODE_ARG}' needs the token of a mode offer.")
+            except PolicyRefused as exc:
+                self.audit.write("hub.plan.confirm_refused", level=logging.WARNING, **fields, mode="session")
+                return error_result(f"Policy: {exc}"), rest, None
+            self.confirm_modes.set(session, requested)
+        mode = None if ask_again else self.confirm_modes.get(session)
+        if mode is None:
+            token = self.confirm_tokens.issue(task, plan_confirm.MODE_CHOICES)
+            self.audit.write("hub.plan.confirm_requested", **fields, mode="session", options=len(plan_confirm.MODE_CHOICES))
+            return CallToolResult(content=[TextContent(type="text", text=plan_confirm.mode_offer_text(token))]), rest, None
+        if mode == plan_confirm.AUTO_MODE and rest.get("playbook") is None and not rest.get("servers"):
+            match = plan_confirm.single_match(task, self.playbooks)
+            if match is not None:
+                rest = {**rest, "playbook": match}
+        return None, rest, mode
+
     def _confirm_and_execution(
-        self, arguments: dict[str, Any], fields: dict[str, Any], client_name: str,
+        self, arguments: dict[str, Any], fields: dict[str, Any], client_name: str, mode: str | None = None,
     ) -> tuple[CallToolResult | None, SessionExecution | None, bool]:
         """Run playbook + session execution confirmation and return (offer_or_error, resolved_execution,
-        playbook_confirmed): the last is true when the user was asked for the playbook and answered."""
+        playbook_confirmed): the last is true when the user was asked for the playbook and answered. `mode` is the
+        session's answer under `confirmPlaybook = session`: auto asks only when no playbook fits, plan asks always."""
         profile = self._resolve_profile(arguments, client_name)
         previous = self.plans.get(arguments["continue_from"]) if arguments.get("continue_from") is not None else None
         continuing = previous is not None
         self._check_continuation_client(previous, arguments)
         task = arguments.get("task")
         valid_task = isinstance(task, str) and bool(task.strip())
-        confirm_exec = not continuing and self.settings.policy.confirm_execution == "always"
+        auto = mode == plan_confirm.AUTO_MODE
+        confirm_exec = not continuing and not auto and self.settings.policy.confirm_execution == "always"
+        setting = self.settings.policy.confirm_playbook
+        if setting == "session":
+            setting = "always" if not auto else "off" if arguments.get("playbook") or arguments.get("servers") else "ambiguous"
         # A continuation keeps the playbook of the plan it continues, so it is never asked again.
-        need_pb = valid_task and not continuing and plan_confirm.needs_confirmation(
-            self.settings.policy.confirm_playbook, task, self.playbooks,
-        )
+        need_pb = valid_task and not continuing and plan_confirm.needs_confirmation(setting, task, self.playbooks)
         need_exec = valid_task and confirm_exec and profile.has_choices
         execution: SessionExecution | None = None
         if need_pb or need_exec or (valid_task and arguments.get(plan_confirm.CONFIRM_ARG) is not None):

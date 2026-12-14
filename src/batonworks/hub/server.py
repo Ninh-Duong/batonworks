@@ -166,6 +166,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             persist_path=plan_path,
         )
         self.confirm_tokens = plan_confirm.ConfirmTokens(settings.policy.confirm_token_seconds)
+        self.confirm_modes = plan_confirm.SessionModes()
         self.playbooks: Mapping[str, Playbook] = load_playbooks() if playbooks is None else playbooks
         self.projects: Mapping[str, ProjectConfig] = projects or {}
         self.client_profiles: ClientProfileCatalog = (
@@ -376,7 +377,10 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             return await self._call_kb(params.name, arguments, request_id)
         if params.name == PLAN_TOOL:
             plan_client = client_name if self.observers else request_client_name(ctx)
-            return await self.audited(PLAN_TOOL, request_id, lambda: self._create_plan(arguments, request_id, plan_client))
+            session = getattr(ctx, "session", None)
+            return await self.audited(
+                PLAN_TOOL, request_id, lambda: self._create_plan(arguments, request_id, plan_client, session),
+            )
         if params.name == WORKFLOW_TOOL:
             return await self.audited(WORKFLOW_TOOL, request_id, lambda: self._workflow_operation(arguments, request_id))
         options = _child_options(ctx, params, self.settings.protocol.progress_heartbeat_seconds)

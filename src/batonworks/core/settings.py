@@ -181,9 +181,10 @@ class PolicySettings:
     mode: str = "enforce"
     # Plans kept in memory; the least recently used is dropped, and a call naming it must plan again.
     max_plans: int = 256
-    # Playbook confirmation (docs/usage-policy.md): always asks before every plan; ambiguous asks unless exactly one
-    # playbook matches the task; off never asks. A confirmation token lives confirm_token_seconds and is used once.
-    confirm_playbook: str = "always"
+    # Playbook confirmation (docs/usage-policy.md): session asks once per client session whether to plan automatically or
+    # to confirm each plan; always asks before every plan; ambiguous asks unless exactly one playbook matches the task;
+    # off never asks. A confirmation token lives confirm_token_seconds and is used once.
+    confirm_playbook: str = "session"
     # Execution profile confirmation: "always" confirms per-client execution mode and models on new plans; "off" uses profile defaults.
     confirm_execution: str = "always"
     confirm_token_seconds: float = 600.0
@@ -279,7 +280,7 @@ RETIRED_GROUPS = ("dashboard",)
 # Text settings and the values each accepts.
 _CHOICES = {
     ("policy", "mode"): ("enforce", "warn", "off"),
-    ("policy", "confirm_playbook"): ("always", "ambiguous", "off"),
+    ("policy", "confirm_playbook"): ("session", "always", "ambiguous", "off"),
     ("policy", "confirm_execution"): ("always", "off"),
     ("protocol", "validate_arguments"): ("off", "warn", "enforce"),
     ("protocol", "tool_exposure"): ("all", "planned"),
