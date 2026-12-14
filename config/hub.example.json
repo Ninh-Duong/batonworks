@@ -266,6 +266,21 @@
           "server": "mcp-read-source",
           "name": "source__read",
           "exposeAs": "source__read"
+        },
+        {
+          "server": "mcp-read-source",
+          "name": "source__map",
+          "exposeAs": "source__map"
+        },
+        {
+          "server": "mcp-read-source",
+          "name": "source__locate",
+          "exposeAs": "source__locate"
+        },
+        {
+          "server": "mcp-read-source",
+          "name": "source__callers",
+          "exposeAs": "source__callers"
         }
       ]
     },

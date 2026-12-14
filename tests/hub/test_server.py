@@ -249,14 +249,14 @@ class ServerCondenseHookTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Data agent", contract)  # setup.md, for people
         self.assertEqual(child_contract("no-such-child"), "")
 
-    def test_every_default_child_has_rules_skills_and_setup_and_the_read_source_write_rule_reaches_a_plan(self) -> None:
+    def test_every_default_child_has_rules_skills_and_setup_and_the_read_source_rules_reach_a_plan(self) -> None:
         from batonworks.core.config import CONTRACTS_ROOT
         from batonworks.core.rule_files import child_contract
 
         for folder in sorted(path for path in CONTRACTS_ROOT.iterdir() if path.is_dir()):
             with self.subTest(child=folder.name):
                 self.assertEqual(sorted(p.name for p in folder.glob("*.md")), ["rules.md", "setup.md", "skills.md"])
-        self.assertIn("source__register_project", child_contract("mcp-read-source").split("## Tools")[0])
+        self.assertIn("SRC-R03", child_contract("mcp-read-source").split("## Tools")[0])
 
 
 

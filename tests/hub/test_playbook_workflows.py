@@ -218,7 +218,7 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
     async def test_source_count_is_bounded_and_scope_fixed(self):
         pid = await create_plan(self.runtime, playbook="source-search", query="retry", glob="*.py")
         self.data(matches=[{"path": "app.py"}], total=200, truncated=True)
-        self.assertTrue((await self.tool(pid, "source__search", project="orders", query="other", glob="*.py")).is_error)
+        self.assertTrue((await self.tool(pid, "source__search", project="billing", query="retry", glob="*.py")).is_error)
         self.assertTrue((await self.tool(pid, "source__search", project="orders", query="retry", glob="*.cs")).is_error)
         ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="retry", glob="*.py"))
         state = await self.report(pid, "answered", ref)
@@ -226,10 +226,16 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("exact repository-wide count", state["limitations"][0])
         self.assertNotIn("500", state["limitations"][0])
 
+    async def test_one_source_plan_runs_several_queries_on_its_project(self):
+        pid = await create_plan(self.runtime, playbook="source-search", query=None)
+        self.data(matches=[{"path": "app.py"}], total=1)
+        for query in ("CreateOrder", "Retry", "PaymentFailed"):
+            self.assertFalse((await self.tool(pid, "source__search", project="orders", query=query)).is_error, query)
+        self.assertFalse((await self.tool(pid, "source__find_entry", project="orders", query="Orders")).is_error)
+
     async def test_source_entry_and_symbol_paths_unlock_reads(self):
         pid = await create_plan(self.runtime, playbook="source-search", query="CreateOrder")
         self.data(matches=[{"path": "api/orders.py", "line": 3}], total=1)
-        self.assertTrue((await self.tool(pid, "source__find_entry", project="orders", query="Other")).is_error)
         ref = self.receipt(await self.tool(pid, "source__find_entry", project="orders", query="CreateOrder"))
         await self.report(pid, "source_found", ref)
         self.data(text="CreateOrder -> Repo.save (lib/repo.py:9)")

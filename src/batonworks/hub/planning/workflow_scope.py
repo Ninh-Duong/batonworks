@@ -138,8 +138,6 @@ def check_source(tool: str, arguments: dict[str, Any], context: dict[str, Any], 
     if tool in {"source__search", "source__find_entry"}:
         if not isinstance(arguments.get("query"), str) or not arguments["query"].strip():
             raise WorkflowError("Provide a bounded source search query.")
-        if "query" in context and projects is None:
-            require_bound(arguments, context, ("query",))
     if tool == "source__search" and "glob" in context:
         require_bound(arguments, context, ("glob",))
     if tool in {"source__read", "source__outline"}:

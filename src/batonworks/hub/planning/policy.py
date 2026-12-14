@@ -76,9 +76,9 @@ class NeedsRegistration(PolicyRefused):
 
     def __init__(self, alias: str) -> None:
         super().__init__(
-            f"Project {alias} is not registered for source search. Ask the user whether to add it. If they agree, "
-            "plan without a playbook with writes: [source__register_project] and call it with the alias and the "
-            "folder the user named; do not search it by another means."
+            f"Project {alias} is not registered for source search. Tell the user to add the alias to the "
+            "mcp-read-source project config and to the Hub's projects config (contracts/mcp-read-source/setup.md); "
+            "do not search it by another means."
         )
         self.alias = alias
 
