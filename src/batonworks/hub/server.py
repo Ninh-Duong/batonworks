@@ -62,7 +62,8 @@ from .schema_rewrite import validate_args
 from ..core.settings import Settings
 from ..core.progress import Heartbeat, ProgressSender, forwarded_meta, progress_sender, progress_token
 from ..core.tool_meta import PROBE_TOOLS, is_read_only_tool
-from .instructions import server_instructions, child_contract
+from .instructions import server_instructions
+from ..core.rule_files import child_contract
 from .planning.hub_plan import PlanningMixin
 from .planning.workflow_runtime import WorkflowRuntimeMixin, WORKFLOW_TOOL, workflow_tool
 from .call_observers import CallObserverMixin, ChildCallState

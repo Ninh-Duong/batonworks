@@ -27,7 +27,7 @@ from .merge import merge_plan_arguments
 from . import confirm as plan_confirm, policy
 from .plan_store import write_snapshot
 from .policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
-from ..instructions import child_contract
+from ...core.rule_files import child_contract
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_error_summary, result_succeeded
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..core.config import SKILLS_ROOT
 from ..llm.config import AGENT_NAMES
+from .rules import reader_rules
 from .skill_file import TOOL_OUTPUT_SENTENCE, SkillFile, SkillFileError, parse_skill
 
 READERS = ("ticket", "source", "data", "runtime", "pr")
@@ -44,9 +45,15 @@ def load_roster(folder: Path = SKILLS_ROOT) -> dict[str, AgentSpec]:
         raise RosterError("; ".join(problems))
     skills = _parse_all(folder)[0]
     return {
-        name: AgentSpec(name, skill.responsibility, skill.tool_families, skill.writes, skill.inputs, skill.output, skill.body)
+        name: AgentSpec(name, skill.responsibility, skill.tool_families, skill.writes, skill.inputs, skill.output, _prompt(skill))
         for name, skill in skills.items()
     }
+
+
+def _prompt(skill: SkillFile) -> str:
+    """A reader's prompt is the rules of its child in front of its role; any other agent's is its role."""
+    rules = reader_rules(skill.tool_families)
+    return f"{rules}\n\n{skill.body}" if rules else skill.body
 
 
 def roster_problems(folder: Path = SKILLS_ROOT) -> list[str]:

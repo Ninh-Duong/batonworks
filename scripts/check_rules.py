@@ -2,7 +2,7 @@
 
 - `rules/common.md` and `contracts/<server-id>/rules.md` hold the rules, one line each: `- **LOGS-R01** MUST ...`;
 - IDs are well formed, unique and carry the prefix of their folder;
-- `Rules: <IDs>` lines in playbooks and skills name rules that exist;
+- a rule ID named in a playbook, a skill or a report standard exists;
 - no rule sentence of eight words or more is copied into a playbook, a skill or a report standard;
 - playbook and skill prose does not state a number that a child or a setting owns;
 - the common block of `docs/client-rules.md` equals `rules/common.md` (`--write` refreshes it).
@@ -24,7 +24,6 @@ PREFIXES = {
 }
 RULE_LINE = re.compile(r"^- \*\*([^*]+)\*\*(.*)$")
 ID_FORMAT = re.compile(r"^([A-Z]+)-R\d{2}$")
-REFERENCE_LINE = re.compile(r"^Rules:(.*)$")
 MIN_WORDS = 8
 READERS = ("ticket", "source", "data", "runtime", "pr")
 CHILD_FILES = ("rules.md", "skills.md", "setup.md")
@@ -79,13 +78,12 @@ def agent_files(root: Path) -> list[Path]:
 
 
 def check_references(root: Path, rules: dict[str, str]) -> list[str]:
+    """Every rule ID that a playbook, a skill or a report standard names must exist."""
     problems = []
     for path in agent_files(root):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            match = REFERENCE_LINE.match(line.strip())
-            for rule_id in re.findall(r"[A-Z]+-R\d{2}", match.group(1)) if match else ():
-                if rule_id not in rules:
-                    problems.append(f"{path.relative_to(root).as_posix()}:{number}: unknown rule {rule_id}")
+            problems += [f"{path.relative_to(root).as_posix()}:{number}: unknown rule {rule_id}"
+                         for rule_id in re.findall(r"\b[A-Z]+-R\d{2}\b", line) if rule_id not in rules]
     return problems
 
 
@@ -105,7 +103,7 @@ def check_copies(root: Path, rules: dict[str, str]) -> list[str]:
         text = normalize(path.read_text(encoding="utf-8"))
         for rule_id, rule in rules.items():
             if any(sentence in text for sentence in sentences(rule)):
-                problems.append(f"{path.relative_to(root).as_posix()} copies {rule_id}: point to it with 'Rules: {rule_id}'")
+                problems.append(f"{path.relative_to(root).as_posix()} copies {rule_id}: cite it by its ID, {rule_id}")
     return problems
 
 

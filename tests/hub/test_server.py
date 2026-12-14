@@ -239,7 +239,7 @@ class ServerCondenseHookTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[Compacted losslessly by batonworks.]", combined)
 
     def test_a_childs_contract_is_its_rules_then_its_skills_and_never_its_setup(self) -> None:
-        from batonworks.hub.instructions import child_contract
+        from batonworks.core.rule_files import child_contract
 
         contract = child_contract("mcp-sqlserver")
         self.assertTrue(contract.startswith("# SQL Server MCP rules"))
@@ -251,7 +251,7 @@ class ServerCondenseHookTest(unittest.IsolatedAsyncioTestCase):
 
     def test_every_default_child_has_rules_skills_and_setup_and_the_read_source_write_rule_reaches_a_plan(self) -> None:
         from batonworks.core.config import CONTRACTS_ROOT
-        from batonworks.hub.instructions import child_contract
+        from batonworks.core.rule_files import child_contract
 
         for folder in sorted(path for path in CONTRACTS_ROOT.iterdir() if path.is_dir()):
             with self.subTest(child=folder.name):

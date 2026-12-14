@@ -1,11 +1,11 @@
-"""Server instructions and the child contracts (`contracts/<server-id>/rules.md` and `skills.md`) that the Hub sends to clients."""
+"""Server instructions that the Hub sends to clients."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from collections.abc import Sequence
 from pathlib import Path
-from ..core.config import CONTRACTS_ROOT, HUB_ROOT
+from ..core.config import HUB_ROOT
 
 
 # Replaces the lines of the tool list section that did not fit; N is the number of lines left out.
@@ -86,16 +86,6 @@ _CONDENSED_INSTRUCTIONS = (
     "With BitNet on, hub__plan may fill playbook, servers, env, and time window from task."
 )
 _RULES_FILE = "docs/client-rules.md"
-
-
-def child_contract(server_id: str) -> str:
-    """What an agent that uses the child is told: `contracts/<server-id>/rules.md`, then `skills.md`, whole.
-
-    `setup.md` is for the person who installs the child and is never sent. An empty string when the child has no folder.
-    """
-    folder = CONTRACTS_ROOT / server_id
-    parts = [(folder / name).read_text(encoding="utf-8").rstrip("\n") for name in ("rules.md", "skills.md") if (folder / name).is_file()]
-    return "\n\n".join(parts)
 
 
 def repo_relative(path: Path) -> str:
