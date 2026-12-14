@@ -71,7 +71,7 @@
   "policy.mode": "enforce",
   "policy.repeat_after_seconds": 0.0,
   "policy.workflow_input_max_chars": 2000,
-  "policy.workflow_lock_timeout_seconds": 30.0,
+  "policy.workflow_lock_timeout_seconds": 180.0,
   "policy.workflow_max_limit": 50,
   "policy.workflow_max_receipts": 128,
   "protocol.list_changed_debounce_seconds": 1.0,

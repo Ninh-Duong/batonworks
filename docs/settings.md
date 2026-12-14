@@ -83,7 +83,7 @@ The values an operator may want to change live in one optional `settings` object
 | `policy` | `workflowInputMaxChars` | `2000` | Maximum characters per workflow context value and retained evidence anchor. |
 | `policy` | `workflowMaxReceipts` | `128` | Maximum child-call receipts in a playbook workflow; inherited plans share the same budget. |
 | `policy` | `workflowMaxLimit` | `50` | Maximum explicit row limit for workflow upstream log calls, also bounded by the playbook. |
-| `policy` | `workflowLockTimeoutSeconds` | `30` | Maximum seconds a concurrent workflow call waits on the plan's execution lock before being refused. |
+| `policy` | `workflowLockTimeoutSeconds` | `180` | Maximum seconds a concurrent workflow call waits on the plan's execution lock before being refused with reason `busy` and `retry_after`. Calls on one workflow plan run one at a time, so the wait covers the slowest holder (a batch of up to 120 s, or a ticket read, sync and read chain). |
 | `policy` | `repeatAfterSeconds` | `0` | An identical call that already succeeded is refused unless this many seconds have passed; `0` refuses every repeat, as before. |
 | `policy` | `healthCheckTools` | `jira__check_connection`, `pr__check_bitbucket_connection`, `source__check_connection`, `sql__check_connection` | Tool names treated as connection checks: allowed only after a failed call of the plan, or with `connection_checks: true`. A list of strings. |
 | `bitnet` | `port` | `8766` | llama-server port on `127.0.0.1` (`1024` to `65535`). |

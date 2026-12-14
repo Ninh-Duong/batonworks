@@ -117,7 +117,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.bitnet.full_result_max_bytes, 1024)
         self.assertEqual(Settings().protocol.tool_exposure, "all")
         self.assertIs(Settings().security.redact_results, True)
-        self.assertEqual(Settings().policy.workflow_lock_timeout_seconds, 30.0)
+        self.assertEqual(Settings().policy.workflow_lock_timeout_seconds, 180.0)
         self.assertEqual(Settings().policy.confirm_execution, "always")
         self.assertEqual(parse_settings({"policy": {"confirmExecution": "always"}}).policy.confirm_execution, "always")
         self.assertEqual(parse_settings({"policy": {"confirmExecution": "off"}}).policy.confirm_execution, "off")

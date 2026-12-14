@@ -112,9 +112,11 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.client.call_tool = slow
         task = asyncio.create_task(self.child("logs__list_ai_context_snapshots", env="dev"))
         await asyncio.wait_for(entered.wait(), 2)
-        self.assertTrue((await self.operation("finish", outcome="blocked")).is_error)
-        self.assertTrue((await self.child("logs__list_ai_context_snapshots", env="dev")).is_error)
-        self.assertTrue((await self.child("hub__batch", calls=[])).is_error)
+        for refused in (await self.operation("finish", outcome="blocked"),
+                        await self.child("logs__list_ai_context_snapshots", env="dev"),
+                        await self.child("hub__batch", calls=[])):
+            self.assertTrue(refused.is_error)
+            self.assertIn("Retry after 5 s.", refused.content[0].text)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await asyncio.wait_for(task, 2)

@@ -157,8 +157,9 @@ class PolicySettings:
     workflow_input_max_chars: int = 2000
     workflow_max_receipts: int = 128
     workflow_max_limit: int = 50
-    # Longest a concurrent workflow call waits on the plan's execution lock before being refused.
-    workflow_lock_timeout_seconds: float = 30.0
+    # Longest a concurrent workflow call waits on the plan's execution lock before being refused. Calls on one plan run one
+    # at a time, so this covers the slowest holder: a batch (120 s) or a ticket read, sync and read chain.
+    workflow_lock_timeout_seconds: float = 180.0
     # enforce: refuse calls that break the client's hub__plan; warn: run them with a warning; off: no plan needed.
     mode: str = "enforce"
     # Plans kept in memory; the least recently used is dropped, and a call naming it must plan again.
