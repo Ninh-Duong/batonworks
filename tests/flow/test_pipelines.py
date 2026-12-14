@@ -295,6 +295,16 @@ class ShippedStandardsTest(unittest.TestCase):
                 default = DEFAULTS / f"{pipeline.report_standard}.md"
                 self.assertEqual(kb_file.read_text(encoding="utf-8"), default.read_text(encoding="utf-8"))
 
+    def test_the_review_standard_defines_the_two_severity_levels_the_code_reviewer_uses(self) -> None:
+        from batonworks.agents.code_reviewer import SEVERITIES
+        from batonworks.flow.team import DEFAULTS
+
+        text = (DEFAULTS / "pr-review.md").read_text(encoding="utf-8")
+        self.assertEqual(SEVERITIES, ("blocking", "advice"))
+        for level in SEVERITIES:
+            self.assertIn(f"**{level.capitalize()}**", text)
+        self.assertNotRegex(text, r"\b(Major|Minor|Nit)\b")
+
     def test_the_four_pipelines_are_shipped_with_their_choices_and_budgets(self) -> None:
         from batonworks.core.config import PIPELINES_ROOT
 
