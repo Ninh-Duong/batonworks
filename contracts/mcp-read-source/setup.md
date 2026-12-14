@@ -2,7 +2,7 @@
 
 For the person who installs, configures or repairs this child; the Hub never sends this file to an agent. The rules are in [rules.md](rules.md) and the tools in [skills.md](skills.md).
 
-- **Repository:** sibling `../mcp-read-source` (Python 3.12+), maintained as a separate repository from `batonworks`.
+- **Repository:** sibling `../mcp-read-source` (Python 3.11+; it runs on the Hub's 3.12), maintained as a separate repository from `batonworks`.
 - **Purpose:** read-only text search and bounded file reads from repositories the user explicitly registers. It does not execute repository code or write project files.
 - **Transport:** Hub starts this child over stdio using the Hub's locked Python environment and the sibling source package. Its implementation, project-root config, and tests live in `../mcp-read-source`.
 - **Configuration:** copy the child's `config/projects.example.json` to its ignored `config/private/projects.json`; add alias-to-local-root entries there. Separately add the same alias to `config/private/projects.json` in the Hub with `default_env` and `allowed_envs`. The Hub does not need or read local repository roots. Use `uv run python scripts/private_config.py project-status` in the Hub to check aliases and environments without printing roots. The child's `env` is the name of a git branch, not a label: give each project `url`, `environments` (`{"dev": "<branch>", ...}`) and `default_env`, with one key for every entry of the Hub's `allowed_envs`. The Hub requires `env` on every `source__*` call, and a project without that key fails with `Unknown environment`; `source__check_connection` lists the declared `environments`.
