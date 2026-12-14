@@ -8,7 +8,7 @@ All tools are read-only (`readOnlyHint=true`) except `source__register_project`,
 
 | Tool | Inputs | Output / bounds |
 |---|---|---|
-| `source__check_connection` | none | `{configured_projects:[alias,…]}` |
+| `source__check_connection` | none | `{configured_projects:[alias,…], languages, environments?}`; `environments` (`{alias: {default, branches}}`) appears only for projects that declare them |
 | `source__index` | `project`, optional `force` | `{branch,commit,ai_context,files_seen,parsed,unchanged_content,removed,seeded_from_other_branch,elapsed_ms,indexed,entries}`; checks or incrementally refreshes the encrypted `ai-context/` graph. `force=true` is blocked inside playbook workflows. |
 | `source__find_entry` | `project`, `query`, optional `kind` (`http`, `grpc`, `mediatr`), `limit` (1–100, default 20) | `{matches:[{id,kind,name,handler,path,line,end_line,score}],total}` |
 | `source__trace` | `project`, `entry`, optional `max_depth`, `include_external` | Plain-text call tree (`file:start-end`, DI/gRPC/MediatR/override resolution, capped at 3,000 lines) |
