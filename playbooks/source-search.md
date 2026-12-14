@@ -20,7 +20,7 @@ Find locations, explain a bounded piece of code, or count observed matches in on
    In a large repository, narrow with `glob` (a folder or file type) first. Empty results are not a failure.
 3. **Locations or counts.** Report `answered` when the evidence is enough. A text-mode `total` counts every matching line seen, beyond `limit`; call it an observed count. When `truncated` is true or a glob limited the scan, the count is partial; never claim a repository-wide total.
 4. **Explanation.** Report `source_found`, then read in the read stage:
-   - `source__read(project, path, start_line, max_lines)`, up to 200 lines, for a path that a search, an entry lookup or a symbol read returned, or that the user gave;
+   - `source__read(project, path, start_line, max_lines)`, within the tool's `max_lines`, for a path that a search, an entry lookup or a symbol read returned, or that the user gave;
    - `source__read_symbol(project, symbol)` for one symbol's code;
    - `source__outline(project, path)` for a file's structure;
    - `source__trace(project, entry, max_depth)` for what a symbol calls (callees, as text). It shows no callers and unlocks no path: read a callee with `source__read_symbol`.

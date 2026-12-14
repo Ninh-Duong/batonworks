@@ -28,6 +28,7 @@ class PackageQcTest(unittest.TestCase):
             ["scripts/check_leaks.py"],
             ["scripts/check_code_standards.py"],
             ["scripts/check_docs.py"],
+            ["scripts/check_rules.py"],
             ["scripts/check_agents.py"],
             ["-m", "compileall", "-q", "src", "scripts", "tests"],
         ])

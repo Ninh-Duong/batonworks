@@ -76,8 +76,9 @@ class ToolProviderTest(unittest.IsolatedAsyncioTestCase):
     def test_instructions_describe_the_job_tools_only_when_a_provider_is_installed(self) -> None:
         plain = create_mcp_server(self.runtime).instructions
         with_provider = create_mcp_server(self.runtime, [_Provider("p__one")]).instructions
-        self.assertNotIn("hub__submit_issue", plain)
-        self.assertIn("hub__submit_issue", with_provider)
+        job_sentence = "Shared investigation tools:"  # the summary names the job tools only when a provider serves them
+        self.assertNotIn(job_sentence, plain)
+        self.assertIn(job_sentence, with_provider)
 
 
 if __name__ == "__main__":
