@@ -16,7 +16,7 @@ All tools are read-only (`readOnlyHint=true`). Results are one text block of com
 - `sql__run_select`: one free-form `SELECT`. Input: `database`, `query`, optional `max_rows`. Anything that is not a single SELECT is rejected before reaching the server.
 - `sql__explain_select`: estimated execution plan, not executed. Input: `database`, `query`.
 - `sql__get_object_definition`: source of a view, procedure, function or trigger. Input: `database`, `name`.
-- `sql__search_context`, `sql__get_object_context`, `sql__check_schema_drift`: search and read the child's offline schema snapshot (`ai-context/`, built by the child's command line `scan`) and compare it with the live databases. Without a snapshot, or for an object that is not in it, they return an error result; zero search matches is a success.
+- `sql__search_context`, `sql__get_object_context`, `sql__check_schema_drift`: search and read the child's offline schema snapshot (`ai-context/`, built by the child's command line `scan`) and compare it with the live databases. Without a snapshot, or for an object that is not in it, they return an error result; zero search matches is a success. `sql__check_schema_drift` takes an optional `database`; without it, it checks every allowed online database, which is slower.
 
 Bounds: rows 1-1000 (default 100), 2,000 characters per cell, 200,000 characters per response. Columns named like `password`, `token`, `secret`, `salt`, `hash`, `api_key` are returned as `***`. Check `truncated` and filter by key or date instead of reading whole tables.
 
