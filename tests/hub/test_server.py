@@ -238,14 +238,25 @@ class ServerCondenseHookTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(combined), 9500)
         self.assertIn("[Compacted losslessly by batonworks.]", combined)
 
-    def test_runtime_contract_strips_setup_sections_when_tools_heading_present(self) -> None:
-        from batonworks.hub.instructions import runtime_contract
+    def test_a_childs_contract_is_its_rules_then_its_skills_and_never_its_setup(self) -> None:
+        from batonworks.core.rule_files import child_contract
 
-        contract = runtime_contract("mcp-sqlserver")
-        self.assertIn("## Tools", contract)
-        self.assertIn("## Care", contract)
+        contract = child_contract("mcp-sqlserver")
+        self.assertTrue(contract.startswith("# SQL Server MCP rules"))
+        self.assertLess(contract.index("SQL-R01"), contract.index("## Tools"))
+        self.assertIn("sql__run_select", contract)
         self.assertNotIn("## Diagnostics", contract)
-        self.assertNotIn("Start with `sql__check_connection`", contract)
+        self.assertNotIn("Data agent", contract)  # setup.md, for people
+        self.assertEqual(child_contract("no-such-child"), "")
+
+    def test_every_default_child_has_rules_skills_and_setup_and_the_read_source_write_rule_reaches_a_plan(self) -> None:
+        from batonworks.core.config import CONTRACTS_ROOT
+        from batonworks.core.rule_files import child_contract
+
+        for folder in sorted(path for path in CONTRACTS_ROOT.iterdir() if path.is_dir()):
+            with self.subTest(child=folder.name):
+                self.assertEqual(sorted(p.name for p in folder.glob("*.md")), ["rules.md", "setup.md", "skills.md"])
+        self.assertIn("source__register_project", child_contract("mcp-read-source").split("## Tools")[0])
 
 
 
@@ -291,16 +302,8 @@ class ServerPlanAssistTest(unittest.IsolatedAsyncioTestCase):
         ev = [json.loads(line) for line in lines if "hub.plan.created" in line][0]
         self.assertEqual(ev["assist"], "off")
 
-    async def test_plan_assistant_fills_servers_env_and_window(self) -> None:
-        from datetime import UTC, datetime, timedelta
-        now = datetime.now(UTC)
-        hints = PlanHints(
-            servers=("logs-server",),
-            env="stg",
-            since=now - timedelta(hours=2),
-            until=now,
-            source="rules",
-        )
+    async def test_plan_assistant_fills_servers_and_env(self) -> None:
+        hints = PlanHints(servers=("logs-server",), env="stg", source="rules")
         self.runtime.plan_assistant = FakePlanAssistant(hints=hints)
         args = {"task": "Find error in stg", "steps": ["step 1"]}
         params = CallToolRequestParams(name="hub__plan", arguments=args)
@@ -365,7 +368,7 @@ class ServerInstructionsTest(unittest.TestCase):
         instructions = server_instructions(runtime, with_jobs=True)
         self.assertIn("Results may be condensed", instructions)
         self.assertIn("hub__get_full_result", instructions)
-        self.assertIn("With BitNet on, hub__plan may fill", instructions)
+        self.assertIn("hub__plan may fill the playbook, servers and env from clear words in the task, never a time window", instructions)
 
 
 if __name__ == "__main__":

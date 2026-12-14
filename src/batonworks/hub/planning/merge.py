@@ -1,4 +1,4 @@
-"""Merging helpers for plan arguments: missing playbook, servers, environment and time window are filled from hints."""
+"""Merging helpers for plan arguments: a missing playbook, servers or environment is filled from hints."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -8,9 +8,9 @@ from ...core.extensions import PlanHints
 
 
 def merge_plan_arguments(arguments: Mapping[str, Any], hints: PlanHints | None) -> tuple[dict[str, Any], bool]:
-    """Copy of arguments with missing playbook/servers/env/since/until filled from hints; (merged, used_any).
+    """Copy of arguments with a missing playbook, servers or env filled from hints; (merged, used_any).
 
-    Never overwrites a key the caller gave. Never adds servers when the caller gave a playbook.
+    Never overwrites a key the caller gave. Never adds servers when the caller gave a playbook. Never fills a time window.
     """
     merged = dict(arguments)
     if hints is None:
@@ -27,11 +27,6 @@ def merge_plan_arguments(arguments: Mapping[str, Any], hints: PlanHints | None) 
 
     if "env" not in merged and hints.env is not None:
         merged["env"] = hints.env
-        used = True
-
-    if "since" not in merged and "until" not in merged and hints.since is not None and hints.until is not None:
-        merged["since"] = hints.since.isoformat()
-        merged["until"] = hints.until.isoformat()
         used = True
 
     return merged, used

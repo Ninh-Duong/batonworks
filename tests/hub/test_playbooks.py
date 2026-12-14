@@ -124,6 +124,19 @@ class RepositoryPlaybooksTest(unittest.TestCase):
             with self.subTest(playbook.id):
                 self.assertEqual(playbook.body.count("# Playbook standard"), 1)
 
+    def test_the_shared_standard_points_to_the_report_standard_instead_of_defining_shapes(self) -> None:
+        standard = (HUB_ROOT / "playbooks" / "shared" / "playbook-standard.md").read_text(encoding="utf-8")
+        for name in ("investigation", "pr-review"):
+            self.assertIn(f"kb/standards/{name}.md", standard)
+            self.assertTrue((HUB_ROOT / "kb" / "standards" / f"{name}.md").is_file())
+        self.assertIn("**Blocking** and **Advice**", standard)
+        self.assertNotRegex(standard, r"\b(Major|Minor|Nit)\b|Conventional Comments|nitpick")
+
+    def test_every_shipped_playbook_cites_rules_by_id(self) -> None:
+        for playbook in load_playbooks().values():
+            with self.subTest(playbook.id):
+                self.assertRegex(playbook.body, r"\((?:[A-Z]+-R\d{2},? ?)+\)")
+
 
 ANSWER_SHAPE = r"Use the \*\*(Investigation|Review|Requirements)\*\* answer of the playbook standard"
 

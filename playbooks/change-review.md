@@ -18,15 +18,15 @@ Review uncommitted workspace changes (or a new feature) across the confirmed BE,
    - `git ls-files --others --exclude-standard` for new untracked files (read them whole);
    - `git diff <base>...HEAD` instead, when the user names a base branch.
    List deleted files separately. Build `changed_paths` as comma-separated POSIX paths relative to the **registered alias root** (not the git root in a monorepo). Never include absolute paths, secrets or private configuration files.
-2. **Optional ticket.** With an `issue_key` (and optional `related_issue_keys`) the workflow starts at `ticket`: `jira__read_ticket(issue_key)`, listed attachments with `jira__read_asset`. On `cache_missing` or `cache_stale`, ask permission for `jira__sync_ticket` (`force=false`), continue with `continue_from`, report `refreshed` and read again. Report `ticket_reviewed`. Without a key the workflow starts at `impact_scan`.
+2. **Optional ticket.** With an `issue_key` (and optional `related_issue_keys`) the workflow starts at `ticket`: `jira__read_ticket(issue_key)`, listed attachments with `jira__read_asset` (JIRA-R01, JIRA-R03). The Hub syncs a never-synced ticket once inside the read; say that the encrypted cache was written (COMMON-R07). If that sync failed, report `cache_missing`; report `cache_stale` only when the user says the ticket changed or asks for a refresh (JIRA-R02). Then continue with `jira__sync_ticket` in `writes`, report `refreshed` and read again. Report `ticket_reviewed`. Without a key the workflow starts at `impact_scan`.
 3. **Bind the scope.** At least one source alias (`be_project`, `db_project`, `fe_project` from `status.source_choices`) and `changed_paths`. Both lock at the first `source__*` call; widening needs a new plan.
 4. **Impact scan (`impact_scan`).**
    - Inspect every changed and new symbol with `source__outline(project, path)` or `source__read` on `changed_paths`.
-   - **Callers** of each modified function, method, stored procedure or endpoint: bounded `source__search(project, query, glob, limit)` with `mode: "symbol"`, then `mode: "text"` for SQL, route, reflection or dynamic references, in every selected alias. Read caller sites with `source__read` or `source__read_symbol` and judge signature, contract, null, exception and behavior changes. Caller coverage from search is bounded; say so.
-   - **Downstream:** `source__trace(project, entry)` lists the callees of a changed symbol as text; read them with `source__read_symbol`.
+   - **Callers** of each modified function, method, stored procedure or endpoint: bounded `source__search(project, query, glob, limit)` with `mode: "symbol"`, then `mode: "text"` for SQL, route, reflection or dynamic references, in every selected alias. Read caller sites with `source__read` or `source__read_symbol` and judge signature, contract, null, exception and behavior changes (SRC-R02).
+   - **Downstream:** `source__trace(project, entry)` lists the callees of a changed symbol; read them with `source__read_symbol`.
    - **New functions:** search for equivalent helpers (`source__search`, `source__find_entry`, `source__outline` in related modules) and explain why reuse was or was not possible.
    - **Tests:** search the test folders of each alias for every changed and new symbol; record the tests found and the missing ones.
-   - `source__index(project)` only for a freshness check, never `force=true`.
+   - `source__index(project)` only for a freshness check (COMMON-R07).
    - Read evidence from every selected alias, then report `impact_analyzed`.
 5. **Gate 1 (`confirm_risks`).** Present the Gate 1 report, **stop and wait** for the requester. After the answer, report `risks_confirmed` (or `risks_confirmed_ready` only when the user skips `/ponytail`).
 6. **Gate 2 (`ponytail_check`).** Re-read the changed code against `/ponytail`: remove dead or speculative code, reuse the standard library or existing helpers, fewer lines and less indirection, no needless dependencies, while keeping every security boundary and requested requirement. Report `ponytail_complete`, then finish.
@@ -50,8 +50,8 @@ Use the **Review** answer of the playbook standard, in two reports.
 ## Never
 
 - Edit workspace files or apply `/ponytail` proposals before the user confirms them.
-- Claim complete caller coverage from bounded searches, or present `source__trace` callees as callers; `source__callers` is not exposed.
-- Pass `force=true` to `source__index`, read unselected repositories, or report secrets or absolute paths.
+- Claim complete caller coverage from bounded searches, or present `source__trace` callees as callers (SRC-R02, COMMON-R15).
+- Pass `force=true` to `source__index` (COMMON-R07), read unselected repositories, or report secrets or absolute paths (COMMON-R11).
 
 ## Workflow definition
 
@@ -70,6 +70,7 @@ Use the **Review** answer of the playbook standard, in two reports.
         "jira__read_ticket",
         "jira__read_asset"
       ],
+      "auto_sync_missing": true,
       "requires": [
         "issue_key"
       ],

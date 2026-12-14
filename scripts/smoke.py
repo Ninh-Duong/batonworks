@@ -254,7 +254,7 @@ def _print_summary(lines: list[tuple[str, str, str]], enabled: list[str]) -> Non
         print(f"{name:<{width}}  {state}  {reason}")
     warned = [name for name, state, _ in lines if state == "WARN"]
     for name in warned:
-        print(f"WARN {name}: fill in its account or project folders in ../{name} (see contracts/{name}.md).")
+        print(f"WARN {name}: fill in its account or project folders in ../{name} (see contracts/{name}/setup.md).")
     if warned:
         print("Account values are typed only in each child's own repository, never into an AI chat.")
     if any(state == "FAIL" for _, state, _ in lines):

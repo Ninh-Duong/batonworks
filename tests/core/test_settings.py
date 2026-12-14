@@ -22,7 +22,10 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(Settings().jobs.max_window_hours, 168)
         self.assertEqual(Settings().bitnet.port, 8766)
         self.assertEqual(Settings().bitnet.condense_min_chars, 9000)
-        self.assertEqual(Settings().batch.max_per_child, 8)
+        self.assertEqual((Settings().children.max_concurrent_calls, Settings().children.probe_timeout_seconds), (4, 15.0))
+        self.assertEqual(Settings().protocol.progress_heartbeat_seconds, 5.0)
+        self.assertEqual(Settings().flow.planner_timeout_seconds, 90.0)
+        self.assertEqual(Settings().bridge.read_timeout_seconds, 360.0)
         self.assertEqual(Settings().batch.pack_chars, 9500)
 
     def test_browser_pairing_settings_are_removed(self) -> None:
@@ -117,7 +120,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.bitnet.full_result_max_bytes, 1024)
         self.assertEqual(Settings().protocol.tool_exposure, "all")
         self.assertIs(Settings().security.redact_results, True)
-        self.assertEqual(Settings().policy.workflow_lock_timeout_seconds, 30.0)
+        self.assertEqual(Settings().policy.workflow_lock_timeout_seconds, 180.0)
         self.assertEqual(Settings().policy.confirm_execution, "always")
         self.assertEqual(parse_settings({"policy": {"confirmExecution": "always"}}).policy.confirm_execution, "always")
         self.assertEqual(parse_settings({"policy": {"confirmExecution": "off"}}).policy.confirm_execution, "off")
@@ -138,8 +141,13 @@ class SettingsTest(unittest.TestCase):
                 "policy": {"workflowLockTimeoutSeconds": 0},
             },
             "settings.protocol.toolsListTtlMs must be at least 0": {"protocol": {"toolsListTtlMs": -1}},
+            "settings.protocol.progressHeartbeatSeconds must be at least 0": {"protocol": {"progressHeartbeatSeconds": -1}},
             "settings.policy.repeatAfterSeconds must be at least 0": {"policy": {"repeatAfterSeconds": -0.5}},
             "settings.children.startupWaitSeconds must be positive": {"children": {"startupWaitSeconds": 0}},
+            "settings.flow.plannerTimeoutSeconds must be positive": {"flow": {"plannerTimeoutSeconds": 0}},
+            "settings.bridge.readTimeoutSeconds must be positive": {"bridge": {"readTimeoutSeconds": 0}},
+            "settings.children.maxConcurrentCalls must be positive": {"children": {"maxConcurrentCalls": 0}},
+            "settings.children.probeTimeoutSeconds must be positive": {"children": {"probeTimeoutSeconds": 0}},
             "settings.bridge.connectTimeoutSeconds must be a number": {"bridge": {"connectTimeoutSeconds": "60"}},
         }
         for message, raw in cases.items():

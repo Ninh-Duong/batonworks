@@ -149,6 +149,8 @@ class ToolsTest(JobCase):
         self.assertEqual(sorted(tools), ["hub__cancel_job", "hub__get_job", "hub__get_job_detail", "hub__list_projects", "hub__provide_job_input", "hub__submit_issue"])
         for tool in tools.values():
             self.assertFalse(tool.input_schema["additionalProperties"], tool.name)
+        for name in ("hub__submit_issue", "hub__provide_job_input"):  # the project's allowed environments decide, not a fixed list
+            self.assertEqual(tools[name].input_schema["properties"]["env"], {"type": "string"}, name)
         self.assertEqual(tools["hub__submit_issue"].input_schema["required"], ["project", "question"])
         self.assertIn(f"At most {JobSettings().max_active} investigations run at once", tools["hub__submit_issue"].description)
         self.assertEqual({name: tool.annotations.read_only_hint for name, tool in tools.items()},

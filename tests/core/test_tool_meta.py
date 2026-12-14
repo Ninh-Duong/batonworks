@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from batonworks.core.tool_meta import CACHE_SYNC_TOOLS, FORCING_ARGUMENT, forces_a_sync, is_read_only_tool, may_read_in_a_run
+from batonworks.core.tool_meta import (
+    CACHE_SYNC_TOOLS, CONTINUE_REFRESH_TOOLS, forces_a_sync, is_read_only_tool, may_read_in_a_run,
+)
 
 
 class IsReadOnlyToolTest(unittest.TestCase):
@@ -35,22 +37,22 @@ class CacheSyncToolsTest(unittest.TestCase):
         bulk = {"name": "pr__sync_my_open_prs", "annotations": {"readOnlyHint": False}}
         self.assertEqual([may_read_in_a_run(tool) for tool in (read_only, sync, export, bulk)], [True, True, False, False])
 
-    def test_a_forced_sync_is_any_value_but_false(self) -> None:
-        for arguments in (None, {}, {"issue_key": "EX-1"}, {"force": False}):
+    def test_a_forced_sync_is_any_value_but_false_of_force_or_refresh(self) -> None:
+        for arguments in (None, {}, {"issue_key": "EX-1"}, {"force": False}, {"refresh": False}):
             with self.subTest(arguments=arguments):
-                self.assertFalse(forces_a_sync("jira__sync_ticket", arguments))
-        for force in (True, "true", 1):
-            with self.subTest(force=force):
-                self.assertTrue(forces_a_sync("jira__sync_ticket", {"force": force}))
-        self.assertTrue(forces_a_sync("pr__get_pr_context_pack", {"refresh": True}))
-        self.assertFalse(forces_a_sync("pr__get_pr_context_pack", {"refresh": False}))
-        self.assertFalse(forces_a_sync("pr__get_pr_file_changes", {"refresh": True}))  # that tool has no forcing argument
+                self.assertFalse(forces_a_sync(arguments))
+        for arguments in ({"force": True}, {"force": "true"}, {"force": 1}, {"refresh": True}):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(forces_a_sync(arguments))
 
     def test_cache_sync_names_match_exposed_tool_names(self) -> None:
         hub = json.loads((Path(__file__).resolve().parents[2] / "config" / "hub.example.json").read_text(encoding="utf-8"))
         exposed = {tool["exposeAs"] for feature in hub["features"].values() for tool in feature["tools"]}
         self.assertLessEqual(CACHE_SYNC_TOOLS, exposed)
-        self.assertLessEqual(set(FORCING_ARGUMENT), CACHE_SYNC_TOOLS)
+
+    def test_a_continuation_may_add_the_cache_syncs_and_the_freshness_probe_an_agent_never_gets(self) -> None:
+        self.assertEqual(CONTINUE_REFRESH_TOOLS, CACHE_SYNC_TOOLS | {"pr__get_pr_sync_status"})
+        self.assertNotIn("pr__get_pr_sync_status", CACHE_SYNC_TOOLS)
 
 
 if __name__ == "__main__":

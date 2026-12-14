@@ -14,13 +14,16 @@ from mcp.types import CallToolResult, TextContent, Tool
 
 from . import policy
 from .workflow import WorkflowError
-from .workflow_scope import result_observations, error_kind
+from .workflow_scope import WorkflowBusy, result_observations, error_kind
 from ..batch import parse_calls, BatchRefused
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_succeeded
 
 WORKFLOW_TOOL = "hub__workflow"
 WORKFLOW_META = "batonworks/workflow"
+# Seconds a client is told to wait before it tries again after a `busy` refusal.
+RETRY_AFTER_SECONDS = 5
+_BUSY = "Calls are active; wait before another request."
 _SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -71,7 +74,7 @@ class WorkflowRuntimeMixin:
             elif action == "provide_input":
                 policy.provide_workflow_input(plan, arguments.get("inputs", {}), self._workflow_catalog())
         except (WorkflowError, policy.PolicyRefused) as exc:
-            return self._workflow_refusal(workflow, str(exc), request_id)
+            return self._workflow_refusal(workflow, exc, request_id)
         if action != "status":
             metrics = workflow.status()
             self.audit.write("hub.workflow.updated", request_id=request_id, action=action, stage=workflow.stage,
@@ -136,16 +139,20 @@ class WorkflowRuntimeMixin:
                     clean = policy.split_plan_id(arguments)[1]
                     self._check_workflow_call(plan, name, clean)
                 except WorkflowError as exc:
-                    return self._workflow_refusal(workflow, str(exc), request_id)
+                    return self._workflow_refusal(workflow, exc, request_id)
                 result = await self._call_planned_core(name, arguments, request_id, client_name, options)
                 return self._workflow_result(plan, result)
         except TimeoutError:
-            return self._workflow_refusal(workflow, "Calls are active; wait before another request.", request_id)
+            return self._workflow_refusal(workflow, WorkflowBusy(_BUSY), request_id)
 
-    def _workflow_refusal(self, workflow: Any, message: str, request_id: str) -> CallToolResult:
+    def _workflow_refusal(self, workflow: Any, error: Exception, request_id: str) -> CallToolResult:
+        """A refusal: `busy` when a call is running (try again in `RETRY_AFTER_SECONDS`), otherwise `policy`."""
         workflow.refusals += 1
-        self.audit.write("hub.workflow.refused", request_id=request_id, stage=workflow.stage)
-        return error_result(f"Policy: {message}")
+        busy = isinstance(error, WorkflowBusy)
+        extra = {"retry_after": RETRY_AFTER_SECONDS} if busy else {}
+        self.audit.write("hub.workflow.refused", request_id=request_id, stage=workflow.stage,
+                         reason="busy" if busy else "policy", **extra)
+        return error_result(f"Policy: {error}" + (f" Retry after {RETRY_AFTER_SECONDS} s." if busy else ""))
 
     def _check_workflow_call(self, plan: Any, name: str, arguments: dict[str, Any]) -> None:
         if name == FULL_RESULT_TOOL:
@@ -158,10 +165,11 @@ class WorkflowRuntimeMixin:
             raise WorkflowError(violation.message)
         plan.workflow.check(name, arguments)
 
-    async def _call_batch(self, arguments: dict[str, Any], request_id: str, client_name: str) -> CallToolResult:
+    async def _call_batch(self, arguments: dict[str, Any], request_id: str, client_name: str,
+                          options: Any = None) -> CallToolResult:
         plan = self.plans.get(arguments.get(policy.PLAN_ID_ARG))
         if plan is None or plan.workflow is None or self.policy_mode != "enforce":
-            return await self._call_batch_core(arguments, request_id, client_name)
+            return await self._call_batch_core(arguments, request_id, client_name, options)
         workflow = plan.workflow
         try:
             async with self._acquire_workflow_lock(workflow):
@@ -175,10 +183,10 @@ class WorkflowRuntimeMixin:
                     for call in calls:
                         self._check_workflow_call(plan, call.tool, policy.split_plan_id(call.arguments)[1])
                 except (WorkflowError, BatchRefused) as exc:
-                    return self._workflow_refusal(workflow, str(exc), request_id)
-                return await self._call_batch_core(arguments, request_id, client_name)
+                    return self._workflow_refusal(workflow, exc, request_id)
+                return await self._call_batch_core(arguments, request_id, client_name, options)
         except TimeoutError:
-            return self._workflow_refusal(workflow, "Calls are active; wait before another request.", request_id)
+            return self._workflow_refusal(workflow, WorkflowBusy(_BUSY), request_id)
 
     async def _workflow_child_call(self, plan: Any, name: str, arguments: dict[str, Any],
                                    request_id: str, client_name: str, options: Any = None) -> CallToolResult:

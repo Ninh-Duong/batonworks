@@ -347,12 +347,11 @@ class LaunchFileTest(_AuditCase):
 
 
     def test_bitnet_contracts_are_frozen(self) -> None:
-        from datetime import UTC, datetime
         from dataclasses import FrozenInstanceError
         from batonworks.core.extensions import BITNET, KNOWN_EXTENSIONS, PlanContext, PlanHints, Condensed
 
         self.assertIn(BITNET, KNOWN_EXTENSIONS)
-        ctx = PlanContext(task="t", playbooks={}, servers=(), envs=(), now=datetime.now(UTC))
+        ctx = PlanContext(task="t", playbooks={}, servers=(), envs=())
         with self.assertRaises(FrozenInstanceError):
             ctx.task = "changed"  # type: ignore[misc]
         hints = PlanHints()

@@ -37,9 +37,10 @@ Each result is headed `[i] <tool>: ok|error (<ms> ms)`. The `hub_plan_id` comes 
 - **Result shape is kept.** A batch item whose tool declares an `outputSchema`, returns `structuredContent`, or returns a non-text block is not condensed or compacted, and each item's argument check runs as for a direct call (`tool.arguments.invalid` in `warn` or `enforce` mode; `enforce` rejects invalid arguments before calling the child).
 - **Limits come from [settings](settings.md):**
   - `settings.batch.maxCalls` (8): the most calls in one batch;
-  - `maxPerChild` (8): the most calls one child serves at the same time;
   - `timeoutSeconds` (120): the time the whole batch may take;
   - `packChars` (9500): combined output budget before large items are compacted structurally.
+- **A batch reports progress** to a client that sent a progress token: one notification as each call ends (`<tool> finished, <n> left`), and a heartbeat every `protocol.progressHeartbeatSeconds` (5) while nothing has ended. Single child calls get the same heartbeat.
+- **One child serves a limited number of calls at once**, for a batch and for single calls alike: `settings.children.maxConcurrentCalls` (4). A call over the limit waits for a slot, and the child's own timeout starts when it gets one. A call that waits as long as the child's call timeout is refused with `error_type=QueueTimeout`. (`batch.maxPerChild` was replaced by this setting; a config that still holds it loads with a warning.)
 
 Clients learn to use it from the Hub's server instructions and the client rules ("Batch independent reads"). See [security-and-logging.md](security-and-logging.md) for its audit events.
 

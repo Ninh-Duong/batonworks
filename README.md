@@ -39,7 +39,7 @@ Use your configured project aliases in the examples below. Specify a timezone fo
 
 Or `baton "read ticket AB-123 and analyze it for me"` in a terminal. A team of agents reads the ticket and the code, compares them, and writes a report in your own format (`kb/standards/ticket-analysis.md`), citing evidence. It then asks what you want to do next. A read-only run needs no approval; it asks only for what it cannot find (project, environment, log time). See [agents and pipelines](docs/agents-and-pipelines.md); each agent needs a model in `config/private/agents.json`.
 
-`/batonworks` also investigates a failure (`/batonworks why did request <REQUEST_ID> fail in <PROJECT_ALIAS> stg`) and reviews a pull request (`/batonworks review <PR_URL>`): the Planner picks the `investigate` or the `review-pr` pipeline, and the report follows `kb/standards/investigation.md` or `kb/standards/pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
+`/batonworks` routes by what you give it, with one owner for each intent (the table in the [client rules](docs/client-rules.md)): a request ID, a service name, a Jira bug, a ticket review, a code search or git changes run the playbook of that name, as in the table above. An open question, a ticket to analyze or implement, and a pull request (`/batonworks review <PR_URL>`) run a flow, where the Planner picks the `investigate`, `analyze-ticket` or `review-pr` pipeline and the report follows `kb/standards/investigation.md`, `ticket-analysis.md` or `pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
 
 ### Implement a ticket
 
@@ -141,7 +141,7 @@ Use **Check updates**, **Update** and **Retry** in batonworks Status for upgrade
 | Folder | What it holds |
 |---|---|
 | `src/batonworks/` | The code, in parts: `core`, `llm`, `hub` (the gateway), `agents`, `flow`, `runners`, `ops`, `app`, and `desktop`. See [architecture](docs/architecture.md) for what each part may import |
-| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules |
+| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules, skills and setup |
 | `config/` | Configuration templates; your own values go in `config/private/` (never committed) |
 | `scripts/` | Setup, `batonctl`, and the quality checks |
 | `tests/` | Offline unit tests, one folder per part |

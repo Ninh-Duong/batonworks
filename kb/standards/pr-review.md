@@ -12,7 +12,7 @@ Two to four sentences: what the pull request changes and whether the diff looks 
 
 ## Findings
 
-Blocking findings first, then advice. For each: the file and line, the impact, and a suggested fix. No findings is not proof that the change is safe: say what was and was not read.
+Blocking findings first, then advice. Mark each finding **Blocking** (a defect that must be fixed before the change is merged: wrong behavior, data loss, a security hole or a broken contract) or **Advice** (a suggestion that never blocks: a missing test for changed behavior, maintainability, clarity or style). For each: the file and line, the impact, and a suggested fix. No findings is not proof that the change is safe: say what was and was not read.
 
 ## Does it match the ticket
 
@@ -20,7 +20,7 @@ How the diff compares with the Jira ticket's requirements when a ticket took par
 
 ## Review coverage and limits
 
-Which files and diff pages were read, which were skipped or truncated, and what a budget or a missing tool kept out of the review.
+Which files and diff pages were read, which were skipped or truncated, and what a budget or a missing tool kept out of the review. Add the build status and the tests that the change adds, changes or lacks, when they are known.
 
 ## Questions and next steps
 

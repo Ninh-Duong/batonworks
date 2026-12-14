@@ -157,6 +157,28 @@ class ChangeReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.op(pid, "finish", outcome="supported", refs=[be_ref, db_ref])).is_error)
         self.assertFalse((await self.op(pid, "finish", outcome="supported", refs=[be_ref, db_ref, rel_ref])).is_error)
 
+    async def test_a_never_synced_ticket_is_synced_once_by_the_hub_like_the_other_playbooks(self) -> None:
+        pid = await self.start(issue_key="EX-456", be_project="backend", changed_paths="src/svc.cs")
+        missing = CallToolResult(content=[TextContent(type="text", text="EX-456 has no synced 'ticket.md'. Call jira_sync_ticket first.")], is_error=True)
+        ok = CallToolResult(content=[TextContent(type="text", text="synced")])
+        ticket = CallToolResult(content=[TextContent(type="text", text="Feature ticket requirements")])
+        self.client.queue = [missing, ok, ticket]
+        ref = self.ref(await self.tool(pid, "jira__read_ticket", issue_key="EX-456"))
+        self.assertEqual([name for name, _ in self.client.calls], ["read_ticket", "sync_ticket", "read_ticket"])
+        self.assertEqual(self.client.calls[1][1], {"issue_key": "EX-456", "force": False})
+        state = json.loads((await self.op(pid, "report", decision="ticket_reviewed", refs=[ref])).content[0].text)
+        self.assertEqual(state["active_stage"], "impact_scan")
+
+    async def test_a_failed_auto_sync_in_change_review_is_not_retried(self) -> None:
+        pid = await self.start(issue_key="EX-456", be_project="backend", changed_paths="src/svc.cs")
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Ticket not cached")], is_error=True)
+        result = await self.tool(pid, "jira__read_ticket", issue_key="EX-456")
+        self.assertTrue(result.is_error)
+        self.assertEqual([name for name, _ in self.client.calls], ["read_ticket", "sync_ticket"])
+        again = await self.op(pid, "report", decision="cache_missing", refs=[result.meta[WORKFLOW_META]["receipt_id"]])
+        self.assertFalse(again.is_error, again.content)
+        self.assertEqual(json.loads(again.content[0].text)["active_stage"], "refresh")
+
     async def test_changed_paths_refused_in_non_change_review_playbooks(self) -> None:
         refused_plan = await call(self.runtime, "hub__plan", {
             "task": "Search code", "playbook": "source-search", "project": "backend",
@@ -174,6 +196,8 @@ class ChangeReviewContractAndRoutingTest(unittest.IsolatedAsyncioTestCase):
         book = load_playbooks()["change-review"]
         self.assertTrue(book.workflow.multi_source)
         self.assertTrue(book.workflow.multi_ticket)
+        self.assertTrue(book.workflow.nodes["ticket"]["auto_sync_missing"])
+        self.assertIn("jira__sync_ticket", book.tools)
         self.assertIn("source__trace", book.tools)
         self.assertNotIn("sql__run_select", book.tools)
         for phrase in ("Shared-caller impact analysis", "New function vs. existing codebase audit",

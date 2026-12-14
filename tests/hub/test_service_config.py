@@ -82,6 +82,47 @@ class ServiceConfigTest(unittest.TestCase):
                     load_service_config(path=path, private_root=private_root, create=False)
 
 
+class BridgeBlockTest(unittest.TestCase):
+    """The bridge does not load the Hub config, so the service writes its bridge settings into service.json."""
+
+    TOKEN = "test-token-value-long-enough-for-validation-12345"
+
+    def file(self, directory: str, **extra) -> Path:
+        path = Path(directory) / "service.json"
+        path.write_text(json.dumps({"version": 1, "host": "127.0.0.1", "port": 8765, "token": self.TOKEN, **extra}), encoding="utf-8")
+        return path
+
+    def test_the_service_writes_the_settings_and_the_bridge_reads_them(self) -> None:
+        from batonworks.core.settings import BridgeSettings
+        from batonworks.hub.service_config import load_service_config
+
+        tuned = BridgeSettings(presence_retry_seconds=2.0, connect_timeout_seconds=30.0, read_timeout_seconds=111.0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "service.json"
+            load_service_config(path=path, private_root=directory, bridge=tuned)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["bridge"]["read_timeout_seconds"], 111.0)
+            self.assertEqual(load_service_config(path=path, private_root=directory, create=False).bridge, tuned)
+            again = BridgeSettings(read_timeout_seconds=222.0)  # a changed setting reaches the file at the next start
+            self.assertEqual(load_service_config(path=path, private_root=directory, bridge=again).bridge, again)
+
+    def test_a_file_without_the_block_gives_the_defaults(self) -> None:
+        from batonworks.core.settings import BridgeSettings
+        from batonworks.hub.service_config import load_service_config
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.file(directory)
+            self.assertEqual(load_service_config(path=path, private_root=directory, create=False).bridge, BridgeSettings())
+
+    def test_bad_values_are_refused(self) -> None:
+        from batonworks.hub.service_config import ServiceConfigError, load_service_config
+
+        for bad in ({"read_timeout_seconds": 0}, {"read_timeout_seconds": "60"}, {"connect_timeout_seconds": True}, "x", {"presence_retry_seconds": -1}):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:
+                path = self.file(directory, bridge=bad)
+                with self.assertRaises(ServiceConfigError):
+                    load_service_config(path=path, private_root=directory, create=False)
+
+
 class ConnectionFileTest(unittest.TestCase):
     """The file the Hub writes so the desktop app finds it without reading config/private/."""
 

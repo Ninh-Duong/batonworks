@@ -129,7 +129,7 @@ class _State:
             validate_tool_call(call, self.tools)
         except LoopError as error:
             return Exchange(call.call_id, "", _ERROR_NOTE.format(error=error)), None
-        if forces_a_sync(call.name, call.arguments):
+        if forces_a_sync(call.arguments):
             return Exchange(call.call_id, "", _ERROR_NOTE.format(error=_FORCED)), None
         counted = not call.name.startswith(KB_PREFIX)
         if counted:

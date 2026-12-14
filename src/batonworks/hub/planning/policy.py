@@ -49,7 +49,7 @@ from mcp.types import Tool
 from .playbooks import Playbook
 from ...core.client_profiles import SessionExecution
 from ...core.projects import LogTarget, ProjectConfig, SqlTarget
-from ...core.tool_meta import cache_key
+from ...core.tool_meta import CONTINUE_REFRESH_TOOLS, cache_key
 # Re-exported: server.py and the tests use policy.PLAN_ID_ARG and policy.with_plan_id.
 from ..schema_rewrite import PLAN_ID_ARG as PLAN_ID_ARG, with_plan_id as with_plan_id
 from ...core.settings import PolicySettings
@@ -332,9 +332,7 @@ class PlanBook:
         if not previous.writes <= plan.writes:
             raise PolicyRefused("Continuation may only add cache-refresh write permissions.")
         added = plan.writes - previous.writes
-        allowed = {"jira__sync_ticket", "pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes",
-                   "pr__get_pr_file_context", "pr__get_pr_comments", "pr__get_pr_comment", "pr__get_pr_sync_status"}
-        if not added or added - allowed:
+        if not added or added - CONTINUE_REFRESH_TOOLS:
             raise PolicyRefused("Continuation must add only explicitly permitted cache-refresh tools.")
         plan.workflow = copy.copy(old)
         plan.workflow.lock = asyncio.Lock()

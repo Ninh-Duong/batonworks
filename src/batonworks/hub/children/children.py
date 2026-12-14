@@ -69,6 +69,10 @@ class ChildUnavailable(RuntimeError):
     """A routed call reached a child that has no live session (connecting or reconnecting)."""
 
 
+class ChildBusy(RuntimeError):
+    """A call waited for a free slot of its child for as long as the child's own call timeout, and gave up."""
+
+
 @dataclass(frozen=True)
 class Backoff:
     """Reconnect delays: `initial` seconds, doubled after each failed attempt, at most `maximum`.

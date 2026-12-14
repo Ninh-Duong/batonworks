@@ -17,7 +17,7 @@ playbooks/
   source-search.md     # Search a registered source repository
   change-review.md     # Review local git changes, caller impact, duplicates, and /ponytail
   shared/
-    playbook-standard.md  # Evidence, outcomes, confidence, severity and answer shapes for every playbook
+    playbook-standard.md  # Evidence, outcomes and confidence for every playbook; points to kb/standards/ for the answer shapes and severity
 ```
 
 At startup, the Hub loads each Markdown definition in this directory (not its subfolders) and skips README.md. It builds the playbook choices for `hub__plan` from each file's `id` and `when`, and appends `shared/playbook-standard.md` once to every playbook body, after `includes` are merged, so every plan answer carries it. The catalog is for navigation, not a second runtime configuration. Use `includes` to reuse another playbook's definition instead of copying it.
@@ -62,8 +62,11 @@ After the frontmatter, write for the agent with these `##` sections, in this ord
 Rules for the text:
 
 - Keep it short: every plan answer and every continuation carries the whole body plus the standard. Do not repeat what `shared/playbook-standard.md` says.
-- Describe each tool as it behaves (its contract in `contracts/`). Do not state a number that a child owns, such as a file-scan limit; rely on the returned `truncated` and `total`.
-- `source__trace(project, entry)` lists callees as text; callers come from bounded `source__search`.
+- Cite a rule by its ID and never repeat it. Every rule has one home and one ID: `COMMON-Rnn` in [rules/common.md](../rules/common.md), and `LOGS`, `JIRA`, `PR`, `SRC` or `SQL` with `-Rnn` in `contracts/<server-id>/rules.md` ([rules/README.md](../rules/README.md)). The Hub sends the common rules and each planned child's rules with the plan, so a step that needs one writes its ID in parentheses, such as `(LOGS-R02)`, and keeps only what is specific to the playbook: the tool inputs, the decision to report and the stop condition. A `Never` bullet that restates a rule becomes a short pointer to its ID.
+- State no number a child owns, such as a row, line or file cap or a scan limit: write "the limit of the tool" and rely on the returned `truncated` and `total`. A playbook may name its own `max_limit` in the frontmatter and its stage limits in the `workflow` block, because the Hub enforces them.
+- `scripts/check_rules.py` (run by `package_qc.py`) fails on an unknown rule ID, on a rule sentence copied into a playbook or the playbook standard, and on a number a child owns in the prose.
+- Describe each tool as it behaves (its `skills.md` in `contracts/<server-id>/`).
+- The answer shapes (Investigation, Review) and the two severity levels, Blocking and Advice, are written once in `kb/standards/`; a playbook points to them through the playbook standard and lists only what it adds.
 
 Name only tools that are in `config/hub.example.json`. `tests/hub/test_playbooks.py` checks this, the section order, the answer shape, and that every playbook loads and carries the standard once.
 
@@ -71,7 +74,7 @@ A playbook change takes effect at the next Hub start (`batonctl restart`).
 
 ## Workflow definitions
 
-Each shipped playbook includes one fenced `workflow` block containing JSON with entry, inputs, nodes and optional entry_choices/subflows. Each node declares tools, requires and reports (event to target stage). A report target may be a fixed stage or a data-only input/present/missing branch; this only tests whether a bound input exists, never executes expressions. Optional arguments declares literal per-tool argument constraints, such as Error before related Warning logs. Optional after maps a tool to a prerequisite tool; diff context must follow the same file's diff. Terminal targets are ready or blocked. Invalid tools, targets, references and graph cycles fail startup. There is no script/condition evaluation.
+Each shipped playbook includes one fenced `workflow` block containing JSON with entry, inputs, nodes and optional entry_choices/subflows. Each node declares tools, requires and reports (event to target stage). A ticket stage may set `auto_sync_missing`, so that the Hub syncs a never-synced ticket once inside the read (`force=false`); the ticket stages of jira-ticket-bug, pr-review, ticket-review and change-review do. A report target may be a fixed stage or a data-only input/present/missing branch; this only tests whether a bound input exists, never executes expressions. Optional arguments declares literal per-tool argument constraints, such as Error before related Warning logs. Optional after maps a tool to a prerequisite tool; diff context must follow the same file's diff. Terminal targets are ready or blocked. Invalid tools, targets, references and graph cycles fail startup. There is no script/condition evaluation.
 
 Use explicit subflows to reference another definition: Jira declares rcid-bug and service-errors and reports to @rcid-bug or @service-errors. A target `@<subflow>` enters the subflow's entry stage; a target `<subflow>.<stage>` enters one of its stages directly (Jira's `has_code_reference` enters `service-errors.source_search`). A subflow's playbook must also be in `includes`, so its tools are declared. One level is supported; recursive/nested subflows are rejected. includes still combines tools/prose, not graphs. Keep graph and prose tool names and branches in agreement.
 

@@ -112,9 +112,11 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.client.call_tool = slow
         task = asyncio.create_task(self.child("logs__list_ai_context_snapshots", env="dev"))
         await asyncio.wait_for(entered.wait(), 2)
-        self.assertTrue((await self.operation("finish", outcome="blocked")).is_error)
-        self.assertTrue((await self.child("logs__list_ai_context_snapshots", env="dev")).is_error)
-        self.assertTrue((await self.child("hub__batch", calls=[])).is_error)
+        for refused in (await self.operation("finish", outcome="blocked"),
+                        await self.child("logs__list_ai_context_snapshots", env="dev"),
+                        await self.child("hub__batch", calls=[])):
+            self.assertTrue(refused.is_error)
+            self.assertIn("Retry after 5 s.", refused.content[0].text)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await asyncio.wait_for(task, 2)
@@ -192,6 +194,19 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
             {"tool": "logs__read_ai_context", "arguments": {"snapshot": "c", "file": "b"}}])
         self.assertTrue(result.is_error)
         self.assertEqual(len(self.client.calls), 1)
+
+    async def test_a_continuation_does_not_ask_for_the_playbook_again(self):
+        runtime, _ = runtime_fixture(Path(self.tmp.name))
+        runtime.settings = Settings(policy=PolicySettings(mode="enforce", confirm_playbook="always", confirm_execution="off"))
+        args = {"task": "Review PR", "playbook": "pr-review", "pr_url": "https://bitbucket.example.com/org/repo/pull-requests/1"}
+        offer = await call(runtime, "hub__plan", args)
+        token = re.search(r"confirm_token: (\S+?)\.?$", offer.content[0].text, re.M)[1]
+        first = await call(runtime, "hub__plan", {**args, "confirm_token": token})
+        pid = re.search(r'hub_plan_id="([^"]+)"', first.content[0].text)[1]
+        again = await call(runtime, "hub__plan", {**args, "writes": ["pr__get_pr_context_pack"], "continue_from": pid})
+        self.assertFalse(again.is_error, again.content)
+        self.assertIn("hub_plan_id=", again.content[0].text)
+        self.assertNotIn("confirm_token", again.content[0].text)
 
     async def test_required_writes_disable_delegation_until_continued_with_writes(self):
         root = Path(self.tmp.name)

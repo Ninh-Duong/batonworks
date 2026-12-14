@@ -12,7 +12,7 @@ Two to four sentences: what failed, the most likely cause, and how sure you are.
 
 ## What happened
 
-The errors, failing requests and their times, with request IDs and the services involved. Quote the shortest log lines that prove it.
+The errors, failing requests and their times, with request IDs and the services involved. Put the times in UTC and in order, as a short timeline, when the evidence gives them. Quote the shortest log lines that prove it.
 
 ## Likely cause
 
@@ -20,7 +20,7 @@ Where in the code or the data the failure comes from, and why the evidence point
 
 ## Other evidence
 
-Findings of the Ticket, PR and Data agents when they took part: the ticket's history, a related pull request, schema or rows that matter.
+Findings of the Ticket, PR and Data agents when they took part: the ticket's history, a related pull request, schema or rows that matter. Add the change context when a source shows it: a deploy, a configuration or flag change, or a code change near the incident.
 
 ## Gaps and hypotheses
 

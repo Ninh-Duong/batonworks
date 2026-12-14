@@ -2,6 +2,7 @@
 connection-owned `_meta` keys are not forwarded to the child (FR-010)."""
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
-from batonworks.core.settings import PolicySettings, Settings
+from batonworks.core.settings import PolicySettings, ProtocolSettings, Settings
 
 ROUTE = ToolRoute("feature", "child", "read", "child__read")
 TOOL = Tool(name="read", input_schema={"type": "object"}, annotations={"readOnlyHint": True})
@@ -100,6 +101,50 @@ class ProgressRelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(child.calls[0]["progress"])
         self.assertIsNone(child.calls[0]["meta"])
         self.assertEqual(self.session.sent, [])
+
+
+class _SlowChild:
+    """A child whose call takes `delay` seconds and reports nothing itself."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay = delay
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], progress_callback: Any = None, meta: Any = None) -> CallToolResult:
+        await asyncio.sleep(self.delay)
+        return CallToolResult(content=[TextContent(type="text", text="ok")])
+
+
+class HeartbeatTest(ProgressRelayTest):
+    """While a call runs, the Hub keeps the client's progress token alive (`protocol.progressHeartbeatSeconds`)."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.runtime.settings = Settings(policy=PolicySettings(mode="off"), protocol=ProtocolSettings(progress_heartbeat_seconds=0.05))
+
+    async def test_a_slow_call_sends_heartbeats_with_growing_values(self) -> None:
+        self.connect(_SlowChild(0.3))
+        await self.runtime.call_tool(self.ctx, self.params({"progressToken": "tok-1"}))
+        self.assertGreaterEqual(len(self.session.sent), 2)
+        self.assertTrue(all(sent[0] == "tok-1" and sent[4] == 7 for sent in self.session.sent))
+        values = [sent[1] for sent in self.session.sent]
+        self.assertEqual(values, sorted(set(values)))
+
+    async def test_without_a_token_a_slow_call_sends_nothing(self) -> None:
+        self.connect(_SlowChild(0.2))
+        await self.runtime.call_tool(self.ctx, self.params(None))
+        self.assertEqual(self.session.sent, [])
+
+    async def test_a_batch_reports_each_finished_call_and_how_many_are_left(self) -> None:
+        self.connect(_SlowChild(0.1))
+        batch_calls = [{"tool": "child__read", "arguments": {"n": n}} for n in range(3)]
+        raw = {"name": "hub__batch", "arguments": {"calls": batch_calls}, "_meta": {"progressToken": "tok-b"}}
+        result = await self.runtime.call_tool(self.ctx, CallToolRequestParams.model_validate(raw))
+        self.assertFalse(result.is_error)
+        messages = [sent[3] for sent in self.session.sent if "finished" in (sent[3] or "")]
+        self.assertEqual(len(messages), 3)
+        self.assertTrue(messages[-1].endswith("0 left"))
+        values = [sent[1] for sent in self.session.sent]
+        self.assertEqual(values, sorted(set(values)))
 
 
 if __name__ == "__main__":

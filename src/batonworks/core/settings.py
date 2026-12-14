@@ -35,9 +35,17 @@ class HttpSettings:
 
 @dataclass(frozen=True)
 class BridgeSettings:
-    # The stdio bridge (batonworks-bridge) to the shared service: presence retry and the per-request timeout.
+    # The stdio bridge (batonworks-bridge) to the shared service. The bridge does not load the Hub config: the service
+    # writes these values into service.json at start and the bridge reads them there.
     presence_retry_seconds: float = 5.0
+    # Connect and write timeout of the bridge's HTTP clients.
     connect_timeout_seconds: float = 60.0
+    # Read timeout of the client that forwards tool calls, so a service that froze does not hold a client for ever. It must
+    # outlast the longest call: the workflow lock wait (180 s) plus a batch (120 s) plus a margin.
+    read_timeout_seconds: float = 360.0
+
+
+DEFAULT_BRIDGE = BridgeSettings()  # the default of a function argument: the bridge's settings until it reads service.json
 
 
 @dataclass(frozen=True)
@@ -50,6 +58,9 @@ class ProtocolSettings:
     tools_list_ttl_ms: int = 0
     # Which child tools tools/list returns: all allowlisted tools, or only servers named by active plans.
     tool_exposure: str = "all"
+    # While a child call or a batch runs, the Hub sends a progress notification this often to a client that sent a progress
+    # token, so a long call does not look frozen; 0 turns it off.
+    progress_heartbeat_seconds: float = 5.0
 
 
 @dataclass(frozen=True)
@@ -71,6 +82,11 @@ class ChildrenSettings:
     startup_wait_seconds: float = 10.0
     # Longest the Hub waits for a child's `config_status` answer after it connects.
     config_status_timeout_seconds: float = 5.0
+    # Calls one child serves at once, for every client and for batch items. A call over the limit waits for a slot, and the
+    # child's own timeout starts only when it gets one. Keep it below `batch.maxCalls`, or a batch is never held back.
+    max_concurrent_calls: int = 4
+    # Timeout of a connection check or a discovery listing (`PROBE_TOOLS`): they fail in seconds, not after the full call timeout.
+    probe_timeout_seconds: float = 15.0
 
 
 @dataclass(frozen=True)
@@ -132,6 +148,8 @@ class FlowSettings:
     max_rounds_per_agent: int = 8
     review_rounds: int = 2
     gate_wait_minutes: float = 30.0
+    # Longest one Planner answer may take (the plan of a run, or a follow-up question); then the run ends in its planning-failed ending.
+    planner_timeout_seconds: float = 90.0
 
 
 @dataclass(frozen=True)
@@ -147,7 +165,6 @@ class ActivitySettings:
 @dataclass(frozen=True)
 class BatchSettings:
     max_calls: int = 8
-    max_per_child: int = 8
     timeout_seconds: float = 120.0
     pack_chars: int = 9500
 
@@ -157,8 +174,9 @@ class PolicySettings:
     workflow_input_max_chars: int = 2000
     workflow_max_receipts: int = 128
     workflow_max_limit: int = 50
-    # Longest a concurrent workflow call waits on the plan's execution lock before being refused.
-    workflow_lock_timeout_seconds: float = 30.0
+    # Longest a concurrent workflow call waits on the plan's execution lock before being refused. Calls on one plan run one
+    # at a time, so this covers the slowest holder: a batch (120 s) or a ticket read, sync and read chain.
+    workflow_lock_timeout_seconds: float = 180.0
     # enforce: refuse calls that break the client's hub__plan; warn: run them with a warning; off: no plan needed.
     mode: str = "enforce"
     # Plans kept in memory; the least recently used is dropped, and a call naming it must plan again.
@@ -241,6 +259,7 @@ _MINIMUMS = {
     ("kb", "read_lines"): 1,
     ("protocol", "list_changed_debounce_seconds"): 0,
     ("protocol", "tools_list_ttl_ms"): 0,
+    ("protocol", "progress_heartbeat_seconds"): 0,
     ("policy", "repeat_after_seconds"): 0,
 }
 _MAXIMUMS = {
@@ -252,6 +271,7 @@ _MAXIMUMS = {
 RETIRED_SETTINGS = {
     "jobs": ("maxQueued", "approvalCodeMinutes", "coordinatorSummaryChars", "maxChildCalls", "specialistMaxRounds", "maxJobSeconds"),
     "policy": ("workflowInitialWindowSeconds",),
+    "batch": ("maxPerChild",),
     "bitnet": ("summaryInputChars", "summaryOutputTokens", "summaryTimeoutSeconds"),
 }
 # Whole settings groups that were removed. A config that still holds one loads: the group is ignored and one warning names it.

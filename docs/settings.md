@@ -28,10 +28,12 @@ The values an operator may want to change live in one optional `settings` object
 | `http` | `port` | `8765` | The shared service's port on `127.0.0.1` (1024 to 65535; the host is always `127.0.0.1`). The service writes it to `service.json` and the connection file, so the bridge, `batonctl`, and the desktop app follow it. **HTTP clients configured with `http://127.0.0.1:8765/mcp` must be updated by hand.** |
 | `http` | `shutdownDrainSeconds` | `20` | How long a stopping Hub waits for open requests before it closes them. |
 | `bridge` | `presenceRetrySeconds` | `5` | Seconds the stdio bridge waits before it opens the presence stream again. |
-| `bridge` | `connectTimeoutSeconds` | `60` | Timeout of one request the stdio bridge forwards to the shared service. |
+| `bridge` | `connectTimeoutSeconds` | `60` | Connect and write timeout of the stdio bridge's HTTP clients. It is not a limit on how long a request may run (see `readTimeoutSeconds`). |
+| `bridge` | `readTimeoutSeconds` | `360` | How long the stdio bridge waits for the shared service to answer a forwarded tool call before it fails the call, so a service that froze does not hold a client for ever. It must outlast the longest call: the workflow lock wait (180 s) plus a batch (120 s) plus a margin. The presence stream has no read timeout. **The bridge does not load the Hub config:** the service writes all three `bridge` values into `service.json` at each start, and the bridge reads them there, so a change takes effect after the Hub and then the bridge restart. |
 | `protocol` | `validateArguments` | `"warn"` | Checks each call's arguments against the child's input schema: `off` does nothing, `warn` writes a `tool.arguments.invalid` audit line and runs the call, `enforce` refuses invalid arguments before calling the child. |
 | `protocol` | `listChangedDebounceSeconds` | `1` | Quiet time before one `notifications/tools/list_changed` is sent for a burst of tool changes; `0` sends each change at once. |
 | `protocol` | `toolsListTtlMs` | `0` | `ttlMs` of `tools/list` results; `0` tells clients not to cache the list. |
+| `protocol` | `progressHeartbeatSeconds` | `5` | While a child call or a `hub__batch` runs, the Hub sends a progress notification this often to a client that sent a progress token, so a 30 s call does not look frozen (a batch notification names the call that just finished and how many are left). A child's own progress counts and holds the next notification back. `0` turns it off. A client that sends no token gets none. |
 | `protocol` | `toolExposure` | `"all"` | Child tools exposed by `tools/list`: `all` exposes every allowlisted child tool upfront; `planned` exposes Hub coordination tools initially and unlocks child tools from active `hub__plan` servers via `notifications/tools/list_changed`. |
 | `security` | `toolPinMode` | `"warn"` | Tool definition pins: `off` does nothing; `warn` writes a `tool.definition.changed` audit line when a child's tool definition changes; `enforce` also omits changed or suspicious-description tools from routing until pins are accepted. |
 | `security` | `maxDescriptionChars` | `4096` | Longest tool description accepted without a `tool.description.suspicious` audit line. |
@@ -39,6 +41,8 @@ The values an operator may want to change live in one optional `settings` object
 | `children` | `reconnectInitialSeconds` | `1` | The first delay before a dropped child MCP is started again; it doubles after each failed attempt. |
 | `children` | `reconnectMaxSeconds` | `60` | The longest delay between reconnect attempts. A session that stayed up this long resets the delay. |
 | `children` | `startupWaitSeconds` | `10` | Longest the Hub waits for children at start; a child that has not answered by then joins later, and the Hub serves without it. |
+| `children` | `maxConcurrentCalls` | `4` | Calls one child serves at the same time, for every client and for batch items. A call over the limit waits for a free slot and the child's call timeout starts only when it gets one; a call that waits as long as that timeout fails with `error_type=QueueTimeout`. Keep it below `batch.maxCalls`. The audit line of a call that waited carries `queue_ms`. |
+| `children` | `probeTimeoutSeconds` | `15` | Timeout of a connection check (`jira__check_connection`, `pr__check_bitbucket_connection`, `source__check_connection`, `sql__check_connection`) and of `logs__list_openobserve_organizations`: they fail in seconds when a child does not answer. The child's own call timeout applies when it is lower. |
 | `children` | `configStatusTimeoutSeconds` | `5` | Longest the Hub waits for a child's `config_status` answer after the child connects (at most `60`). Without an answer, the Config tab keeps the gaps it reads from the Hub file ([child-mcp-compatibility.md](child-mcp-compatibility.md#reporting-configuration-sources)). |
 | `logs` | `maxBytes` | `5242880` (5 MiB) | Size at which `logs/batonworks.jsonl` rotates, and the cap of each child's stderr log. |
 | `logs` | `backups` | `3` | Rotated audit logs kept (`.1` to `.3`); `0` or more. |
@@ -70,9 +74,9 @@ The values an operator may want to change live in one optional `settings` object
 | `flow` | `maxCalls` | `30` | Child tool calls one pipeline run may make. |
 | `flow` | `maxRoundsPerAgent` | `8` | Model rounds one agent may take in a run. |
 | `flow` | `reviewRounds` | `2` | The most rounds of Writer, checks and Code reviewer in `ticket-to-pr` (`0` or more; `0` still runs one round). A pipeline file may set `budget.review_rounds` lower, never higher. The loop ends early when the checks pass and the reviewer has no blocking finding; after the last round the diff gate shows what is left and the user decides. See [the write path](agents-and-pipelines.md#the-write-path). |
+| `flow` | `plannerTimeoutSeconds` | `90` | The longest one Planner answer may take, for the plan of a run and for a follow-up question. A plan that exceeds it ends the run in the planning-failed ending (the message names `planner_timeout`); a follow-up that exceeds it asks nothing and the run goes on. |
 | `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user. After that the gate expires and the run asks what next (`stop`); an expired diff gate leaves the worktree until `baton worktree remove`. A run that waits at a gate holds no active slot and costs no budget. |
 | `batch` | `maxCalls` | `8` | Most calls in one `hub__batch` (at least 2); the tool's schema follows it. |
-| `batch` | `maxPerChild` | `8` | Most calls of one batch that one child serves at the same time. |
 | `batch` | `timeoutSeconds` | `120` | Time the whole batch may take; a call still running is cancelled and reported. |
 | `batch` | `packChars` | `9500` | Target combined character budget for `hub__batch`; oversized batches shrink large items proportionally using the structural condenser. |
 | `policy` | `mode` | `"enforce"` | How the Hub applies a client's `hub__plan`: `enforce` refuses calls that break it, `warn` runs them with a warning, `off` needs no plan. See [usage-policy.md](usage-policy.md). |
@@ -83,7 +87,7 @@ The values an operator may want to change live in one optional `settings` object
 | `policy` | `workflowInputMaxChars` | `2000` | Maximum characters per workflow context value and retained evidence anchor. |
 | `policy` | `workflowMaxReceipts` | `128` | Maximum child-call receipts in a playbook workflow; inherited plans share the same budget. |
 | `policy` | `workflowMaxLimit` | `50` | Maximum explicit row limit for workflow upstream log calls, also bounded by the playbook. |
-| `policy` | `workflowLockTimeoutSeconds` | `30` | Maximum seconds a concurrent workflow call waits on the plan's execution lock before being refused. |
+| `policy` | `workflowLockTimeoutSeconds` | `180` | Maximum seconds a concurrent workflow call waits on the plan's execution lock before being refused with reason `busy` and `retry_after`. Calls on one workflow plan run one at a time, so the wait covers the slowest holder (a batch of up to 120 s, or a ticket read, sync and read chain). |
 | `policy` | `repeatAfterSeconds` | `0` | An identical call that already succeeded is refused unless this many seconds have passed; `0` refuses every repeat, as before. |
 | `policy` | `healthCheckTools` | `jira__check_connection`, `pr__check_bitbucket_connection`, `source__check_connection`, `sql__check_connection` | Tool names treated as connection checks: allowed only after a failed call of the plan, or with `connection_checks: true`. A list of strings. |
 | `bitnet` | `port` | `8766` | llama-server port on `127.0.0.1` (`1024` to `65535`). |
@@ -114,6 +118,7 @@ A setting that nothing reads any more is removed from the tables above and liste
 - `jobs.coordinatorSummaryChars`: nothing reads it.
 - `jobs.maxJobSeconds`, `jobs.maxChildCalls`, and `jobs.specialistMaxRounds`: they were aliases of `flow.maxSeconds`, `flow.maxCalls`, and `flow.maxRoundsPerAgent`, which now stand alone, and no job reads them.
 - `policy.workflowInitialWindowSeconds`: no time window is inferred; ask the user for log times.
+- `batch.maxPerChild`: replaced by `children.maxConcurrentCalls`, which also limits calls outside a batch.
 - The whole `dashboard` group: the browser website and its pairing sessions were removed.
 - `bitnet.summaryInputChars`, `bitnet.summaryOutputTokens`, and `bitnet.summaryTimeoutSeconds`: the draft summarizer is gone.
 

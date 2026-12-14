@@ -19,18 +19,19 @@ from mcp.types import METHOD_NOT_FOUND, Implementation
 from .bridge_proxy import DownstreamLink, create_bridge_server
 from .service_config import load_service_config
 from ..core.clients import normalize_client_name
-from ..core.settings import BridgeSettings
+from ..core.settings import DEFAULT_BRIDGE, BridgeSettings
 
 logger = logging.getLogger(__name__)
-# The bridge runs without the Hub config, so its tunables take the BridgeSettings defaults.
-PRESENCE_RETRY_SECONDS = BridgeSettings().presence_retry_seconds
-# Connect and write limits only: a child tool may run longer than 60 s (its own timeoutSeconds applies).
-BRIDGE_TIMEOUT = httpx2.Timeout(BridgeSettings().connect_timeout_seconds, read=None)
 
 
-def hub_http_client(token: str) -> httpx2.AsyncClient:
-    """An HTTP client for the Hub on 127.0.0.1 that ignores proxy settings, so no proxy ever sees the token."""
-    return httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=BRIDGE_TIMEOUT, trust_env=False)
+def hub_http_client(token: str, bridge: BridgeSettings = DEFAULT_BRIDGE, *, calls: bool = False) -> httpx2.AsyncClient:
+    """An HTTP client for the Hub on 127.0.0.1 that ignores proxy settings, so no proxy ever sees the token.
+
+    The client that forwards tool calls (`calls=True`) has a read timeout, so a service that froze does not hold a
+    client for ever. Any other client (the presence stream) stays idle until the Hub ends it, so it has none.
+    """
+    timeout = httpx2.Timeout(bridge.connect_timeout_seconds, read=bridge.read_timeout_seconds if calls else None)
+    return httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=timeout, trust_env=False)
 
 
 def bridge_client_info(client_name: str | None = None) -> Implementation:
@@ -62,9 +63,10 @@ async def _listen_once(
     token: str,
     client_info: Implementation,
     on_tools_changed: Callable[[], Awaitable[None]] | None = None,
+    bridge: BridgeSettings = DEFAULT_BRIDGE,
 ) -> None:
     # No read timeout: the stream stays idle until the Hub ends it.
-    async with hub_http_client(token) as http_client:
+    async with hub_http_client(token, bridge) as http_client:
         async with Client(streamable_http_client(url, http_client=http_client), client_info=client_info) as presence:
             async with presence.listen(tools_list_changed=True) as subscription:
                 await relay_tool_changes(subscription, on_tools_changed)
@@ -75,6 +77,7 @@ async def hold_presence(
     token: str,
     client_info: Implementation,
     on_tools_changed: Callable[[], Awaitable[None]] | None = None,
+    bridge: BridgeSettings = DEFAULT_BRIDGE,
 ) -> None:
     """Keep a listen stream open so the desktop status app shows this client as connected, and relay tool changes.
 
@@ -82,7 +85,7 @@ async def hold_presence(
     """
     while True:
         try:
-            await _listen_once(url, token, client_info, on_tools_changed)
+            await _listen_once(url, token, client_info, on_tools_changed, bridge)
         except ListenNotSupportedError:
             logger.warning("The Hub does not support subscriptions/listen; tool list changes are not relayed.")
             return
@@ -90,14 +93,14 @@ async def hold_presence(
             if is_method_not_found(exc):
                 return
             # Hub restarting or briefly unreachable; retry below.
-        await asyncio.sleep(PRESENCE_RETRY_SECONDS)
+        await asyncio.sleep(bridge.presence_retry_seconds)
 
 
 async def serve_bridge() -> None:
     config = load_service_config(create=False)
     url = f"http://{config.host}:{config.port}/mcp"
     client_info = bridge_client_info()
-    async with hub_http_client(config.token) as http_client:
+    async with hub_http_client(config.token, config.bridge, calls=True) as http_client:
         async with Client(
             streamable_http_client(url, http_client=http_client),
             client_info=client_info,
@@ -105,7 +108,7 @@ async def serve_bridge() -> None:
             await remote.list_tools()
             link = DownstreamLink()
             server = create_bridge_server(remote, link)
-            presence = asyncio.create_task(hold_presence(url, config.token, client_info, link.tools_changed))
+            presence = asyncio.create_task(hold_presence(url, config.token, client_info, link.tools_changed, config.bridge))
             try:
                 async with stdio_server() as (read_stream, write_stream):
                     await server.run(read_stream, write_stream, server.create_initialization_options())

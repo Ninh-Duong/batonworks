@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import unittest
 
 from batonworks.agents.roster import CHILD_FAMILIES, READERS, load_roster
@@ -16,22 +15,19 @@ def _prompt(agent: str) -> str:
 
 
 class AgentPromptsTest(unittest.TestCase):
-    def test_ticket_prompt_reads_the_cache_before_syncing(self) -> None:
-        prompt = _prompt("ticket")
-        self.assertLess(prompt.index("jira__read_ticket"), prompt.index("jira__sync_ticket"))
-        self.assertIn("only when the ticket is not cached", prompt)
-        self.assertNotIn("sync it to the documented encrypted local cache and read it", prompt)
+    """What a reader is told is the rules in front of its role (`agents/rules.py`); its skill file keeps the role only."""
 
-    def test_the_ticket_and_pr_prompts_say_what_the_code_does_with_a_forced_download(self) -> None:
-        # agents/readers.py refuses `force=true` and `refresh=true` inside a run: the text must not offer them
-        self.assertIn("Never pass `force=true`", _prompt("ticket"))
-        self.assertIn("Never pass `refresh=true`", _prompt("pr"))
-        self.assertNotIn("waits for the user's approval", _prompt("ticket"))
+    def test_the_ticket_prompt_reads_the_cache_before_syncing(self) -> None:
+        prompt = load_roster()["ticket"].prompt
+        self.assertIn("only when the read says the ticket is not cached", prompt)  # JIRA-R01
+        self.assertLess(prompt.index("`jira__read_ticket` first"), prompt.index("call `jira__sync_ticket` only"))
+
+    def test_no_reader_skill_offers_a_forced_download_and_the_rules_forbid_it(self) -> None:
+        # agents/readers.py refuses `force=true` and `refresh=true` inside a run: the role text must not offer them
         for agent in READERS:
             with self.subTest(agent=agent):
-                prompt = _prompt(agent)
-                self.assertEqual(len(re.findall(r"[Nn]ever pass `(?:force|refresh)=true`", prompt)),
-                                 len(re.findall(r"(?:force|refresh)=true", prompt)))
+                self.assertNotRegex(_prompt(agent), r"(?:force|refresh)=true")
+                self.assertIn("NEVER force a full re-download", load_roster()[agent].prompt)  # COMMON-R07
 
     def test_a_reader_prompt_names_no_tool_the_reader_is_never_offered(self) -> None:
         for agent in READERS:
@@ -39,11 +35,11 @@ class AgentPromptsTest(unittest.TestCase):
                 for name in NEVER_OFFERED_TO_A_READER:
                     self.assertNotIn(name, _prompt(agent))
 
-    def test_runtime_prompt_reads_ai_context_before_remote_queries(self) -> None:
-        prompt = _prompt("runtime")
-        self.assertLess(prompt.index("logs__list_ai_context_snapshots"), prompt.index("Query OpenObserve"))
+    def test_the_runtime_prompt_reads_ai_context_before_remote_queries(self) -> None:
+        prompt = load_roster()["runtime"].prompt
+        self.assertLess(prompt.index("`logs__list_ai_context_snapshots`"), prompt.index("query OpenObserve or Seq only when"))  # LOGS-R02
 
-    def test_runtime_prompt_points_to_no_file_it_cannot_read(self) -> None:
+    def test_the_runtime_prompt_points_to_no_file_it_cannot_read(self) -> None:
         # the Runtime agent has `logs__*` and `kb__*` only: `playbooks/` is for AI clients, and the window is never widened
         prompt = _prompt("runtime")
         self.assertNotIn("playbooks/", prompt)
@@ -52,9 +48,18 @@ class AgentPromptsTest(unittest.TestCase):
     def test_every_reader_prompt_forbids_repeats_and_warm_up_health_checks(self) -> None:
         for agent in READERS:
             with self.subTest(agent=agent):
-                prompt = _prompt(agent)
-                self.assertIn("Never repeat an identical", prompt)
-                self.assertIn("only after a real call failed", prompt)
+                prompt = load_roster()[agent].prompt
+                self.assertIn("NEVER repeat an identical call", prompt)  # COMMON-R04
+                self.assertIn("only after a real call failed", prompt)  # COMMON-R05
+
+
+class PlannerRoutingTest(unittest.TestCase):
+    def test_the_planner_sends_an_anchored_request_to_its_playbook(self) -> None:
+        # one owner for each intent: the table in docs/client-rules.md
+        prompt = load_roster()["planner"].prompt
+        for playbook in ("rcid-bug", "service-errors", "jira-ticket-bug", "ticket-review", "source-search", "change-review"):
+            self.assertIn(f"`{playbook}`", prompt)
+        self.assertNotIn("pr-review", prompt)  # a pull request is a flow (review-pr)
 
 
 class WriterInputsTest(unittest.TestCase):

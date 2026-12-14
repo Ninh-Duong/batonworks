@@ -5,12 +5,12 @@ import os
 import secrets
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from ..core.jsonio import read_json, write_json_atomic
 from ..core.config import HUB_ROOT, PRIVATE_DIR_ENV, PRIVATE_ROOT
-from ..core.settings import HttpSettings
+from ..core.settings import DEFAULT_BRIDGE, BridgeSettings, HttpSettings
 
 # Where the Hub tells local clients (the desktop status app) how to reach it: `BATONWORKS_CONNECTION_FILE`,
 # else next to the other private files when `BATONWORKS_PRIVATE_DIR` relocates them (tests), else the user's
@@ -28,6 +28,7 @@ class ServiceConfig:
     host: str
     port: int
     token: str = field(repr=False)
+    bridge: BridgeSettings = DEFAULT_BRIDGE
 
 
 def load_service_config(
@@ -36,9 +37,10 @@ def load_service_config(
     private_root: str | Path = PRIVATE_ROOT,
     create: bool = True,
     port: int = HttpSettings().port,
+    bridge: BridgeSettings = DEFAULT_BRIDGE,
 ) -> ServiceConfig:
-    """The service's host, port, and client token. The service (`create=True`) writes `port` from settings
-    into the file, keeping the token; readers such as the bridge (`create=False`) take the port the file has."""
+    """The service's host, port, client token and bridge settings. The service (`create=True`) writes `port` and `bridge`
+    from settings into the file, keeping the token; readers such as the bridge (`create=False`) take what the file has."""
     root = Path(private_root).resolve()
     config_path = Path(path) if path is not None else root / "service.json"
     if not config_path.is_absolute():
@@ -67,13 +69,23 @@ def load_service_config(
     token = value.get("token")
     if not isinstance(token, str) or len(token) < 32:
         raise ServiceConfigError("Service bearer token must contain at least 32 characters")
-    if create and value.get("port") != port:
-        value = {**value, "port": port}
+    if create and (value.get("port") != port or value.get("bridge") != asdict(bridge)):
+        value = {**value, "port": port, "bridge": asdict(bridge)}
         write_json_atomic(config_path, value, indent=2, trailing_newline=True, mode=0o600)
     stored_port = value.get("port")
     if isinstance(stored_port, bool) or not isinstance(stored_port, int) or not 1024 <= stored_port <= 65535:
         raise ServiceConfigError("The shared service port must be between 1024 and 65535")
-    return ServiceConfig(host=host, port=stored_port, token=token)
+    return ServiceConfig(host=host, port=stored_port, token=token, bridge=_bridge_settings(value.get("bridge")))
+
+
+def _bridge_settings(raw: object) -> BridgeSettings:
+    """The bridge block of service.json; a file an older Hub wrote has none, so the defaults apply."""
+    if raw is None:
+        return BridgeSettings()
+    names = {item.name for item in fields(BridgeSettings)}
+    if not isinstance(raw, dict) or any(type(raw[name]) not in (int, float) or raw[name] <= 0 for name in raw if name in names):
+        raise ServiceConfigError("The bridge settings in the service config must be positive numbers")
+    return BridgeSettings(**{name: float(value) for name, value in raw.items() if name in names})
 
 
 def new_admin_token() -> str:

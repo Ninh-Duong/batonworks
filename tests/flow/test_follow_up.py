@@ -30,14 +30,18 @@ class FollowUpTestCase(unittest.IsolatedAsyncioTestCase):
         answer = self.answers.pop(0) if self.answers else []
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, float):  # a Planner that takes this many seconds to answer
+            await asyncio.sleep(answer)
+            return [("source", "never asked")]
         return answer
 
-    async def run_to_end(self, *, follow_ups: int = 2, enabled: bool = True, **pipeline) -> dict:
+    async def run_to_end(self, *, follow_ups: int = 2, enabled: bool = True, planner_timeout: float | None = None, **pipeline) -> dict:
         async def plan(request):
             return workflow()
 
         engine = FlowEngine(self.store, {"analyze-ticket": analyze_pipeline(follow_ups=follow_ups, **pipeline)},
-                            self.team.agents(*AGENTS), plan, follow_up=self.follow_up if enabled else None)
+                            self.team.agents(*AGENTS), plan, follow_up=self.follow_up if enabled else None,
+                            **({"planner_timeout": planner_timeout} if planner_timeout else {}))
         self.addAsyncCleanup(engine.close)
         started = await engine.start("read ticket AB-123 and analyze it")
         await asyncio.wait_for(engine.wait(started["run_id"]), WAIT)
@@ -116,6 +120,12 @@ class NoQuestionTest(FollowUpTestCase):
     async def test_a_planner_that_fails_costs_the_run_nothing(self) -> None:
         self.answers = [RuntimeError("model down")]
         status = await self.run_to_end(follow_ups=1)
+        self.assertEqual((status["state"], status["failed"], status["partial"]), ("awaiting_choice", False, False))
+        self.assertEqual((self.team.count("source"), self.team.count("analyst")), (1, 1))
+
+    async def test_a_planner_that_does_not_answer_in_time_costs_the_run_nothing(self) -> None:
+        self.answers = [30.0]  # takes 30 s to answer; the deadline is 0.1 s
+        status = await self.run_to_end(follow_ups=1, planner_timeout=0.1)
         self.assertEqual((status["state"], status["failed"], status["partial"]), ("awaiting_choice", False, False))
         self.assertEqual((self.team.count("source"), self.team.count("analyst")), (1, 1))
 

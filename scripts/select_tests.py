@@ -20,12 +20,13 @@ DEFAULT_BRANCH = "master"
 
 # Files that code reads at run time without importing them: the modules (under src/ or scripts/) that read them.
 DATA_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("playbooks/", ("batonworks.hub.planning.playbooks", "scripts.check_docs")),
-    ("skills/", ("batonworks.agents.roster", "scripts.check_agents", "scripts.check_docs")),
+    ("playbooks/", ("batonworks.hub.planning.playbooks", "scripts.check_docs", "scripts.check_rules")),
+    ("skills/", ("batonworks.agents.roster", "scripts.check_agents", "scripts.check_docs", "scripts.check_rules")),
     ("pipelines/", ("batonworks.flow.pipelines", "scripts.check_agents")),
-    ("kb/", ("batonworks.hub.kb", "batonworks.agents.analyst", "scripts.check_docs")),
-    ("contracts/", ("batonworks.hub.instructions", "scripts.check_docs")),
-    ("docs/", ("scripts.check_docs",)),
+    ("kb/", ("batonworks.hub.kb", "batonworks.agents.analyst", "scripts.check_docs", "scripts.check_rules")),
+    ("contracts/", ("batonworks.hub.instructions", "scripts.check_docs", "scripts.check_rules")),
+    ("rules/", ("batonworks.hub.instructions", "scripts.check_docs", "scripts.check_rules")),
+    ("docs/", ("scripts.check_docs", "scripts.check_rules")),
     ("README.md", ("scripts.check_docs",)),
     ("AGENTS.md", ("scripts.check_docs",)),
     ("config/", ("batonworks.core.config", "batonworks.core.private_templates", "batonworks.core.client_profiles",

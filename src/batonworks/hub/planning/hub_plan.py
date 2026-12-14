@@ -15,7 +15,6 @@ from mcp.types import (
     TextContent,
 )
 
-from datetime import UTC, datetime
 from ...core.client_profiles import (
     ClientProfile, SessionExecution, default_session_execution, resolve_client_profile, validate_session_execution,
 )
@@ -27,7 +26,7 @@ from .merge import merge_plan_arguments
 from . import confirm as plan_confirm, policy
 from .plan_store import write_snapshot
 from .policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
-from ..instructions import runtime_contract
+from ...core.rule_files import child_contract
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_error_summary, result_succeeded
 
@@ -50,10 +49,10 @@ class PlanningMixin:
         outside its plan never runs, whatever `policy.mode` is; every other client gets the configured mode."""
         return "enforce" if self.internal_sessions.current() is not None else self.policy_mode
 
-    async def _assist_plan(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    async def _assist_plan(self, arguments: dict[str, Any], skip: bool = False) -> tuple[dict[str, Any], str]:
         task = arguments.get("task")
-        # A playbook the user chose needs no guessing: the planner runs only without one.
-        if self.plan_assistant is None or arguments.get("playbook") is not None or not isinstance(task, str) or not task.strip():
+        # A playbook the user chose, or "none" after the user was asked, needs no guessing; nor does an agent's own plan.
+        if skip or self.plan_assistant is None or arguments.get("playbook") is not None or not isinstance(task, str) or not task.strip():
             return arguments, "off"
         proj = self.projects.get(arguments["project"]) if isinstance(arguments.get("project"), str) else None
         envs = tuple(proj.allowed_envs) if proj is not None else ()
@@ -62,7 +61,6 @@ class PlanningMixin:
             playbooks={pb_id: pb.when for pb_id, pb in self.playbooks.items()},
             servers=tuple(self.clients.keys()),
             envs=envs,
-            now=datetime.now(UTC),
         )
         try:
             # The assistant keeps to plan_timeout_seconds itself and then falls back to its rules; the grace lets
@@ -94,13 +92,15 @@ class PlanningMixin:
         try:
             # An agent of a run needs no confirmation: the Planner's workflow is the user's choice (research R2).
             internal = self.internal_sessions.current() is not None
-            offer, execution = (None, None) if internal else self._confirm_and_execution(arguments, fields, client_name)
+            offer, execution, playbook_confirmed = (
+                (None, None, False) if internal else self._confirm_and_execution(arguments, fields, client_name)
+            )
         except PolicyRefused as exc:
             self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
             return error_result(f"Policy: {exc}")
         if offer is not None:
             return offer
-        arguments, assist = await self._assist_plan(arguments)
+        arguments, assist = await self._assist_plan(arguments, skip=internal or playbook_confirmed)
         try:
             plan = self.plans.create(
                 arguments,
@@ -118,7 +118,7 @@ class PlanningMixin:
         except PolicyRefused as exc:
             self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
             return error_result(f"Policy: {exc}")
-        contracts = await asyncio.to_thread(lambda: {sid: runtime_contract(sid) for sid in plan.servers})
+        contracts = await asyncio.to_thread(lambda: {sid: child_contract(sid) for sid in plan.servers})
         self.audit.write(
             "hub.plan.created", **fields, plan_id=plan.plan_id, servers=sorted(plan.servers),
             env_set=plan.env is not None, writes=sorted(plan.writes), steps=len(plan.steps),
@@ -196,8 +196,9 @@ class PlanningMixin:
 
     def _confirm_and_execution(
         self, arguments: dict[str, Any], fields: dict[str, Any], client_name: str,
-    ) -> tuple[CallToolResult | None, SessionExecution | None]:
-        """Run playbook + session execution confirmation and return (offer_or_error, resolved_execution)."""
+    ) -> tuple[CallToolResult | None, SessionExecution | None, bool]:
+        """Run playbook + session execution confirmation and return (offer_or_error, resolved_execution,
+        playbook_confirmed): the last is true when the user was asked for the playbook and answered."""
         profile = self._resolve_profile(arguments, client_name)
         previous = self.plans.get(arguments["continue_from"]) if arguments.get("continue_from") is not None else None
         continuing = previous is not None
@@ -205,7 +206,8 @@ class PlanningMixin:
         task = arguments.get("task")
         valid_task = isinstance(task, str) and bool(task.strip())
         confirm_exec = not continuing and self.settings.policy.confirm_execution == "always"
-        need_pb = valid_task and plan_confirm.needs_confirmation(
+        # A continuation keeps the playbook of the plan it continues, so it is never asked again.
+        need_pb = valid_task and not continuing and plan_confirm.needs_confirmation(
             self.settings.policy.confirm_playbook, task, self.playbooks,
         )
         need_exec = valid_task and confirm_exec and profile.has_choices
@@ -215,10 +217,11 @@ class PlanningMixin:
                 arguments, fields, profile, need_pb=need_pb, need_exec=need_exec, confirm_exec=confirm_exec,
             )
             if offer is not None:
-                return offer, None
+                return offer, None, False
         if continuing and not _has_execution_args(arguments):
-            return None, None
-        return None, execution if execution is not None else self._resolve_execution(profile, arguments, require_explicit=need_exec)
+            return None, None, False
+        resolved = execution if execution is not None else self._resolve_execution(profile, arguments, require_explicit=need_exec)
+        return None, resolved, need_pb and arguments.get(plan_confirm.CONFIRM_ARG) is not None
 
     def _check_continuation_client(self, previous: Any, arguments: dict[str, Any]) -> None:
         explicit = arguments.get("client")

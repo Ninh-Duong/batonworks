@@ -21,7 +21,7 @@ from ..agents.roster import READERS
 from ..core.config import HUB_ROOT
 from ..core.audit_events import FLOW_RUN_STATE
 from ..core.projects import ProjectConfig, validate_project_env
-from ..core.settings import JobSettings
+from ..core.settings import FlowSettings, JobSettings
 from .budget import Budget
 from .common import store_call
 from .signatures import extract_signatures
@@ -150,11 +150,12 @@ class FlowEngine(WriteMixin):
         projects: Mapping[str, ProjectConfig] | None = None, audit: Any = None, clock: Callable[[], float] = time.monotonic,
         closing_seconds: float = JobSettings().coordinator_seconds, max_window_hours: int = JobSettings().max_window_hours,
         max_active: int = JobSettings().max_active, follow_up: FollowUpFn | None = None, workspace: Path | None = None,
+        planner_timeout: float = FlowSettings().planner_timeout_seconds,
     ) -> None:
         self.store, self.pipelines, self.agents, self.planner = store, pipelines, agents, planner
         self.projects, self.audit, self.clock = projects, audit, clock
         self.closing_seconds, self.max_window_hours, self.max_active = closing_seconds, max_window_hours, max_active
-        self.follow_up = follow_up
+        self.follow_up, self.planner_timeout = follow_up, planner_timeout
         self.workspace = workspace or HUB_ROOT  # the worktrees of write runs live under `<workspace>/.batonworks/worktrees`
         self._writer_lock = asyncio.Lock()  # one Writer session at a time, across runs
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -192,9 +193,12 @@ class FlowEngine(WriteMixin):
     async def _plan_and_continue(self, run_id: str, request: str, plan_request: PlanRequest) -> None:
         plan, problem, failed = None, "", False
         try:
-            plan = await self.planner(plan_request)
+            plan = await asyncio.wait_for(self.planner(plan_request), self.planner_timeout)
         except PlanFailed as failure:
             problem = str(failure)
+        except TimeoutError:
+            problem, failed = (f"The Planner did not answer within {self.planner_timeout:g} s (planner_timeout). "
+                               "Try again, or check its model in config/private/agents.json."), True
         except Exception as error:
             problem, failed = f"The Planner could not answer ({type(error).__name__}). Check its model in config/private/agents.json, then try again.", True
         try:
@@ -477,7 +481,7 @@ class FlowEngine(WriteMixin):
         request = FollowUpRequest(ctx.run["request"], ctx.workflow, findings, tuple(s.agent or "" for s in readers),
                                   round_number, ctx.pipeline.follow_ups - round_number + 2)
         try:
-            asks = await self.follow_up(request)
+            asks = await asyncio.wait_for(self.follow_up(request), self.planner_timeout)
         except Exception as error:
             _LOG.warning("run %s: the follow-up question failed on %s", ctx.run_id, type(error).__name__)
             return {}

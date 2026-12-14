@@ -236,17 +236,6 @@ class BatchUnitTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(items[1].result)
         self.assertIsNone(items[1].error)
 
-    async def test_one_child_serves_at_most_the_per_child_limit_at_once(self) -> None:
-        client = SlowClient(delay=0.05)
-
-        async def call_child(tool_name: str, arguments: dict, _item_id: str) -> CallToolResult:
-            return await client.call_tool(tool_name, arguments)
-
-        parsed = [batch.BatchCall(i, "logs__query", {"env": str(i)}, "logs-child") for i in range(1, 9)]
-        items = await batch.run_batch(parsed, call_child, "1", lambda result: not result.is_error, per_child=4)
-        self.assertEqual(client.peak, 4)
-        self.assertTrue(all(item.ok for item in items))
-
     def test_long_results_are_cut_and_say_so(self) -> None:
         call = batch.BatchCall(1, "logs__query", {}, "logs-child")
         long = CallToolResult(content=[TextContent(type="text", text="x" * 50)])

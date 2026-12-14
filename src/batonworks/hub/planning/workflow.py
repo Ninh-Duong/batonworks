@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Any
 
 from .workflow_definition import WorkflowDefinition, SOURCE_ROLES, REVIEW_SELECTION, SOURCE_EVIDENCE_TOOLS, node_tier
-from .workflow_scope import WorkflowError, absolute, check_scope, fill_context, missing_inputs, source_projects, related_issues
+from .workflow_scope import WorkflowBusy, WorkflowError, absolute, check_scope, fill_context, missing_inputs, source_projects, related_issues
 from ...core.settings import JobSettings, PolicySettings
 
 
@@ -255,7 +255,7 @@ class Workflow:
 
     def _idle(self) -> None:
         if self.lock.locked():
-            raise WorkflowError("Calls are active; wait before changing workflow state.")
+            raise WorkflowBusy("Calls are active; wait before changing workflow state.")
         if self.stage in {"finished", "superseded"}:
             raise WorkflowError("Workflow is finished or superseded; use its successor or create a new plan.")
 
