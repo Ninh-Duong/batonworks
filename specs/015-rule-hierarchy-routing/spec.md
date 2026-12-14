@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/014-015-hang-fixes-rule-hierarchy` (spec folder `015-rule-hierarchy-routing`)
 **Created**: `2026-12-14`
-**Status**: `Clarified`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: User report of 2026-12-14: workflows overlap in logic, and the rules and skills of each MCP and each playbook must never overlap; every level needs its own standard, plus a common standard that all of them obey. The hang part of the same report is feature 014.
 
@@ -215,3 +215,15 @@ The Hub holds one list of cache-refresh tools and one check for a forced refresh
 
 - **Assumption**: The five conflicts C3, C4, C7, C9 and C10 are fixed by choosing one text, not by changing behavior: agents keep refreshing stale caches only as the run allows (C3), `refresh=true` still needs the user's request (C4), SQL examples use `TOP` (C7), and the investigation and review shapes in `kb/standards/` are the shapes (C9, C10).
 - **Assumption**: The numbers a child owns are the ones the child's `skills.md` states; a playbook may use the frontmatter `max_limit` the Hub enforces.
+
+## 8. Convergence (2026-12-14)
+
+All acceptance criteria hold, checked by `package_qc.py` (coverage 94 %) and its tests. Deviations from the text above, all decided while implementing:
+
+- **FR-030 and `Rules:` lines.** A playbook cites a rule by its ID in parentheses at the step that needs it (for example `(LOGS-R02)`), not in a separate `Rules:` line; `check_rules.py` checks every rule ID named in a playbook, a skill or a report standard, and a test requires each playbook to cite at least one rule.
+- **FR-020 and which agents get rules.** Only the five readers that use a child's tools (`ticket`, `source`, `data`, `runtime`, `pr`) get the common rules and their child's rules and skills. The Planner, Analyst, Test agent, Writer and Code reviewer keep their own prompts; a note in the reader prompt says that COMMON-R01 and COMMON-R06 are done for it by the run.
+- **FR-031 and the report standard.** The answer shapes stay in `kb/standards/` and the severity scale is two levels (**Blocking**, **Advice**) everywhere. `Timeline (UTC)` and `Change context` became optional wording inside "What happened" and "Other evidence", because the Analyst treats every `##` heading as a required section.
+- **FR-033 and the catalog.** The routing table in `docs/client-rules.md` is the catalog of owners. The README table and `playbooks/README.md` still describe each playbook for their own readers; `check_docs.py` keeps every playbook ID listed.
+- **FR-051 and one forced-refresh check.** `forces_a_sync(arguments)` is the one check; it now refuses `force` or `refresh` set to anything but false for any tool, as the playbook workflow already did.
+- **Time-window parsers** stay as they are (Non-Goals); the rule is stated once (COMMON-R09) and BitNet no longer produces a window.
+- `smoke.py`: five of six checks pass; `mcp-sqlserver` fails `sql__check_connection` for `stg` and `prod` exactly as on `master` before feature 014.
