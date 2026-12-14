@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/014-015-hang-fixes-rule-hierarchy` (spec folder `014-request-hang-fixes`)
 **Created**: `2026-12-14`
-**Status**: `Implemented (smoke result recorded in the commit log)`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: User report of 2026-12-14: "requests hang" and "workflows overlap". This feature covers the hang part. The overlap part (rule hierarchy and routing) is feature 015.
 
@@ -237,3 +237,9 @@ An operator investigates a "hang" report. For `hub__plan`, `hub__workflow`, `flo
 
 - **Assumption**: The evidence that child calls queue or contend (batch 43, batch 16) comes from timing only. The plan phase measures whether a limit of 2 shortens the tail before it fixes the default.
 - **Resolved in plan**: default limit 4 (tuned later from `queue_ms`); the probe tools (the four `*check_connection` tools and `logs__list_openobserve_organizations`) are a constant, not a setting; FR-041 deferred; the lock stays and its wait grows.
+
+## 8. Convergence (2026-12-14)
+
+- FR-001 to FR-003, FR-010, FR-011, FR-020 to FR-022, FR-030, FR-040, FR-050 and FR-060 are implemented with tests; FR-041 stays deferred (see Clarifications).
+- `package_qc.py` passes (coverage 94 %). `smoke.py`: five of six checks pass; `mcp-sqlserver` fails `sql__check_connection` for `stg` and `prod`, and fails the same way on `master` before this feature, so it is the environment (those databases are not reachable from this machine), not a regression. With this feature the failure now arrives at the 15 s probe timeout instead of 60 s.
+- AC-9's "real use after a service restart" (heartbeats on a long batch, audit lines for the Hub tools) is left to the maintainer: it needs the shared service restarted with this build.

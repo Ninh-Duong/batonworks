@@ -75,6 +75,6 @@ Conventions: `[T]` writes a test first (it must fail before the code task); ever
 
 ## Phase Close (AC-9)
 
-- [ ] T090 `/speckit-converge`: check the code against `spec.md`; fix gaps or record deviations in the spec.
-- [ ] T091 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass (a smoke failure caused by a child or upstream outside the repo is reported, not fixed).
-- [ ] T092 Update `specs/014-request-hang-fixes/spec.md` status to `Implemented`; commit.
+- [x] T090 `/speckit-converge`: check the code against `spec.md`; fix gaps or record deviations in the spec.
+- [x] T091 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass (a smoke failure caused by a child or upstream outside the repo is reported, not fixed).
+- [x] T092 Update `specs/014-request-hang-fixes/spec.md` status to `Implemented`; commit.
