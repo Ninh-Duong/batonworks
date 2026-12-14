@@ -305,6 +305,18 @@ class FailureTest(EngineTestCase):
         self.assertEqual([c["id"] for c in started["question"]["choices"]], ["stop"])
         self.assertEqual(self.team.calls, [])
 
+    async def test_a_planner_that_does_not_answer_in_time_ends_with_planner_timeout_and_the_question(self) -> None:
+        async def silent(request: PlanRequest) -> Workflow:
+            await asyncio.sleep(30)
+
+        engine = FlowEngine(self.store, self.pipelines, self.team.agents(*ALL_AGENTS), silent, projects=PROJECTS, planner_timeout=0.1)
+        self.addAsyncCleanup(engine.close)
+        started = await asyncio.wait_for(engine.start("read ticket AB-123"), 5)
+        self.assertEqual(started["state"], "awaiting_choice")
+        self.assertIn("planner_timeout", started["question"]["text"])
+        self.assertEqual([c["id"] for c in started["question"]["choices"]], ["stop"])
+        self.assertEqual(self.team.calls, [])
+
     async def test_no_pipeline_fits_is_an_explanation_and_the_question(self) -> None:
         self.workflow = Workflow(pipeline=None, explanation="No pipeline reads a spreadsheet. I can run: analyze-ticket.")
         started = await self.engine.start("analyze my spreadsheet")

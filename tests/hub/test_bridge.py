@@ -279,41 +279,42 @@ class BridgeListChangedTest(unittest.TestCase):
 
 
 class BridgeTunablesTest(unittest.TestCase):
-    def test_constants_equal_the_bridge_settings_defaults(self) -> None:
-        from batonworks.hub import bridge
+    def test_the_defaults_and_the_two_kinds_of_client(self) -> None:
         from batonworks.core.settings import BridgeSettings
+        from batonworks.hub.bridge import hub_http_client
 
         defaults = BridgeSettings()
-        self.assertEqual(bridge.PRESENCE_RETRY_SECONDS, defaults.presence_retry_seconds)
-        self.assertEqual(bridge.BRIDGE_TIMEOUT.connect, defaults.connect_timeout_seconds)
-        self.assertEqual(defaults.presence_retry_seconds, 5.0)
-        self.assertEqual(defaults.connect_timeout_seconds, 60.0)
-        self.assertIsNone(bridge.BRIDGE_TIMEOUT.read)
+        self.assertEqual((defaults.presence_retry_seconds, defaults.connect_timeout_seconds, defaults.read_timeout_seconds), (5.0, 60.0, 360.0))
+        tuned = BridgeSettings(connect_timeout_seconds=42.0, read_timeout_seconds=99.0)
+        calls, presence = hub_http_client("t", tuned, calls=True), hub_http_client("t", tuned)
+        self.assertEqual((calls.timeout.connect, calls.timeout.read), (42.0, 99.0))
+        self.assertEqual((presence.timeout.connect, presence.timeout.read), (42.0, None))  # an idle stream stays open on purpose
 
-    def test_constants_take_their_values_from_bridge_settings(self) -> None:
-        import importlib
-        from types import SimpleNamespace
+    def test_a_service_that_never_answers_fails_within_the_read_timeout(self) -> None:
+        import httpx2
 
-        from batonworks.hub import bridge
+        from batonworks.core.settings import BridgeSettings
+        from batonworks.hub.bridge import hub_http_client
 
-        tuned = SimpleNamespace(presence_retry_seconds=7.5, connect_timeout_seconds=42.0)
-        try:
-            with patch("batonworks.core.settings.BridgeSettings", return_value=tuned):
-                reloaded = importlib.reload(bridge)
-                self.assertEqual(reloaded.PRESENCE_RETRY_SECONDS, 7.5)
-                self.assertEqual(reloaded.BRIDGE_TIMEOUT.connect, 42.0)
-                self.assertIsNone(reloaded.BRIDGE_TIMEOUT.read)
-        finally:
-            importlib.reload(bridge)
+        async def scenario() -> float:
+            async def silent(reader, writer):
+                await asyncio.sleep(30)
+
+            server = await asyncio.start_server(silent, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            started = asyncio.get_running_loop().time()
+            try:
+                async with hub_http_client("t", BridgeSettings(read_timeout_seconds=0.3), calls=True) as client:
+                    with self.assertRaises(httpx2.ReadTimeout):
+                        await client.post(f"http://127.0.0.1:{port}/mcp", json={})
+            finally:
+                server.close()  # not waited for: the silent handler is still sleeping
+            return asyncio.get_running_loop().time() - started
+
+        self.assertLess(asyncio.run(scenario()), 5.0)
 
 
 class PresenceTest(unittest.TestCase):
-    def test_main_client_has_no_read_timeout_so_long_child_calls_finish(self) -> None:
-        from batonworks.hub.bridge import BRIDGE_TIMEOUT
-
-        self.assertIsNone(BRIDGE_TIMEOUT.read)
-        self.assertEqual(BRIDGE_TIMEOUT.connect, 60.0)
-
     def test_presence_retries_connection_errors_and_stops_on_method_not_found(self) -> None:
         from mcp.shared.exceptions import MCPError
         from mcp.types import METHOD_NOT_FOUND, Implementation

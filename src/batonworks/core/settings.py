@@ -35,9 +35,17 @@ class HttpSettings:
 
 @dataclass(frozen=True)
 class BridgeSettings:
-    # The stdio bridge (batonworks-bridge) to the shared service: presence retry and the per-request timeout.
+    # The stdio bridge (batonworks-bridge) to the shared service. The bridge does not load the Hub config: the service
+    # writes these values into service.json at start and the bridge reads them there.
     presence_retry_seconds: float = 5.0
+    # Connect and write timeout of the bridge's HTTP clients.
     connect_timeout_seconds: float = 60.0
+    # Read timeout of the client that forwards tool calls, so a service that froze does not hold a client for ever. It must
+    # outlast the longest call: the workflow lock wait (180 s) plus a batch (120 s) plus a margin.
+    read_timeout_seconds: float = 360.0
+
+
+DEFAULT_BRIDGE = BridgeSettings()  # the default of a function argument: the bridge's settings until it reads service.json
 
 
 @dataclass(frozen=True)
@@ -140,6 +148,8 @@ class FlowSettings:
     max_rounds_per_agent: int = 8
     review_rounds: int = 2
     gate_wait_minutes: float = 30.0
+    # Longest one Planner answer may take (the plan of a run, or a follow-up question); then the run ends in its planning-failed ending.
+    planner_timeout_seconds: float = 90.0
 
 
 @dataclass(frozen=True)

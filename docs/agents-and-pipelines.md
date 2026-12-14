@@ -137,6 +137,8 @@ Every ending goes through `awaiting_choice`, so the question is always asked. A 
 
 After a wave of readers, the engine shows the Planner the findings so far (`engine.py` `_follow_up`, `agents/planner.py` `run_follow_up`, the "Follow-up questions" section of `skills/planner.md`). The Planner may then send one more question to a reader of that wave, at most one for each reader, and does this for up to the pipeline's `follow_ups` extra rounds, within the run budget. A Planner that has no model or fails asks nothing, and a question for a reader outside the wave is ignored. A follow-up round is stored as round 2, 3 and so on of the same step, and the Analyst sees every round of a reader as one finding. A question is cut to 500 characters. A follow-up round that fails costs only that extra answer: the finding keeps round one, says so as a limitation, and the run goes on to the report. `investigate` allows 2 follow-ups, `review-pr` 1, and `analyze-ticket` and `ticket-to-pr` none.
 
+The Planner has a deadline: one answer, whether the plan of a run or a follow-up question, may take `flow.plannerTimeoutSeconds` (90). A plan that exceeds it ends the run in the planning-failed ending (the message names `planner_timeout`, and only `stop` is offered); a follow-up that exceeds it asks nothing, and the run goes on.
+
 ## The write path
 
 `ticket-to-pr` (`pipelines/ticket-to-pr.json`) implements a Jira ticket. It needs `issue_key` and `project`, and its project must be set up for code changes ([project keys](#project-keys-for-code-changes)). The code is `flow/write_run.py` (hooks in `flow/engine.py`) and the runners in `runners/`.

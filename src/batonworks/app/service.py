@@ -29,7 +29,7 @@ from ..core.settings import HttpSettings
 async def run_http() -> None:
     """Run the shared service on 127.0.0.1 and the configured port (settings.http.port)."""
     settings = load_settings_logged()
-    service_config = load_service_config(port=settings.http.port)
+    service_config = load_service_config(port=settings.http.port, bridge=settings.bridge)
     admin_token = new_admin_token()
     audit = AuditLog(logs=settings.logs, async_writes=True)
     try:
