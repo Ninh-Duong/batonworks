@@ -23,6 +23,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(Settings().bitnet.port, 8766)
         self.assertEqual(Settings().bitnet.condense_min_chars, 9000)
         self.assertEqual((Settings().children.max_concurrent_calls, Settings().children.probe_timeout_seconds), (4, 15.0))
+        self.assertEqual(Settings().protocol.progress_heartbeat_seconds, 5.0)
         self.assertEqual(Settings().batch.pack_chars, 9500)
 
     def test_browser_pairing_settings_are_removed(self) -> None:
@@ -138,6 +139,7 @@ class SettingsTest(unittest.TestCase):
                 "policy": {"workflowLockTimeoutSeconds": 0},
             },
             "settings.protocol.toolsListTtlMs must be at least 0": {"protocol": {"toolsListTtlMs": -1}},
+            "settings.protocol.progressHeartbeatSeconds must be at least 0": {"protocol": {"progressHeartbeatSeconds": -1}},
             "settings.policy.repeatAfterSeconds must be at least 0": {"policy": {"repeatAfterSeconds": -0.5}},
             "settings.children.startupWaitSeconds must be positive": {"children": {"startupWaitSeconds": 0}},
             "settings.children.maxConcurrentCalls must be positive": {"children": {"maxConcurrentCalls": 0}},

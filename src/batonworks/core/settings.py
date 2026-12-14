@@ -50,6 +50,9 @@ class ProtocolSettings:
     tools_list_ttl_ms: int = 0
     # Which child tools tools/list returns: all allowlisted tools, or only servers named by active plans.
     tool_exposure: str = "all"
+    # While a child call or a batch runs, the Hub sends a progress notification this often to a client that sent a progress
+    # token, so a long call does not look frozen; 0 turns it off.
+    progress_heartbeat_seconds: float = 5.0
 
 
 @dataclass(frozen=True)
@@ -246,6 +249,7 @@ _MINIMUMS = {
     ("kb", "read_lines"): 1,
     ("protocol", "list_changed_debounce_seconds"): 0,
     ("protocol", "tools_list_ttl_ms"): 0,
+    ("protocol", "progress_heartbeat_seconds"): 0,
     ("policy", "repeat_after_seconds"): 0,
 }
 _MAXIMUMS = {

@@ -119,14 +119,19 @@ async def run_batch(
     succeeded: Callable[[CallToolResult], bool],
     *,
     timeout: float = _DEFAULTS.timeout_seconds,
+    on_done: Callable[[BatchItem], Awaitable[None]] | None = None,
 ) -> list[BatchItem]:
     """Run every call at once; a call still running at `timeout` is cancelled. How many one child serves at the same
-    time is the runtime's per-child limit (`children.maxConcurrentCalls`), the same for a batch and for single calls."""
+    time is the runtime's per-child limit (`children.maxConcurrentCalls`), the same for a batch and for single calls.
+    `on_done` is awaited as each call ends, so a client can be told how far the batch has come."""
 
     async def run(call: BatchCall) -> BatchItem:
         started = perf_counter()
         result = await call_child(call.tool, call.arguments, f"{request_id}.{call.index}")
-        return BatchItem(call, result, succeeded(result), int((perf_counter() - started) * 1000))
+        item = BatchItem(call, result, succeeded(result), int((perf_counter() - started) * 1000))
+        if on_done is not None:
+            await on_done(item)
+        return item
 
     tasks = [asyncio.create_task(run(call), name=f"batonworks-batch-{request_id}-{call.index}") for call in calls]
     try:
@@ -183,7 +188,9 @@ async def _condense_rules(text: str, budget: int, task: str | None) -> Any:
 class BatchMixin:
     """hub__batch on HubRuntime: packing, policy, and the call that runs a batch in parallel."""
 
-    async def _call_batch_core(self, arguments: dict[str, Any], request_id: str, client_name: str) -> CallToolResult:
+    async def _call_batch_core(
+        self, arguments: dict[str, Any], request_id: str, client_name: str, options: Any = None,
+    ) -> CallToolResult:
         """Run independent read-only calls in parallel; each one is audited as `<request_id>.<i>`."""
         fields = {"request_id": request_id, "feature": "hub", "server": "batonworks", "tool": BATCH_TOOL}
         servers = {name: route.server_id for name, route in self.routes.items()}
@@ -204,7 +211,14 @@ class BatchMixin:
         started = perf_counter()
         plan = self.plans.get(plan_id)
         gave_up: set[str] = set()
-        items = await self._run_reserved_batch(plan, calls, request_id, client_name, gave_up)
+        finished: list[BatchItem] = []
+
+        async def on_done(item: BatchItem) -> None:
+            finished.append(item)
+            if options is not None:
+                await options.beat.notify(f"{item.call.tool} finished, {len(calls) - len(finished)} left")
+
+        items = await self._run_reserved_batch(plan, calls, request_id, client_name, gave_up, on_done)
         self._audit_raised_items(items, request_id)
         items = await self._pack_batch_items(items, plan.task if plan else None, request_id, gave_up)
         items = [replace(item, result=self._workflow_result(plan, item.result)) if item.result else item for item in items]
@@ -217,6 +231,7 @@ class BatchMixin:
 
     async def _run_reserved_batch(
         self, plan: Any, calls: list[BatchCall], request_id: str, client_name: str, gave_up: set[str],
+        on_done: Callable[[BatchItem], Awaitable[None]],
     ) -> list[BatchItem]:
         """Reserve every call in the plan, run the batch, and count a call that never finished as a failed attempt."""
         reserved = [(call.tool, call.arguments) for call in calls]
@@ -233,7 +248,8 @@ class BatchMixin:
             return await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up)
 
         try:
-            return await run_batch(calls, call_child, request_id, result_succeeded, timeout=self.settings.batch.timeout_seconds)
+            return await run_batch(calls, call_child, request_id, result_succeeded,
+                                   timeout=self.settings.batch.timeout_seconds, on_done=on_done)
         finally:
             policy.record_unfinished(plan, reserved)
 

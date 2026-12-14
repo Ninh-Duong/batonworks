@@ -165,10 +165,11 @@ class WorkflowRuntimeMixin:
             raise WorkflowError(violation.message)
         plan.workflow.check(name, arguments)
 
-    async def _call_batch(self, arguments: dict[str, Any], request_id: str, client_name: str) -> CallToolResult:
+    async def _call_batch(self, arguments: dict[str, Any], request_id: str, client_name: str,
+                          options: Any = None) -> CallToolResult:
         plan = self.plans.get(arguments.get(policy.PLAN_ID_ARG))
         if plan is None or plan.workflow is None or self.policy_mode != "enforce":
-            return await self._call_batch_core(arguments, request_id, client_name)
+            return await self._call_batch_core(arguments, request_id, client_name, options)
         workflow = plan.workflow
         try:
             async with self._acquire_workflow_lock(workflow):
@@ -183,7 +184,7 @@ class WorkflowRuntimeMixin:
                         self._check_workflow_call(plan, call.tool, policy.split_plan_id(call.arguments)[1])
                 except (WorkflowError, BatchRefused) as exc:
                     return self._workflow_refusal(workflow, exc, request_id)
-                return await self._call_batch_core(arguments, request_id, client_name)
+                return await self._call_batch_core(arguments, request_id, client_name, options)
         except TimeoutError:
             return self._workflow_refusal(workflow, WorkflowBusy(_BUSY), request_id)
 

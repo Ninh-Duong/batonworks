@@ -76,6 +76,7 @@
   "policy.workflow_max_limit": 50,
   "policy.workflow_max_receipts": 128,
   "protocol.list_changed_debounce_seconds": 1.0,
+  "protocol.progress_heartbeat_seconds": 5.0,
   "protocol.tool_exposure": "all",
   "protocol.tools_list_ttl_ms": 0,
   "protocol.validate_arguments": "warn",

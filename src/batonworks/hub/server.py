@@ -60,7 +60,7 @@ from ..core.projects import ProjectConfig
 from .results.cache import ResultCache
 from .schema_rewrite import validate_args
 from ..core.settings import Settings
-from ..core.progress import ProgressSender, forwarded_meta, progress_sender, progress_token
+from ..core.progress import Heartbeat, ProgressSender, forwarded_meta, progress_sender, progress_token
 from ..core.tool_meta import PROBE_TOOLS, is_read_only_tool
 from .instructions import server_instructions, child_contract
 from .planning.hub_plan import PlanningMixin
@@ -378,9 +378,11 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             return await self.audited(PLAN_TOOL, request_id, lambda: self._create_plan(arguments, request_id, plan_client))
         if params.name == WORKFLOW_TOOL:
             return await self.audited(WORKFLOW_TOOL, request_id, lambda: self._workflow_operation(arguments, request_id))
-        if params.name == BATCH_TOOL:
-            return await self._call_batch(arguments, request_id, client_name)
-        return await self._call_planned(params.name, arguments, request_id, client_name, _child_options(ctx, params))
+        options = _child_options(ctx, params, self.settings.protocol.progress_heartbeat_seconds)
+        async with options.beat:  # a long call keeps the client's progress token alive
+            if params.name == BATCH_TOOL:
+                return await self._call_batch(arguments, request_id, client_name, options)
+            return await self._call_planned(params.name, arguments, request_id, client_name, options)
 
 
     async def audited(
@@ -596,17 +598,19 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
 
 
 class ChildOptions(NamedTuple):
-    """What a client's call adds for its child: a progress relay (None without a token) and the forwarded `_meta`."""
+    """What a client's call adds for its child: a progress relay (None without a token), the forwarded `_meta`, and the
+    heartbeat that keeps the token alive while the call runs (inert without a token)."""
 
     progress: ProgressSender | None
     meta: dict[str, Any]
+    beat: Heartbeat = Heartbeat(None, 0)
 
 
-def _child_options(ctx: Any, params: CallToolRequestParams) -> ChildOptions:
-    """The progress relay and the forwarded `_meta` of a client's tool call (FR-010)."""
+def _child_options(ctx: Any, params: CallToolRequestParams, heartbeat_seconds: float) -> ChildOptions:
+    """The progress relay, the forwarded `_meta` and the heartbeat of a client's tool call (FR-010)."""
     token = progress_token(params.meta)
-    relay = None if token is None else progress_sender(ctx, token)
-    return ChildOptions(relay, forwarded_meta(params.meta))
+    beat = Heartbeat(None if token is None else progress_sender(ctx, token), heartbeat_seconds, params.name)
+    return ChildOptions(None if token is None else beat.forward, forwarded_meta(params.meta), beat)
 
 
 def _child_call_kwargs(options: ChildOptions | None) -> dict[str, Any]:

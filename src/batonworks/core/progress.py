@@ -5,7 +5,9 @@ the connection keys or the token to a child; the child's progress is relayed und
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from time import monotonic
 from typing import Any
 
 from mcp.types import CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY
@@ -38,3 +40,53 @@ def progress_sender(ctx: Any, token: Any) -> ProgressSender:
         )
 
     return send
+
+
+class Heartbeat:
+    """Keeps a long call alive for a client that sent a progress token: one notification each `interval` seconds, so the
+    call does not look frozen. A child's own progress (`forward`) counts as a notification and holds the next one back.
+
+    `async with` runs the ticker for the length of the call. With no sender (the client sent no token) or an interval of
+    0 it does nothing. Every value sent is larger than the one before, as the MCP progress rules ask.
+    """
+
+    def __init__(self, send: ProgressSender | None, interval: float, label: str = "call") -> None:
+        self._send, self._interval, self._label = send, interval, label
+        self._value = 0.0
+        self._last = 0.0
+        self._task: asyncio.Task[None] | None = None
+
+    async def forward(self, progress: float, total: float | None, message: str | None) -> None:
+        """A child's own progress, sent as it is (only wired when the client sent a token)."""
+        self._value, self._last = max(self._value, progress), monotonic()
+        await self._send(progress, total, message)
+
+    async def notify(self, message: str) -> None:
+        """One notification with a value above every value sent so far; a client that left is not an error."""
+        if self._send is None:
+            return
+        self._value, self._last = self._value + 1, monotonic()
+        try:
+            await self._send(self._value, None, message)
+        except Exception:
+            pass
+
+    async def _run(self) -> None:
+        started = self._last
+        while True:
+            wait = self._last + self._interval - monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            else:
+                await self.notify(f"{self._label}: still running, {round(monotonic() - started)} s")
+
+    async def __aenter__(self) -> Heartbeat:
+        if self._send is not None and self._interval > 0:
+            self._last = monotonic()
+            self._task = asyncio.create_task(self._run(), name="batonworks-heartbeat")
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
