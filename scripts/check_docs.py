@@ -99,7 +99,8 @@ def runtime_doc_problems() -> list[str]:
     from batonworks.llm.config import AGENT_NAMES
 
     servers = json.loads((ROOT / "config" / "hub.example.json").read_text(encoding="utf-8"))["servers"]
-    needed = [DOCS / "client-rules.md", *(ROOT / "contracts" / f"{sid}.md" for sid in servers),
+    needed = [DOCS / "client-rules.md", ROOT / "rules" / "common.md",
+              *(ROOT / "contracts" / sid / name for sid in servers for name in ("rules.md", "skills.md")),
               *(ROOT / "skills" / f"{name}.md" for name in AGENT_NAMES)]
     return [f"the Hub loads {path.relative_to(ROOT).as_posix()} at runtime, but it is missing"
             for path in needed if not path.is_file()]
@@ -204,17 +205,17 @@ def child_problems() -> list[str]:
     for server_id, server in hub["servers"].items():
         if not str(server.get("repository", "")).startswith("https://"):
             problems.append(f"default child {server_id} has no https `repository` in config/hub.example.json")
-        contract = ROOT / "contracts" / f"{server_id}.md"
-        if contract.is_file():
-            contracts[server_id] = contract.read_text(encoding="utf-8")
+        skills = ROOT / "contracts" / server_id / "skills.md"
+        if skills.is_file():
+            contracts[server_id] = skills.read_text(encoding="utf-8")
         else:
-            problems.append(f"default child {server_id} has no contract contracts/{server_id}.md")
+            problems.append(f"default child {server_id} has no skills file contracts/{server_id}/skills.md")
     for feature in hub.get("features", {}).values():
         for tool in feature.get("tools", []):
             sid = tool["server"]
             exposed = tool.get("exposeAs") or f"{sid}__{tool['name']}"
             if sid in contracts and exposed not in contracts[sid]:
-                problems.append(f"tool {exposed} in config/hub.example.json is not documented in contracts/{sid}.md")
+                problems.append(f"tool {exposed} in config/hub.example.json is not documented in contracts/{sid}/skills.md")
     return problems
 
 

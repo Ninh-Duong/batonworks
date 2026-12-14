@@ -65,7 +65,7 @@ Add a new server **disabled** and allowlist only the tools that are needed. For 
 
 ### Declare where Setup downloads it (`repository`)
 
-A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its contract `contracts/<id>.md`; `scripts/check_docs.py` fails without either.
+A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its folder `contracts/<id>/` with `rules.md`, `skills.md` (it must list every allowlisted tool) and `setup.md`, and an ID prefix in `scripts/check_rules.py`; `scripts/check_docs.py` and `scripts/check_rules.py` fail without them.
 
 A child must start and list its tools while its account is not filled in, and its read-only check must then say so in words the smoke check recognizes (`not configured` or `No Bitbucket credentials`, see `_NOT_SET_MARKERS` in `scripts/smoke.py`): the smoke check then prints `WARN` instead of `FAIL`.
 

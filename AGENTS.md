@@ -25,7 +25,7 @@ This repo is maintained entirely by AI agents. These rules are mandatory. Text r
 ## Before you change anything
 
 - Check `specs/` for a feature whose `plan.md` and `tasks.md` cover the task; if one is in progress, follow it.
-- Read `README.md` and, for a child MCP, its contract `contracts/<server-id>.md`.
+- Read `README.md` and, for a child MCP, its folder `contracts/<server-id>/` (`rules.md`, `skills.md`, `setup.md`).
 - When changing child code for Hub compatibility, also follow [docs/child-mcp-compatibility.md](docs/child-mcp-compatibility.md) and the child repository's own agent rules.
 - To add or reconfigure a child MCP, follow `docs/adding-a-child-mcp.md` step by step.
 - Use only servers and tools enabled in the Hub config and allowlist, and only for their documented purpose. Respect each tool's side effects.

@@ -62,7 +62,7 @@ After the frontmatter, write for the agent with these `##` sections, in this ord
 Rules for the text:
 
 - Keep it short: every plan answer and every continuation carries the whole body plus the standard. Do not repeat what `shared/playbook-standard.md` says.
-- Describe each tool as it behaves (its contract in `contracts/`). Do not state a number that a child owns, such as a file-scan limit; rely on the returned `truncated` and `total`.
+- Describe each tool as it behaves (its `skills.md` in `contracts/<server-id>/`). Do not state a number that a child owns, such as a file-scan limit; rely on the returned `truncated` and `total`.
 - `source__trace(project, entry)` lists callees as text; callers come from bounded `source__search`.
 
 Name only tools that are in `config/hub.example.json`. `tests/hub/test_playbooks.py` checks this, the section order, the answer shape, and that every playbook loads and carries the standard once.

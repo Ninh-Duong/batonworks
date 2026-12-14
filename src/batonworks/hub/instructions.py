@@ -1,4 +1,4 @@
-"""Server instructions and the child contracts (`contracts/<server-id>.md`) that the Hub sends to clients."""
+"""Server instructions and the child contracts (`contracts/<server-id>/rules.md` and `skills.md`) that the Hub sends to clients."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -86,34 +86,17 @@ _CONDENSED_INSTRUCTIONS = (
     "With BitNet on, hub__plan may fill playbook, servers, env, and time window from task."
 )
 _RULES_FILE = "docs/client-rules.md"
-_SKIP_CONTRACT_PREFIXES = (
-    "## Caching (contract",
-    "## Hub integration",
-    "## Diagnostics",
-    "## Setup",
-    "## CLI sync",
-    "## Hub result cache",
-)
 
 
 def child_contract(server_id: str) -> str:
-    """The child's rules, `contracts/<server-id>.md`, or an empty string when there is none."""
-    doc = CONTRACTS_ROOT / f"{server_id}.md"
-    return doc.read_text(encoding="utf-8") if doc.is_file() else ""
+    """What an agent that uses the child is told: `contracts/<server-id>/rules.md`, then `skills.md`, whole.
 
-def runtime_contract(server_id: str) -> str:
-    """Runtime-only contract sections for `hub__plan`, omitting setup and diagnostics prose."""
-    text = child_contract(server_id)
-    if not text or "## Tools" not in text:
-        return text
-    kept: list[str] = []
-    include = False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            include = not line.startswith(_SKIP_CONTRACT_PREFIXES)
-        if include:
-            kept.append(line)
-    return "\n".join(kept) if kept else text
+    `setup.md` is for the person who installs the child and is never sent. An empty string when the child has no folder.
+    """
+    folder = CONTRACTS_ROOT / server_id
+    parts = [(folder / name).read_text(encoding="utf-8").rstrip("\n") for name in ("rules.md", "skills.md") if (folder / name).is_file()]
+    return "\n\n".join(parts)
+
 
 def repo_relative(path: Path) -> str:
     """A path for the log without the user's home or drive: relative to the checkout when it is inside it."""

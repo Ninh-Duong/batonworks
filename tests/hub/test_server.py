@@ -238,14 +238,25 @@ class ServerCondenseHookTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(combined), 9500)
         self.assertIn("[Compacted losslessly by batonworks.]", combined)
 
-    def test_runtime_contract_strips_setup_sections_when_tools_heading_present(self) -> None:
-        from batonworks.hub.instructions import runtime_contract
+    def test_a_childs_contract_is_its_rules_then_its_skills_and_never_its_setup(self) -> None:
+        from batonworks.hub.instructions import child_contract
 
-        contract = runtime_contract("mcp-sqlserver")
-        self.assertIn("## Tools", contract)
-        self.assertIn("## Care", contract)
+        contract = child_contract("mcp-sqlserver")
+        self.assertTrue(contract.startswith("# SQL Server MCP rules"))
+        self.assertLess(contract.index("SQL-R01"), contract.index("## Tools"))
+        self.assertIn("sql__run_select", contract)
         self.assertNotIn("## Diagnostics", contract)
-        self.assertNotIn("Start with `sql__check_connection`", contract)
+        self.assertNotIn("Data agent", contract)  # setup.md, for people
+        self.assertEqual(child_contract("no-such-child"), "")
+
+    def test_every_default_child_has_rules_skills_and_setup_and_the_read_source_write_rule_reaches_a_plan(self) -> None:
+        from batonworks.core.config import CONTRACTS_ROOT
+        from batonworks.hub.instructions import child_contract
+
+        for folder in sorted(path for path in CONTRACTS_ROOT.iterdir() if path.is_dir()):
+            with self.subTest(child=folder.name):
+                self.assertEqual(sorted(p.name for p in folder.glob("*.md")), ["rules.md", "setup.md", "skills.md"])
+        self.assertIn("source__register_project", child_contract("mcp-read-source").split("## Tools")[0])
 
 
 

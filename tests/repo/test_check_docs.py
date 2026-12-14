@@ -86,14 +86,14 @@ class CheckDocsTest(unittest.TestCase):
         servers = {"mcp-a": {"repository": "https://example.com/o/mcp-a.git"}, "mcp-b": {},
                    "mcp-c": {"repository": "git@example.com:o/mcp-c"}}
         self.write("config/hub.example.json", json.dumps({"servers": servers}))
-        self.write("contracts/mcp-a.md", "contract\n")
+        self.write("contracts/mcp-a/skills.md", "skills\n")
         with patch.object(self.docs, "ROOT", self.root), patch.object(self.docs, "DOCS", self.root / "docs"):
             problems = self.docs.child_problems()
         self.assertEqual(problems, [
             "default child mcp-b has no https `repository` in config/hub.example.json",
-            "default child mcp-b has no contract contracts/mcp-b.md",
+            "default child mcp-b has no skills file contracts/mcp-b/skills.md",
             "default child mcp-c has no https `repository` in config/hub.example.json",
-            "default child mcp-c has no contract contracts/mcp-c.md",
+            "default child mcp-c has no skills file contracts/mcp-c/skills.md",
         ])
 
     def test_mcp_tools_playbook_catalog_and_config_sync_checks_detect_drift(self) -> None:
@@ -109,7 +109,7 @@ class CheckDocsTest(unittest.TestCase):
             "servers": {"mcp-a": {"repository": "https://example.com/o/mcp-a.git"}},
             "features": {"f": {"tools": [{"server": "mcp-a", "name": "t", "exposeAs": "a__t"}]}},
         }))
-        self.write("contracts/mcp-a.md", "# contract without tool\n")
+        self.write("contracts/mcp-a/skills.md", "# skills without the tool\n")
         with patch.object(self.docs, "ROOT", self.root), patch.object(self.docs, "DOCS", self.root / "docs"), \
                 patch.object(self.docs, "REFERENCE", reference):
             tools = self.docs.mcp_tool_problems()
@@ -121,7 +121,7 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(playbooks, ["playbook demo is not listed in README.md"])
         self.assertIn("agent data is missing from config/agents.example.json", agents)
         self.assertIn("config/agents.example.json lists unknown agent typo", agents)
-        self.assertEqual(children, ["tool a__t in config/hub.example.json is not documented in contracts/mcp-a.md"])
+        self.assertEqual(children, ["tool a__t in config/hub.example.json is not documented in contracts/mcp-a/skills.md"])
 
 
 if __name__ == "__main__":

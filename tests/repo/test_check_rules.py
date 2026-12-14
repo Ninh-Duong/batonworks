@@ -93,6 +93,16 @@ class CheckRulesTest(unittest.TestCase):
         self.rules.write_common_block(self.root)
         self.assertEqual(self.problems(), [])
 
+    def test_a_child_folder_without_its_three_files_or_its_prefix_fails(self) -> None:
+        self.write("config/hub.example.json", '{"servers": {"mcp-server-logs": {}, "mcp-new": {}}}')
+        self.assertProblem("contracts/mcp-server-logs/skills.md is missing")
+        self.assertProblem("mcp-new has no ID prefix")
+        self.assertProblem("contracts/mcp-new/rules.md is missing")
+        self.write("config/hub.example.json", '{"servers": {"mcp-server-logs": {}}}')
+        self.write("contracts/mcp-server-logs/skills.md", "# Skills\n")
+        self.write("contracts/mcp-server-logs/setup.md", "# Setup\n")
+        self.assertEqual(self.problems(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

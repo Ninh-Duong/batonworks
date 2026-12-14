@@ -129,11 +129,11 @@ Connect your client to `batonworks` using [the client guide](connecting-a-client
 
 | Server ID | Repo | Exposed tools | Where the user fills credentials | Contract |
 |---|---|---|---|---|
-| `mcp-server-logs` | `../mcp-server-logs` | `logs__*` | `openobserve` / `seq` in `config/private/mcps/mcp-server-logs.json`, else the child's `config/openobserve.<env>.env` and `config/seq.env` | [contracts/mcp-server-logs.md](../contracts/mcp-server-logs.md) |
-| `mcp-jira-sync` | `../mcp-jira-sync` | `jira__*` | `jira` in `config/private/mcps/mcp-jira-sync.json`, else the child's `.env` | [contracts/mcp-jira-sync.md](../contracts/mcp-jira-sync.md) |
-| `mcp-pr-companion` | `../mcp-pr-companion` | `pr__*` | `bitbucket` in `config/private/mcps/mcp-pr-companion.json`, else the child's `.env` | [contracts/mcp-pr-companion.md](../contracts/mcp-pr-companion.md) |
-| `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [contracts/mcp-read-source.md](../contracts/mcp-read-source.md) |
-| `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [contracts/mcp-sqlserver.md](../contracts/mcp-sqlserver.md) |
+| `mcp-server-logs` | `../mcp-server-logs` | `logs__*` | `openobserve` / `seq` in `config/private/mcps/mcp-server-logs.json`, else the child's `config/openobserve.<env>.env` and `config/seq.env` | [contracts/mcp-server-logs/](../contracts/mcp-server-logs/setup.md) |
+| `mcp-jira-sync` | `../mcp-jira-sync` | `jira__*` | `jira` in `config/private/mcps/mcp-jira-sync.json`, else the child's `.env` | [contracts/mcp-jira-sync/](../contracts/mcp-jira-sync/setup.md) |
+| `mcp-pr-companion` | `../mcp-pr-companion` | `pr__*` | `bitbucket` in `config/private/mcps/mcp-pr-companion.json`, else the child's `.env` | [contracts/mcp-pr-companion/](../contracts/mcp-pr-companion/setup.md) |
+| `mcp-read-source` | `../mcp-read-source` | `source__*` | Project roots by alias in the child's `config/private/projects.json` | [contracts/mcp-read-source/](../contracts/mcp-read-source/setup.md) |
+| `mcp-sqlserver` | `../mcp-sqlserver` | `sql__*` | `mssql` in `config/private/mcps/mcp-sqlserver.json`, else the child's `dbconfig.json` | [contracts/mcp-sqlserver/](../contracts/mcp-sqlserver/setup.md) |
 
 For logs/Jira/PR/SQL Server credentials, each value is taken from the first place that has it: the child config's `env`, then the child's own files, then the Hub section (copy the template to `config/private/mcps/<id>.json` and fill it by hand; it applies only where the child's own files leave a value unset). Every child's check tool reports which one it used; see [Configuration sources](child-mcp-compatibility.md#configuration-sources). Source roots are registered separately by alias and have no upstream credentials. A value left in the child's own files wins over the same value in the Hub file.
 
@@ -174,19 +174,19 @@ Each child MCP manages its own credentials locally:
   uv run python cli.py
   ```
   Follow the prompts to enter your Jira URL, user email, and API token.
-- See [contracts/mcp-jira-sync.md](../contracts/mcp-jira-sync.md).
+- See [contracts/mcp-jira-sync/](../contracts/mcp-jira-sync/setup.md).
 
 ### 2. `mcp-pr-companion`
 - **Location:** `../mcp-pr-companion/`
 - **Configuration:** Copy `.env.example` to `.env` in the child and fill in `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, and `BITBUCKET_REPOSITORY` (comma-separated repositories; `BITBUCKET_WORKSPACE` is the optional default workspace). The Hub file `config/private/mcps/mcp-pr-companion.json` uses the same names in lower case under `bitbucket` (`workspace`, `repository`). The child starts without them; until they are set, its tools answer `No Bitbucket credentials` and the smoke check shows `WARN`.
-- See [contracts/mcp-pr-companion.md](../contracts/mcp-pr-companion.md).
+- See [contracts/mcp-pr-companion/](../contracts/mcp-pr-companion/setup.md).
 
 ### 3. `mcp-server-logs`
 - **Location:** `../mcp-server-logs/`
 - **Configuration:**
   - For **OpenObserve**: Edit `config/openobserve.dev.env` (and optionally `stg`, `prod`) to set `OPENOBSERVE_URL`, `OPENOBSERVE_EMAIL`, and `OPENOBSERVE_TOKEN`.
   - For **Seq**: Run `node start.mjs --cli` to configure the server URL and API key.
-- See [contracts/mcp-server-logs.md](../contracts/mcp-server-logs.md).
+- See [contracts/mcp-server-logs/](../contracts/mcp-server-logs/setup.md).
 
 ### 4. `mcp-read-source`
 - **Location:** `../mcp-read-source/`
@@ -199,12 +199,12 @@ Each child MCP manages its own credentials locally:
     }
   }
   ```
-- See [contracts/mcp-read-source.md](../contracts/mcp-read-source.md).
+- See [contracts/mcp-read-source/](../contracts/mcp-read-source/setup.md).
 
 ### 5. `mcp-sqlserver`
 - **Location:** `../mcp-sqlserver/`
 - **Configuration:** Copy `dbconfig.example.json` to `dbconfig.json` in the child and fill in `server`, `username`, and `password` (optionally `allowed_databases`). A read-only login is recommended: the child's `docs/readonly-login.sql`. The child starts without them; until they are set, its tools answer `not configured` and the smoke check shows `WARN`.
-- See [contracts/mcp-sqlserver.md](../contracts/mcp-sqlserver.md).
+- See [contracts/mcp-sqlserver/](../contracts/mcp-sqlserver/setup.md).
 
 ## Check connections
 

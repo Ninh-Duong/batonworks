@@ -11,6 +11,7 @@ Exit code 1 and one line per problem; the last line is `rules_check=PASS` or `ru
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ ID_FORMAT = re.compile(r"^([A-Z]+)-R\d{2}$")
 REFERENCE_LINE = re.compile(r"^Rules:(.*)$")
 MIN_WORDS = 8
 READERS = ("ticket", "source", "data", "runtime", "pr")
+CHILD_FILES = ("rules.md", "skills.md", "setup.md")
 OWNED_NUMBER = re.compile(r"\b(?:up to|at most|max(?:imum)?|limit(?: of)?|normally)\s+\d+\b", re.IGNORECASE)
 BLOCK = re.compile(r"<!-- common:start -->\n(.*?)<!-- common:end -->", re.DOTALL)
 
@@ -160,9 +162,20 @@ def write_common_block(root: Path) -> None:
     path.write_text(BLOCK.sub(lambda _m: f"<!-- common:start -->\n{common_text(root)}<!-- common:end -->", text), encoding="utf-8")
 
 
+def check_layout(root: Path) -> list[str]:
+    """Every default child has its three files and an ID prefix."""
+    config = root / "config" / "hub.example.json"
+    servers = json.loads(config.read_text(encoding="utf-8")).get("servers", {}) if config.is_file() else {}
+    problems = [f"{server_id} has no ID prefix: add it to PREFIXES in scripts/check_rules.py" for server_id in servers if server_id not in PREFIXES]
+    for server_id in servers:
+        problems += [f"contracts/{server_id}/{name} is missing" for name in CHILD_FILES if not (root / "contracts" / server_id / name).is_file()]
+    return problems
+
+
 def all_problems(root: Path = ROOT) -> list[str]:
     rules, problems = load_rules(root)
-    return [*problems, *check_references(root, rules), *check_copies(root, rules), *check_numbers(root), *check_common_block(root)]
+    return [*problems, *check_layout(root), *check_references(root, rules), *check_copies(root, rules), *check_numbers(root),
+            *check_common_block(root)]
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:

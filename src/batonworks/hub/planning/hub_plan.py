@@ -27,7 +27,7 @@ from .merge import merge_plan_arguments
 from . import confirm as plan_confirm, policy
 from .plan_store import write_snapshot
 from .policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
-from ..instructions import runtime_contract
+from ..instructions import child_contract
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_error_summary, result_succeeded
 
@@ -120,7 +120,7 @@ class PlanningMixin:
         except PolicyRefused as exc:
             self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
             return error_result(f"Policy: {exc}")
-        contracts = await asyncio.to_thread(lambda: {sid: runtime_contract(sid) for sid in plan.servers})
+        contracts = await asyncio.to_thread(lambda: {sid: child_contract(sid) for sid in plan.servers})
         self.audit.write(
             "hub.plan.created", **fields, plan_id=plan.plan_id, servers=sorted(plan.servers),
             env_set=plan.env is not None, writes=sorted(plan.writes), steps=len(plan.steps),

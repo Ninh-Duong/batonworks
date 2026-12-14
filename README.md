@@ -141,7 +141,7 @@ Use **Check updates**, **Update** and **Retry** in batonworks Status for upgrade
 | Folder | What it holds |
 |---|---|
 | `src/batonworks/` | The code, in parts: `core`, `llm`, `hub` (the gateway), `agents`, `flow`, `runners`, `ops`, `app`, and `desktop`. See [architecture](docs/architecture.md) for what each part may import |
-| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules |
+| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules, skills and setup |
 | `config/` | Configuration templates; your own values go in `config/private/` (never committed) |
 | `scripts/` | Setup, `batonctl`, and the quality checks |
 | `tests/` | Offline unit tests, one folder per part |

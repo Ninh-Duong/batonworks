@@ -444,7 +444,7 @@ class EnforceGateTest(RuntimeGateTest):
         self.assertNotIn("task", created)
 
     async def test_the_plan_returns_each_childs_contract(self) -> None:
-        with patch("batonworks.hub.instructions.child_contract", return_value="CONTRACT TEXT"):
+        with patch("batonworks.hub.planning.hub_plan.child_contract", return_value="CONTRACT TEXT"):
             result = await self.call("hub__plan", plan_args())
         self.assertIn("CONTRACT TEXT", result.content[0].text)
         self.assertIn("logs__query", result.content[0].text)

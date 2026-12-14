@@ -125,7 +125,7 @@ The Hub automatically detects its supported sibling repositories; do not copy or
 **Done when** the Hub starts; report each child's smoke result and later confirm the discovered count with `hub__status`.
 
 ### Step 5: Find old direct entries (migration)
-The Hub replaces direct connections to its children. Each child is described in `contracts/<server-id>.md` (skip `README.md`, which is the template), and its `Repository:` line names the child repo (e.g. `../mcp-server-logs`, `../mcp-jira-sync`). In the client's config, find entries that either:
+The Hub replaces direct connections to its children. Each child is described in `contracts/<server-id>/` (`setup.md` holds its `Repository:` line, which names the child repo (e.g. `../mcp-server-logs`, `../mcp-jira-sync`). In the client's config, find entries that either:
 - have `command`/`args` pointing into one of those repos (e.g. `…/mcp-server-logs/start.mjs`, `…/mcp-jira-sync/server.py`, or its old name `…/jira_sync_ticket/server.py`), or
 - are named after an old name of a child (`mcp-logs`, `log-hub*`, `mcp-server-log-hub`).
 
@@ -192,7 +192,7 @@ The Hub was named `mcp-hub` before 2026-12-05. On Windows, Setup moves every cli
 
 ## 5. After connecting
 
-- **Tool names change.** Hub tools are `<prefix>__<child tool>`. The mapping for each child is in `contracts/<server-id>.md`. Rules or prompts in other repos that use the old names (e.g. `query_logs`, `jira_check_connection`) should be updated to `logs__query_logs`, `jira__check_connection`.
+- **Tool names change.** Hub tools are `<prefix>__<child tool>`. The mapping for each child is in `contracts/<server-id>/skills.md`. Rules or prompts in other repos that use the old names (e.g. `query_logs`, `jira_check_connection`) should be updated to `logs__query_logs`, `jira__check_connection`.
 - **Prompts:** each child has a Hub prompt named after its server ID (e.g. `mcp-server-logs`). It lists that child's tools and its usage rules. Start there when working with one child.
 - **Child prompts are not forwarded**, e.g. `investigate_api_bug` from mcp-server-logs. Use the Hub prompt instead.
 - **Discovery runs at startup.** Supported child repos must be siblings of `batonworks`; Hub config keeps paths relative to its repo. Restart `batonworks` after adding/removing a sibling or changing private config. The client entry itself never changes.

@@ -1,6 +1,6 @@
 # Child MCP compatibility contract
 
-This is the Hub's source of truth for changing a child MCP while keeping it usable through `batonworks`. Read it with any agent instructions in the child repository, then use that child's contract in [mcps/](../contracts/) for its current tools and configuration. This document describes shared requirements; it does not replace child-specific instructions.
+This is the Hub's source of truth for changing a child MCP while keeping it usable through `batonworks`. Read it with any agent instructions in the child repository, then use that child's folder in [contracts/](../contracts/) for its current rules and tools (`rules.md`, `skills.md`) and its configuration (`setup.md`). This document describes shared requirements; it does not replace child-specific instructions.
 
 ## Process and transport
 
@@ -41,7 +41,7 @@ Every child runs both standalone and under the Hub, with one rule for where its 
 6. `batonctl install`, which Setup runs, creates `config/private/mcps/<server-id>.json` from the template (`private_config.py init`, never overwriting an existing file); Setup step 7 lists the files to fill. Hub templates leave account values as empty strings. `<SET_BY_USER>` would make the Hub skip the child as `credentials required` even when its local files hold an account.
 7. The child's read-only check (and its self-check command) reports the source of each value group as `env`, `hub`, `local` or `unset` (a child may add `default` for a group that only has built-in defaults): names only, never values or the Hub file path.
 
-Section key names and the source report of each child are in its contract in [mcps/](../contracts/).
+Section key names and the source report of each child are in its `setup.md` in [contracts/](../contracts/).
 
 ## Declaring required settings
 
@@ -86,7 +86,7 @@ The Hub file is only one of a child's configuration sources ([Configuration sour
 ## Tests and documentation to update
 
 - Follow the child repository's test instructions. Cover tool schemas, success and failure results, and side effects without calling a real upstream service from unit tests.
-- Keep the Hub contract `contracts/<server-id>.md` current: runtime and start command, config names, tool aliases, input/output behavior, read/write effects, read-only check, and diagnostics.
+- Keep the Hub contract `contracts/<server-id>/` current: `setup.md` (runtime and start command, config names, read-only check, diagnostics), `skills.md` (tool aliases, input/output behavior, read/write effects) and `rules.md` (what an agent must and must never do with the child).
 - Update the child config example when launch or configuration requirements change. Update `scripts/smoke.py` and its unit tests when the health tool or success payload changes.
 - Update `docs/adding-a-child-mcp.md` only when shared Hub onboarding steps change; update `docs/client-rules.md` or Hub prompt instructions when agent behavior changes.
 - After changing Hub files, run the definition-of-done commands in [AGENTS.md](../AGENTS.md). For child-only changes, also run that child repository's required checks and then the Hub smoke check when local private configuration and the upstream service are available.
