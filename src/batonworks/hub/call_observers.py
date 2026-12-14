@@ -2,20 +2,23 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from time import perf_counter
-from typing import Any, NamedTuple
+from typing import Any
 
 from ..core.clients import normalize_client_name
 from ..core.config import ToolRoute
 from ..core.extensions import ProcessingEvent, emit_processing
 
 
-class ChildCallState(NamedTuple):
-    """One child call in flight: its route, request id, activity tokens, and start time."""
+@dataclass
+class ChildCallState:
+    """One child call in flight: its route, request id, activity tokens, start time, and the ms it waited for a slot."""
     route: ToolRoute
     request_id: str
     tokens: tuple[Any, ...] | None
     started: float
+    queue_ms: int = 0
 
 
 class CallObserverMixin:
@@ -61,6 +64,8 @@ class CallObserverMixin:
         if call.tokens is not None:
             self._observe_finish(call.tokens, state, activity_error, duration_ms)
         route = call.route
+        if call.queue_ms:
+            audit_fields["queue_ms"] = call.queue_ms
         self.audit.write(
             event, level=level, request_id=call.request_id, feature=route.feature, server=route.server_id,
             tool=route.tool_name, duration_ms=duration_ms, **audit_fields,
@@ -71,7 +76,7 @@ class CallObserverMixin:
     ) -> None:
         error = None if error_type is None else {
             "CancelledError": "cancelled", "ChildUnavailable": "unavailable", "ToolError": "tool_error",
-            "TimeoutError": "timeout",
+            "TimeoutError": "timeout", "QueueTimeout": "timeout",
         }.get(error_type, "unexpected")
         emit_processing(self.processing_observer, ProcessingEvent(
             "child_call", "succeeded" if state == "succeeded" else "failed",

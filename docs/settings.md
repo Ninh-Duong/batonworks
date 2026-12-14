@@ -39,6 +39,8 @@ The values an operator may want to change live in one optional `settings` object
 | `children` | `reconnectInitialSeconds` | `1` | The first delay before a dropped child MCP is started again; it doubles after each failed attempt. |
 | `children` | `reconnectMaxSeconds` | `60` | The longest delay between reconnect attempts. A session that stayed up this long resets the delay. |
 | `children` | `startupWaitSeconds` | `10` | Longest the Hub waits for children at start; a child that has not answered by then joins later, and the Hub serves without it. |
+| `children` | `maxConcurrentCalls` | `4` | Calls one child serves at the same time, for every client and for batch items. A call over the limit waits for a free slot and the child's call timeout starts only when it gets one; a call that waits as long as that timeout fails with `error_type=QueueTimeout`. Keep it below `batch.maxCalls`. The audit line of a call that waited carries `queue_ms`. |
+| `children` | `probeTimeoutSeconds` | `15` | Timeout of a connection check (`jira__check_connection`, `pr__check_bitbucket_connection`, `source__check_connection`, `sql__check_connection`) and of `logs__list_openobserve_organizations`: they fail in seconds when a child does not answer. The child's own call timeout applies when it is lower. |
 | `children` | `configStatusTimeoutSeconds` | `5` | Longest the Hub waits for a child's `config_status` answer after the child connects (at most `60`). Without an answer, the Config tab keeps the gaps it reads from the Hub file ([child-mcp-compatibility.md](child-mcp-compatibility.md#reporting-configuration-sources)). |
 | `logs` | `maxBytes` | `5242880` (5 MiB) | Size at which `logs/batonworks.jsonl` rotates, and the cap of each child's stderr log. |
 | `logs` | `backups` | `3` | Rotated audit logs kept (`.1` to `.3`); `0` or more. |
@@ -72,7 +74,6 @@ The values an operator may want to change live in one optional `settings` object
 | `flow` | `reviewRounds` | `2` | The most rounds of Writer, checks and Code reviewer in `ticket-to-pr` (`0` or more; `0` still runs one round). A pipeline file may set `budget.review_rounds` lower, never higher. The loop ends early when the checks pass and the reviewer has no blocking finding; after the last round the diff gate shows what is left and the user decides. See [the write path](agents-and-pipelines.md#the-write-path). |
 | `flow` | `gateWaitMinutes` | `30` | How long a gate (plan or diff approval) waits for the user. After that the gate expires and the run asks what next (`stop`); an expired diff gate leaves the worktree until `baton worktree remove`. A run that waits at a gate holds no active slot and costs no budget. |
 | `batch` | `maxCalls` | `8` | Most calls in one `hub__batch` (at least 2); the tool's schema follows it. |
-| `batch` | `maxPerChild` | `8` | Most calls of one batch that one child serves at the same time. |
 | `batch` | `timeoutSeconds` | `120` | Time the whole batch may take; a call still running is cancelled and reported. |
 | `batch` | `packChars` | `9500` | Target combined character budget for `hub__batch`; oversized batches shrink large items proportionally using the structural condenser. |
 | `policy` | `mode` | `"enforce"` | How the Hub applies a client's `hub__plan`: `enforce` refuses calls that break it, `warn` runs them with a warning, `off` needs no plan. See [usage-policy.md](usage-policy.md). |
@@ -114,6 +115,7 @@ A setting that nothing reads any more is removed from the tables above and liste
 - `jobs.coordinatorSummaryChars`: nothing reads it.
 - `jobs.maxJobSeconds`, `jobs.maxChildCalls`, and `jobs.specialistMaxRounds`: they were aliases of `flow.maxSeconds`, `flow.maxCalls`, and `flow.maxRoundsPerAgent`, which now stand alone, and no job reads them.
 - `policy.workflowInitialWindowSeconds`: no time window is inferred; ask the user for log times.
+- `batch.maxPerChild`: replaced by `children.maxConcurrentCalls`, which also limits calls outside a batch.
 - The whole `dashboard` group: the browser website and its pairing sessions were removed.
 - `bitnet.summaryInputChars`, `bitnet.summaryOutputTokens`, and `bitnet.summaryTimeoutSeconds`: the draft summarizer is gone.
 

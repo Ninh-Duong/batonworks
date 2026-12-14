@@ -22,6 +22,12 @@ CACHE_SYNC_TOOLS = frozenset({
     "jira__sync_ticket", "pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes",
     "pr__get_pr_file_context", "pr__get_pr_comments", "pr__get_pr_comment",
 })
+# A connection check or a discovery listing says only whether a child answers; it gets the short probe timeout
+# (`children.probeTimeoutSeconds`) so a child that does not answer is reported in seconds.
+PROBE_TOOLS = frozenset({
+    "jira__check_connection", "pr__check_bitbucket_connection", "source__check_connection", "sql__check_connection",
+    "logs__list_openobserve_organizations",
+})
 # A full re-download is not a routine read step, so it waits for the user: the argument that asks for it, by tool.
 FORCING_ARGUMENT = {"jira__sync_ticket": "force", "pr__get_pr_context_pack": "refresh"}
 

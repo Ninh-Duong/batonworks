@@ -33,8 +33,7 @@ from ..core.settings import BatchSettings
 BATCH_TOOL = "hub__batch"
 MIN_BATCH_CALLS = 2
 MAX_BATCH_RESULT_CHARS = 200_000
-# Limits come from settings.batch: the most calls in one batch, the most one child serves at once (so a batch
-# never floods one upstream), and the time the whole batch may take.
+# Limits come from settings.batch: the most calls in one batch and the time the whole batch may take.
 _DEFAULTS = BatchSettings()
 
 ChildCall = Callable[[str, dict[str, Any], str], Awaitable[CallToolResult]]
@@ -120,15 +119,13 @@ async def run_batch(
     succeeded: Callable[[CallToolResult], bool],
     *,
     timeout: float = _DEFAULTS.timeout_seconds,
-    per_child: int = _DEFAULTS.max_per_child,
 ) -> list[BatchItem]:
-    """Run every call at once (at most `per_child` per child); a call still running at `timeout` is cancelled."""
-    limits = {server_id: asyncio.Semaphore(per_child) for server_id in {call.server_id for call in calls}}
+    """Run every call at once; a call still running at `timeout` is cancelled. How many one child serves at the same
+    time is the runtime's per-child limit (`children.maxConcurrentCalls`), the same for a batch and for single calls."""
 
     async def run(call: BatchCall) -> BatchItem:
         started = perf_counter()
-        async with limits[call.server_id]:
-            result = await call_child(call.tool, call.arguments, f"{request_id}.{call.index}")
+        result = await call_child(call.tool, call.arguments, f"{request_id}.{call.index}")
         return BatchItem(call, result, succeeded(result), int((perf_counter() - started) * 1000))
 
     tasks = [asyncio.create_task(run(call), name=f"batonworks-batch-{request_id}-{call.index}") for call in calls]
@@ -236,8 +233,7 @@ class BatchMixin:
             return await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up)
 
         try:
-            return await run_batch(calls, call_child, request_id, result_succeeded,
-                                   timeout=self.settings.batch.timeout_seconds, per_child=self.settings.batch.max_per_child)
+            return await run_batch(calls, call_child, request_id, result_succeeded, timeout=self.settings.batch.timeout_seconds)
         finally:
             policy.record_unfinished(plan, reserved)
 

@@ -6,9 +6,10 @@ import inspect
 import json
 import logging
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import anyio
@@ -40,7 +41,7 @@ from ..core.audit import (
 from ..core.audit_events import TOOL_ARGUMENTS_INVALID
 from .batch import BATCH_TOOL, BatchMixin, batch_tool
 from .children.child_lifecycle import ChildLifecycleMixin
-from .children.children import Backoff, ChildOpener, ChildSupervisor, ChildUnavailable, open_child_client
+from .children.children import Backoff, ChildBusy, ChildOpener, ChildSupervisor, ChildUnavailable, open_child_client
 from ..core.client_profiles import ClientProfileCatalog, load_client_profiles
 from ..core.clients import request_client_name
 from .results.condense import RuleCondenser
@@ -60,7 +61,7 @@ from .results.cache import ResultCache
 from .schema_rewrite import validate_args
 from ..core.settings import Settings
 from ..core.progress import ProgressSender, forwarded_meta, progress_sender, progress_token
-from ..core.tool_meta import is_read_only_tool
+from ..core.tool_meta import PROBE_TOOLS, is_read_only_tool
 from .instructions import server_instructions, child_contract
 from .planning.hub_plan import PlanningMixin
 from .planning.workflow_runtime import WorkflowRuntimeMixin, WORKFLOW_TOOL, workflow_tool
@@ -136,6 +137,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         self.supervisors: dict[str, ChildSupervisor] = {}
         self.config_sources = ConfigSources(audit, settings.children.config_status_timeout_seconds)
         self._discovered: dict[str, dict[str, Tool]] = {}
+        self._child_slots: dict[str, asyncio.Semaphore] = {}  # per child: calls running at once (children.maxConcurrentCalls)
         self._read_only: set[str] = set()
         self._setup_planning(settings, playbooks, projects, client_profiles, shared_service, plan_path=plan_path)
         self.events = HubEvents(settings.protocol.list_changed_debounce_seconds, on_publish=self._audit_tools_published)
@@ -506,7 +508,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             "tool.call.started", request_id=request_id, feature=route.feature, server=route.server_id, tool=route.tool_name,
         )
         try:
-            result, cached = await self._invoke_child(route, arguments, options)
+            result, cached = await self._invoke_child(route, arguments, options, call)
         except asyncio.CancelledError:
             self._complete_call(call, "interrupted", "CancelledError",
                                 "tool.call.interrupted", logging.WARNING, error_type="CancelledError")
@@ -515,6 +517,10 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             self._complete_call(call, "failed", "ChildUnavailable",
                                 "tool.call.failed", logging.ERROR, error_type="ChildUnavailable")
             return error_result(f"Child MCP {route.server_id} is reconnecting; retry shortly. request_id={request_id}")
+        except ChildBusy:
+            self._complete_call(call, "failed", "QueueTimeout", "tool.call.failed", logging.ERROR, error_type="QueueTimeout")
+            return error_result(f"Child MCP {route.server_id} is busy: this call waited {call.queue_ms // 1000} s for a free "
+                                f"slot. Retry shortly. request_id={request_id}")
         except Exception as exc:
             error_type, error = describe_exception(exc)
             self._complete_call(call, "failed", error_type, "tool.call.failed", logging.ERROR,
@@ -533,34 +539,57 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         self._complete_call(call, "succeeded", None, event, logging.INFO)
 
     async def _invoke_child(
-        self, route: ToolRoute, arguments: dict[str, Any], options: ChildOptions | None = None,
+        self, route: ToolRoute, arguments: dict[str, Any], options: ChildOptions | None, call: ChildCallState,
     ) -> tuple[CallToolResult, bool]:
         """Reach the child, through the result cache for read-only tools with a TTL; returns (result, cached)."""
         name = route.exposed_name
         if route.cache_seconds > 0 and name in self._read_only:
             return await self.result_cache.get_or_call(
-                name, arguments, route.cache_seconds, lambda: self._call_child(route, arguments, options),
+                name, arguments, route.cache_seconds, lambda: self._call_child(route, arguments, options, call),
                 store_if=result_succeeded,
             )
         try:
-            return await self._call_child(route, arguments, options), False
+            return await self._call_child(route, arguments, options, call), False
         finally:
             if name not in self._read_only:
                 # A tool that may write makes this child's cached reads stale, whatever its outcome.
                 self.result_cache.invalidate(self._server_tools(route.server_id))
 
     async def _call_child(
-        self, route: ToolRoute, arguments: dict[str, Any], options: ChildOptions | None = None,
+        self, route: ToolRoute, arguments: dict[str, Any], options: ChildOptions | None, call: ChildCallState,
     ) -> CallToolResult:
         client = self.clients.get(route.server_id)
         if client is None:
             raise ChildUnavailable(route.server_id)
-        with anyio.fail_after(self.config.servers[route.server_id].timeout_seconds):
-            result = await client.call_tool(route.tool_name, arguments, **_child_call_kwargs(options))
+        async with self._child_slot(route, call):
+            with anyio.fail_after(self._call_timeout(route)):
+                result = await client.call_tool(route.tool_name, arguments, **_child_call_kwargs(options))
         if self.settings.security.redact_results:
             redact_fn = self.audit.redact_result_text if isinstance(self.audit, AuditLog) else redact_secrets
             result = redact_tool_result(result, redact_fn)
         return result
+
+    def _call_timeout(self, route: ToolRoute) -> float:
+        """The child's call timeout; a connection check or a discovery listing gets the shorter probe timeout."""
+        timeout = self.config.servers[route.server_id].timeout_seconds
+        return min(timeout, self.settings.children.probe_timeout_seconds) if route.exposed_name in PROBE_TOOLS else timeout
+
+    @asynccontextmanager
+    async def _child_slot(self, route: ToolRoute, call: ChildCallState) -> AsyncIterator[None]:
+        """One of the `children.maxConcurrentCalls` slots of the call's child. The wait is bounded by the child's call
+        timeout (`ChildBusy` after that) and is not part of the call's own timeout, which starts after the slot is taken."""
+        slots = self._child_slots.setdefault(route.server_id, asyncio.Semaphore(self.settings.children.max_concurrent_calls))
+        waiting = perf_counter()
+        try:
+            await asyncio.wait_for(slots.acquire(), self.config.servers[route.server_id].timeout_seconds)
+        except TimeoutError:
+            raise ChildBusy(route.server_id) from None
+        finally:
+            call.queue_ms = round((perf_counter() - waiting) * 1000)
+        try:
+            yield
+        finally:
+            slots.release()
 
     def _server_tools(self, server_id: str) -> list[str]:
         return [name for name, route in self.routes.items() if route.server_id == server_id]

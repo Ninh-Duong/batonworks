@@ -71,6 +71,11 @@ class ChildrenSettings:
     startup_wait_seconds: float = 10.0
     # Longest the Hub waits for a child's `config_status` answer after it connects.
     config_status_timeout_seconds: float = 5.0
+    # Calls one child serves at once, for every client and for batch items. A call over the limit waits for a slot, and the
+    # child's own timeout starts only when it gets one. Keep it below `batch.maxCalls`, or a batch is never held back.
+    max_concurrent_calls: int = 4
+    # Timeout of a connection check or a discovery listing (`PROBE_TOOLS`): they fail in seconds, not after the full call timeout.
+    probe_timeout_seconds: float = 15.0
 
 
 @dataclass(frozen=True)
@@ -147,7 +152,6 @@ class ActivitySettings:
 @dataclass(frozen=True)
 class BatchSettings:
     max_calls: int = 8
-    max_per_child: int = 8
     timeout_seconds: float = 120.0
     pack_chars: int = 9500
 
@@ -253,6 +257,7 @@ _MAXIMUMS = {
 RETIRED_SETTINGS = {
     "jobs": ("maxQueued", "approvalCodeMinutes", "coordinatorSummaryChars", "maxChildCalls", "specialistMaxRounds", "maxJobSeconds"),
     "policy": ("workflowInitialWindowSeconds",),
+    "batch": ("maxPerChild",),
     "bitnet": ("summaryInputChars", "summaryOutputTokens", "summaryTimeoutSeconds"),
 }
 # Whole settings groups that were removed. A config that still holds one loads: the group is ignored and one warning names it.
