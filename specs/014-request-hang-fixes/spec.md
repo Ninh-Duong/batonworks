@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/014-015-hang-fixes-rule-hierarchy` (spec folder `014-request-hang-fixes`)
 **Created**: `2026-12-14`
-**Status**: `Clarified`
+**Status**: `Implemented (smoke result recorded in the commit log)`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: User report of 2026-12-14: "requests hang" and "workflows overlap". This feature covers the hang part. The overlap part (rule hierarchy and routing) is feature 015.
 
