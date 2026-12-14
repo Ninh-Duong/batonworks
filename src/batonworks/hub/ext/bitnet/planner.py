@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, UTC
 from typing import Any
 
 from ....core.extensions import PlanAssistant, PlanContext, PlanHints
@@ -13,7 +12,6 @@ _KEY_SPECS = {
     "playbook": "playbook (one of {ids} or null)",
     "servers": "servers (array, subset of {servers})",
     "env": "env (one of {envs} or null)",
-    "window": "window_hours (integer 1-168 or null)",
 }
 
 
@@ -28,8 +26,6 @@ def _build_system_prompt(context: PlanContext, unresolved: frozenset[str]) -> st
     if "env" in unresolved:
         envs_str = ", ".join(sorted(context.envs if context.envs else ("dev", "stg", "prod")))
         parts.append(_KEY_SPECS["env"].format(envs=envs_str))
-    if "window" in unresolved:
-        parts.append(_KEY_SPECS["window"])
 
     keys_spec = ", ".join(parts)
     return (
@@ -41,9 +37,9 @@ def _build_system_prompt(context: PlanContext, unresolved: frozenset[str]) -> st
 
 def _validate_model_reply(
     reply: dict[str, Any] | None, context: PlanContext, unresolved: frozenset[str],
-) -> tuple[str | None, tuple[str, ...], str | None, datetime | None, datetime | None]:
+) -> tuple[str | None, tuple[str, ...], str | None]:
     if not reply or not isinstance(reply, dict):
-        return None, (), None, None, None
+        return None, (), None
 
     playbook = None
     if "playbook" in unresolved:
@@ -64,16 +60,7 @@ def _validate_model_reply(
         if isinstance(val, str) and val in valid_envs:
             env = val
 
-    since = None
-    until = None
-    if "window" in unresolved:
-        val = reply.get("window_hours")
-        if isinstance(val, int) and 1 <= val <= 168:
-            now_utc = context.now.astimezone(UTC)
-            since = now_utc - timedelta(hours=val)
-            until = now_utc
-
-    return playbook, tuple(servers), env, since, until
+    return playbook, tuple(servers), env
 
 
 class BitnetPlanAssistant(PlanAssistant):
@@ -106,28 +93,17 @@ class BitnetPlanAssistant(PlanAssistant):
             )
         except TimeoutError:
             model_reply = None
-        m_pb, m_srv, m_env, m_since, m_until = _validate_model_reply(model_reply, context, rule_res.unresolved)
+        m_pb, m_srv, m_env = _validate_model_reply(model_reply, context, rule_res.unresolved)
 
-        model_filled = bool(m_pb or m_srv or m_env or (m_since and m_until))
         final_pb = rule_res.hints.playbook or m_pb
         final_srv = rule_res.hints.servers or m_srv
         final_env = rule_res.hints.env or m_env
-        final_since = rule_res.hints.since or m_since
-        final_until = rule_res.hints.until or m_until
-
-        if not any((final_pb, final_srv, final_env, final_since)):
+        if not any((final_pb, final_srv, final_env)):
             return None
 
-        source = "bitnet" if model_filled else "rules"
-        return PlanHints(
-            playbook=final_pb,
-            servers=final_srv,
-            env=final_env,
-            since=final_since,
-            until=final_until,
-            source=source,
-        )
+        source = "bitnet" if (m_pb or m_srv or m_env) else "rules"
+        return PlanHints(playbook=final_pb, servers=final_srv, env=final_env, source=source)
 
 
 def _has_hints(hints: PlanHints) -> bool:
-    return bool(hints.playbook or hints.servers or hints.env or hints.since)
+    return bool(hints.playbook or hints.servers or hints.env)

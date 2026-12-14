@@ -15,7 +15,6 @@ from mcp.types import (
     TextContent,
 )
 
-from datetime import UTC, datetime
 from ...core.client_profiles import (
     ClientProfile, SessionExecution, default_session_execution, resolve_client_profile, validate_session_execution,
 )
@@ -62,7 +61,6 @@ class PlanningMixin:
             playbooks={pb_id: pb.when for pb_id, pb in self.playbooks.items()},
             servers=tuple(self.clients.keys()),
             envs=envs,
-            now=datetime.now(UTC),
         )
         try:
             # The assistant keeps to plan_timeout_seconds itself and then falls back to its rules; the grace lets

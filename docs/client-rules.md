@@ -1,9 +1,5 @@
 # Rules for agents using batonworks
 
-Version: 2026-12-14.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
-
-Each child MCP keeps its own rules and skills in `contracts/<server-id>/`; the Hub sends them with every plan that uses the child. The rules that apply to everything are the common rules below ([rules/README.md](../rules/README.md) explains the levels).
-
 ## Where a request goes
 
 One owner for each intent. A playbook is a `hub__plan` call with that `playbook`; a flow is `flow__start`.
@@ -23,6 +19,8 @@ One owner for each intent. A playbook is a `hub__plan` call with that `playbook`
 Where the flow tools are missing (plain stdio), use the `pr-review` playbook for a pull request, and a plan of your own for an open question (see "Plan first").
 
 ## Common rules
+
+Each child MCP also keeps its own rules and skills in `contracts/<server-id>/`; the Hub sends them with every plan that uses the child ([rules/README.md](../rules/README.md) explains the levels).
 
 <!-- common:start -->
 - **COMMON-R01** MUST call `hub__plan` before any child tool, and pass its `hub_plan_id` with every call of the task, including `hub__batch`, where it goes beside `calls`.
@@ -124,5 +122,7 @@ Use direct child tools for a narrow request to read one ticket or query one log 
 - **Don't change batonworks from a client session.** Adding or reconfiguring children is done in the batonworks repo itself (`docs/adding-a-child-mcp.md`).
 
 ## About this file
+
+Version: 2026-12-14.2. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
 
 These rules apply in any workspace where the `batonworks` MCP server is connected. The Hub also sends them as its server instructions. Step 7 of `docs/connecting-a-client.md` in the batonworks repo installs them as an always-on client rule. The file has no machine-specific paths; its relative links are for readers in this repository.

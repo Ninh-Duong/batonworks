@@ -20,6 +20,7 @@ Answer with one JSON object and nothing else:
      "questions": [], "explanation": ""}
 
 - `pipeline` is one of the offered ids, or `null` when none fits. With `null`, `explanation` says why in plain words and names the pipelines you can run.
+- Some requests belong to a playbook that an AI client runs with `hub__plan`, not to a pipeline: only a request ID (`rcid-bug`), only one service's errors (`service-errors`), a Jira bug (`jira-ticket-bug`), a Jira ticket to read or to review before coding (`ticket-review`), a code search (`source-search`) or git changes to review (`change-review`). When more than one pipeline is offered and the request is only that, answer `pipeline: null` and name the playbook in `explanation`, so the client can plan it. A request that asks to analyze or implement a ticket, to investigate further, or that gives a pull request URL stays with a pipeline.
 - `project` is a registered alias, or `null` when you cannot tell. `env` is one of the project's allowed environments, or `null`. Never guess either: when the request does not say, leave `null` and add a question.
 - `inputs` holds only what the request gives: `issue_key`, `pr_url`, `rcid`, `service`, `window_start` and `window_end` (absolute UTC times). Never infer a time window, and never widen one. A log search without a window needs a question.
 - `optional_agents` lists an agent from the pipeline's optional list only with a `reason` taken from the request or from what the pipeline says. An unavailable agent is never listed.

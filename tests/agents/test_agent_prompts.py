@@ -53,6 +53,15 @@ class AgentPromptsTest(unittest.TestCase):
                 self.assertIn("only after a real call failed", prompt)  # COMMON-R05
 
 
+class PlannerRoutingTest(unittest.TestCase):
+    def test_the_planner_sends_an_anchored_request_to_its_playbook(self) -> None:
+        # one owner for each intent: the table in docs/client-rules.md
+        prompt = load_roster()["planner"].prompt
+        for playbook in ("rcid-bug", "service-errors", "jira-ticket-bug", "ticket-review", "source-search", "change-review"):
+            self.assertIn(f"`{playbook}`", prompt)
+        self.assertNotIn("pr-review", prompt)  # a pull request is a flow (review-pr)
+
+
 class WriterInputsTest(unittest.TestCase):
     def test_the_writer_gets_the_plan_and_the_locked_tests_and_no_knowledge_base_wherever_it_is_described(self) -> None:
         writer = load_roster()["writer"]  # the request is built by agents/writer.py from the plan and the test paths (flow/team.py)

@@ -302,16 +302,8 @@ class ServerPlanAssistTest(unittest.IsolatedAsyncioTestCase):
         ev = [json.loads(line) for line in lines if "hub.plan.created" in line][0]
         self.assertEqual(ev["assist"], "off")
 
-    async def test_plan_assistant_fills_servers_env_and_window(self) -> None:
-        from datetime import UTC, datetime, timedelta
-        now = datetime.now(UTC)
-        hints = PlanHints(
-            servers=("logs-server",),
-            env="stg",
-            since=now - timedelta(hours=2),
-            until=now,
-            source="rules",
-        )
+    async def test_plan_assistant_fills_servers_and_env(self) -> None:
+        hints = PlanHints(servers=("logs-server",), env="stg", source="rules")
         self.runtime.plan_assistant = FakePlanAssistant(hints=hints)
         args = {"task": "Find error in stg", "steps": ["step 1"]}
         params = CallToolRequestParams(name="hub__plan", arguments=args)
@@ -376,7 +368,7 @@ class ServerInstructionsTest(unittest.TestCase):
         instructions = server_instructions(runtime, with_jobs=True)
         self.assertIn("Results may be condensed", instructions)
         self.assertIn("hub__get_full_result", instructions)
-        self.assertIn("With BitNet on, hub__plan may fill", instructions)
+        self.assertIn("hub__plan may fill the playbook, servers and env from clear words in the task, never a time window", instructions)
 
 
 if __name__ == "__main__":

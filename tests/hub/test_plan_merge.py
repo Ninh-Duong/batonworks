@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from batonworks.core.extensions import PlanHints
 from batonworks.core.textnorm import parse_window
@@ -41,22 +41,14 @@ class PlanMergeTest(unittest.TestCase):
             parse_window("2026-11-01T00:00:00Z", "2026-11-08T12:00:00Z", 24)
 
     def test_merge_plan_arguments_caller_keys_win(self) -> None:
-        now = datetime.now(UTC)
-        hints = PlanHints(
-            playbook="rcid-bug",
-            servers=("mcp-server-logs",),
-            env="stg",
-            since=now - timedelta(hours=1),
-            until=now,
-            source="rules",
-        )
+        hints = PlanHints(playbook="rcid-bug", servers=("mcp-server-logs",), env="stg", source="rules")
         caller = {"env": "prod", "task": "test task"}
         merged, used = merge_plan_arguments(caller, hints)
         self.assertTrue(used)
         self.assertEqual(merged["env"], "prod")  # caller wins
         self.assertEqual(merged["playbook"], "rcid-bug")
-        self.assertIn("since", merged)
-        self.assertIn("until", merged)
+        self.assertNotIn("since", merged)  # COMMON-R09: no time window is ever filled in
+        self.assertNotIn("until", merged)
 
     def test_merge_plan_arguments_playbook_blocks_hinted_servers(self) -> None:
         hints = PlanHints(servers=("mcp-server-logs", "mcp-jira-sync"))

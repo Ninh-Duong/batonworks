@@ -11,7 +11,6 @@ import logging
 import re
 from collections.abc import Awaitable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any, Literal, Protocol, get_args, runtime_checkable
@@ -122,7 +121,6 @@ class PlanContext:
     playbooks: Mapping[str, str]               # playbook id -> "when to use"
     servers: tuple[str, ...]                   # connected child server IDs
     envs: tuple[str, ...]                      # the project's allowed envs ("" tuple when no project)
-    now: datetime                              # timezone-aware UTC
 
 
 @dataclass(frozen=True)
@@ -130,8 +128,6 @@ class PlanHints:
     playbook: str | None = None
     servers: tuple[str, ...] = ()
     env: str | None = None
-    since: datetime | None = None              # UTC
-    until: datetime | None = None              # UTC
     source: str = "rules"                      # "rules" | "bitnet"
 
 

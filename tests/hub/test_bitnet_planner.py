@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from datetime import datetime, UTC
 from typing import Any
 
 from batonworks.hub.ext.bitnet.client import BitnetClient
@@ -16,11 +15,13 @@ class _FakeBitnetClient(BitnetClient):
         self.should_raise = should_raise
         self.delay = delay
         self.called = False
+        self.system = ""
 
     async def complete_json(
         self, system: str, user: str, *, max_tokens: int = 256, timeout: float = 3.0,
     ) -> dict[str, Any] | None:
         self.called = True
+        self.system = system
         if self.delay:
             await asyncio.sleep(self.delay)  # ignores `timeout`, like a request stuck past its budget
         if self.should_raise:
@@ -30,7 +31,6 @@ class _FakeBitnetClient(BitnetClient):
 
 class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        self.now = datetime(2026, 11, 8, 10, 0, tzinfo=UTC)
         self.playbooks = {
             "rcid-bug": "when you have a request ID",
             "jira-ticket-bug": "when you have a Jira ticket key",
@@ -44,11 +44,10 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
             playbooks=self.playbooks,
             servers=self.servers,
             envs=self.envs,
-            now=self.now,
         )
 
     async def test_resolved_by_rules_never_calls_client(self) -> None:
-        # Task specifies rcid (playbook), servers (logs, sql), env (prod), window (hom nay)
+        # Task specifies rcid (playbook), servers (logs, sql) and env (prod)
         task = "check rcid: 12345678-1234-1234-1234-123456789abc sql logs production hom nay"
         client = _FakeBitnetClient(reply={"env": "dev"})
         assistant = BitnetPlanAssistant(client)
@@ -60,7 +59,7 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hints.env, "prod")
 
     async def test_model_fills_env_gives_bitnet_source(self) -> None:
-        # Task only gives window and logs; env is missing
+        # Task only gives logs; env is missing
         task = "check logs hom nay"
         client = _FakeBitnetClient(reply={"env": "prod"})
         assistant = BitnetPlanAssistant(client)
@@ -116,30 +115,29 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(hints.playbook)
         self.assertEqual(hints.servers, ("mcp-server-logs",))
         self.assertEqual(hints.env, "prod")
-        self.assertIsNotNone(hints.since)
 
-    async def test_window_hours_over_168_dropped(self) -> None:
+    async def test_a_window_the_model_proposes_is_ignored_and_never_asked_for(self) -> None:
+        # COMMON-R09: no time window is inferred; the prompt does not even offer a window key
         task = "investigate logs"
-        client = _FakeBitnetClient(reply={"window_hours": 500})
+        client = _FakeBitnetClient(reply={"window_hours": 12, "env": "dev"})
         assistant = BitnetPlanAssistant(client)
 
         hints = await assistant.hints(self._context(task))
-        self.assertTrue(client.called)
-        self.assertIsNotNone(hints)
-        self.assertIsNone(hints.since)
+        self.assertEqual(hints.env, "dev")
+        self.assertFalse(hasattr(hints, "since") or hasattr(hints, "until"))
+        self.assertNotIn("window", client.system)
 
     async def test_rule_value_not_overwritten_by_model(self) -> None:
         # Rule finds env="prod", client proposes env="dev"
         task = "check logs in production"
-        client = _FakeBitnetClient(reply={"env": "dev", "window_hours": 12})
+        client = _FakeBitnetClient(reply={"env": "dev", "playbook": "rcid-bug"})
         assistant = BitnetPlanAssistant(client)
 
         hints = await assistant.hints(self._context(task))
         self.assertTrue(client.called)
         self.assertIsNotNone(hints)
         self.assertEqual(hints.env, "prod")  # rule value preserved!
-        self.assertEqual(hints.source, "bitnet")  # bitnet filled window
-        self.assertIsNotNone(hints.since)
+        self.assertEqual((hints.playbook, hints.source), ("rcid-bug", "bitnet"))  # bitnet filled the playbook it was missing
 
     async def test_completely_empty_unresolved_returns_none(self) -> None:
         task = "hello world"
