@@ -248,8 +248,9 @@ class KbThroughTheHubTest(KbFixture):
         plan_id = await self.plan_id()
         await self.call(SEARCH_TOOL, {"query": "name", "hub_plan_id": plan_id})
         await self.call(READ_TOOL, {"path": "../x.md", "hub_plan_id": plan_id})
-        self.assertEqual([e["tool"] for e in self.events("tool.call.succeeded")], [SEARCH_TOOL])
-        self.assertEqual([e["tool"] for e in self.events("tool.call.failed")], [READ_TOOL])
+        tools = {name: [e["tool"] for e in self.events(name) if e["tool"] != "hub__plan"]  # hub__plan audits too
+                 for name in ("tool.call.succeeded", "tool.call.failed")}
+        self.assertEqual(tools, {"tool.call.succeeded": [SEARCH_TOOL], "tool.call.failed": [READ_TOOL]})
 
     async def test_an_identical_repeat_in_the_plan_is_refused_like_for_any_tool(self) -> None:
         arguments = {"query": "name", "hub_plan_id": await self.plan_id()}

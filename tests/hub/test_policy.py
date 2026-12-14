@@ -253,6 +253,22 @@ class ConfirmGateTest(RuntimeGateTest):
         self.assertEqual(assist, "off")
         self.runtime.plan_assistant.hints.assert_not_called()
 
+    async def test_the_assistant_is_skipped_when_asked_to(self) -> None:
+        self.runtime.plan_assistant = MagicMock()
+        self.runtime.plan_assistant.hints = AsyncMock(return_value=None)
+        _args, assist = await self.runtime._assist_plan({"task": "Find the failed order"}, skip=True)
+        self.assertEqual(assist, "off")
+        self.runtime.plan_assistant.hints.assert_not_called()
+
+    async def test_the_assistant_is_skipped_after_the_user_confirmed_no_playbook(self) -> None:
+        self.runtime.plan_assistant = MagicMock()
+        self.runtime.plan_assistant.hints = AsyncMock(return_value=None)
+        offer = await self.call("hub__plan", plan_args())
+        token = re.search(r"confirm_token: (\S+?)\.?$", offer.content[0].text, re.M)[1]
+        result = await self.call("hub__plan", plan_args(confirm_token=token))  # no playbook: the user chose "none"
+        self.assertFalse(result.is_error, result.content[0].text)
+        self.runtime.plan_assistant.hints.assert_not_called()
+
 
 class ExecutionConfirmGateTest(RuntimeGateTest):
     """Per-client session execution mode/model confirmation and defaults."""

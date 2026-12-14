@@ -21,7 +21,7 @@
 
 The Hub writes JSON Lines records for startup/shutdown, config validation, child connection, tool discovery, and every child or `hub__status` call. Job tools (`hub__submit_issue`, `hub__cancel_job`, …) record their state changes in the job store timeline instead. Fields: `timestamp`, `event`, and when relevant `request_id`, `feature`, `server`, `tool`, `duration_ms`, `error_type`, and redacted `error` / `error_summary`. The full list is in the event reference below.
 
-`hub__status` reports only child IDs, counts, and states; it does not expose config paths or credentials. Its calls use the same `tool.call.started` and `tool.call.succeeded` audit events as child tools.
+`hub__status` reports only child IDs, counts, and states; it does not expose config paths or credentials. Its calls use the same `tool.call.started` and `tool.call.succeeded` audit events as child tools, and so do `hub__plan`, `hub__workflow`, the `flow__*` tools and the job tools (`server` is `batonworks`, `feature` is `hub`): one started line and one finished line (`tool.call.succeeded`, `tool.call.failed` with `error_type`, or `tool.call.interrupted`) per call, with `duration_ms`. These lines hold metadata only.
 
 `hub__batch` accepts only allowlisted read-only tools, and checks the whole batch before anything runs. A write tool, an unknown tool, a nested `hub__batch`, or fewer than 2 or more than 8 calls refuse the batch (`tool.call.denied` with a `reason`). Each call then takes the normal path: allowlist, its own `tool.call.*` events as request `<batch request_id>.<i>`, redaction, the result cache, and the child's timeout. The batch's own events carry `calls`, `failed`, and `duration_ms`, never arguments or results.
 
@@ -109,7 +109,7 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `plans.snapshot.invalid` | WARNING | `config/private/plans.json` could not be read or parsed (`error_type` only). The Hub starts with an empty plan book. |
 | `plan.snapshot.failed` | WARNING | `config/private/plans.json` could not be written (`error_type` only). Plan metadata is saved by one background writer, at most once every 0.25 s however many calls change it, and once more at shutdown; the next change tries again. |
 | `hub.workflow.updated` | INFO | A client reported a workflow decision or finish: `request_id`, `action`, `stage`, `outcome`, `calls`, `refusals`, `tool_ms`, `elapsed_ms`. No semantic findings, references, targets or result content. |
-| `hub.workflow.refused` | INFO | Workflow scope/stage/budget/concurrency refusal: `request_id`, `stage`. No arguments or raw refusal message. |
+| `hub.workflow.refused` | INFO | Workflow scope/stage/budget/concurrency refusal: `request_id`, `stage`, `reason` (`busy` when a call is running on the plan, otherwise `policy`) and, for `busy`, `retry_after` in seconds. No arguments or raw refusal message. |
 | `hub.workflow.auto_sync` | INFO | The Hub started its one automatic `jira__sync_ticket(force=false)` after a never-synced ticket read in an `auto_sync_missing` stage: `request_id`, `stage`. No issue key or ticket content. |
 | `hub.workflow.call` | INFO | Workflow child execution: `request_id`, `stage`, `outcome` (succeeded/failed/cancelled), `duration_ms`, configured `tool`. No arguments, evidence or model output. |
 | `tool.call.cached` | INFO | A read-only call with a `cacheSeconds` TTL was answered from the Hub result cache (or joined an identical call in flight); the child was not called. Includes `duration_ms`. |

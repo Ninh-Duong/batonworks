@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import threading
 from pathlib import Path
 from time import perf_counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import anyio
@@ -372,13 +373,43 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             return await self._call_kb(params.name, arguments, request_id)
         if params.name == PLAN_TOOL:
             plan_client = client_name if self.observers else request_client_name(ctx)
-            return await self._create_plan(arguments, request_id, plan_client)
+            return await self.audited(PLAN_TOOL, request_id, lambda: self._create_plan(arguments, request_id, plan_client))
         if params.name == WORKFLOW_TOOL:
-            return self._workflow_operation(arguments, request_id)
+            return await self.audited(WORKFLOW_TOOL, request_id, lambda: self._workflow_operation(arguments, request_id))
         if params.name == BATCH_TOOL:
             return await self._call_batch(arguments, request_id, client_name)
         return await self._call_planned(params.name, arguments, request_id, client_name, _child_options(ctx, params))
 
+
+    async def audited(
+        self, tool: str, request_id: str, call: Callable[[], Awaitable[CallToolResult] | CallToolResult],
+    ) -> CallToolResult:
+        """Run a Hub-owned tool (`hub__plan`, `hub__workflow`, a provider's tool) and write the started and finished
+        events a child call has, so a slow or failed call of any kind can be found in the audit log. Metadata only."""
+        fields = {"request_id": request_id, "feature": "hub", "server": "batonworks", "tool": tool}
+        self.audit.write("tool.call.started", **fields)
+        started = perf_counter()
+
+        def elapsed() -> int:
+            return int((perf_counter() - started) * 1000)
+
+        try:
+            result = call()
+            if inspect.isawaitable(result):
+                result = await result
+        except asyncio.CancelledError:
+            self.audit.write("tool.call.interrupted", level=logging.WARNING, **fields, duration_ms=elapsed())
+            raise
+        except Exception as exc:
+            error_type, error = describe_exception(exc)
+            self.audit.write("tool.call.failed", level=logging.ERROR, **fields, duration_ms=elapsed(),
+                             error_type=error_type, error=error)
+            raise
+        if result.is_error:
+            self.audit.write("tool.call.failed", level=logging.ERROR, **fields, duration_ms=elapsed(), error_type="ToolError")
+        else:
+            self.audit.write("tool.call.succeeded", **fields, duration_ms=elapsed())
+        return result
 
     async def _call_planned_core(
         self, name: str, arguments: dict[str, Any], request_id: str, client_name: str,
@@ -637,7 +668,8 @@ def create_mcp_server(runtime: HubRuntime, providers: Sequence[ToolProvider] = (
         owner = owners.get(params.name)
         if owner is not None:
             runtime.notify_client(ctx)
-            return await owner.call_tool(params.name, params.arguments or {})
+            request_id = str(ctx.request_id) if ctx.request_id is not None else "unknown"
+            return await runtime.audited(params.name, request_id, lambda: owner.call_tool(params.name, params.arguments or {}))
         return await runtime.call_tool(ctx, params)
 
     async def initialized(ctx: ServerRequestContext, _params: NotificationParams | None) -> None:

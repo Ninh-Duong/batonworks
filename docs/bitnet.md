@@ -5,7 +5,7 @@ The optional `bitnet` extension runs a local 1-bit quantized model (Microsoft Bi
 1. **Deterministic planning assistant:** When a client calls `hub__plan`, the planner inspects the natural-language task to detect the best playbook, the target environment, candidate child MCPs, and absolute time windows (`since` / `until`), filling missing fields before execution.
 2. **Result condenser:** Works alongside core structural JSON/table compaction (which runs even without BitNet, above `settings.bitnet.condenseMinChars`, default 9,000 chars). BitNet model line selection runs only for oversized multi-line unstructured text, while original non-lossless outputs are saved in memory for `hub__get_full_result`.
 
-BitNet is not used by investigations. `hub__submit_issue` and the `flow__*` tools run the agent team, which needs model providers (OpenAI, Anthropic, Gemini, or OpenCode) configured in `config/private/agents.json`; there is no offline draft summary and no BitNet plan hint for a job.
+BitNet is not used by investigations. `hub__submit_issue` and the `flow__*` tools run the agent team, which needs model providers (OpenAI, Anthropic, Gemini, or OpenCode) configured in `config/private/agents.json`; there is no offline draft summary and no BitNet plan hint for a job. The same holds inside a run: `hub__plan` never calls the planning assistant for a flow agent's own session, and it does not call it after the user confirmed "no playbook".
 ## Install from the desktop app
 
 Users never run a command or install build tools. In the desktop status app, **⚙ Settings → Hub** shows **Install BitNet** while BitNet is not installed:

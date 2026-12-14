@@ -15,6 +15,10 @@ class WorkflowError(ValueError):
     """A safe refusal with no child content."""
 
 
+class WorkflowBusy(WorkflowError):
+    """A call is running on this plan: the refusal says when to try again (`busy`), not that the call was wrong."""
+
+
 def absolute(value: Any) -> datetime:
     parsed = parse_iso(value)
     if parsed is None or parsed.tzinfo is None:
