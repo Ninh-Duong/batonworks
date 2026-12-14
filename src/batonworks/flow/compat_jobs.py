@@ -26,7 +26,7 @@ EVENT_PAGE_LIMIT = 100
 _DEFAULT_LIMITS = JobSettings()
 PIPELINE = "investigate"
 RUN_PREFIX = "run_"
-ENV_SCHEMA = {"type": "string", "enum": ["dev", "stg", "prod"]}
+ENV_SCHEMA = {"type": "string"}  # the project's allowed environments decide: the Hub checks it (validate_project_env)
 JOB_ID_SCHEMA = {"job_id": {"type": "string"}}
 # (name, description, properties, required, read-only hint) for each job tool the Hub exposes.
 JOB_TOOLS: tuple[tuple[str, str, dict[str, Any], tuple[str, ...], bool], ...] = (

@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ...core.textnorm import parse_iso
+from ...core.tool_meta import forces_a_sync
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
 
@@ -100,7 +101,7 @@ def check_scope(tool: str, arguments: dict[str, Any], context: dict[str, Any], m
             continue
         if key in arguments and key in context and arguments[key] != context[key]:
             raise WorkflowError(f"Pass exactly the plan's {key}.")
-    if arguments.get("force", False) is not False or arguments.get("refresh", False) is not False:
+    if forces_a_sync(arguments):
         raise WorkflowError("Forced refresh requires a separate explicit request and custom scoped plan.")
     if tool.startswith("source__"):
         check_source(tool, arguments, context, paths, projects)

@@ -22,14 +22,14 @@ CACHE_SYNC_TOOLS = frozenset({
     "jira__sync_ticket", "pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes",
     "pr__get_pr_file_context", "pr__get_pr_comments", "pr__get_pr_comment",
 })
+# What a continued plan may add to its writes: the cache syncs and the freshness probe, which an agent never gets.
+CONTINUE_REFRESH_TOOLS = CACHE_SYNC_TOOLS | {"pr__get_pr_sync_status"}
 # A connection check or a discovery listing says only whether a child answers; it gets the short probe timeout
 # (`children.probeTimeoutSeconds`) so a child that does not answer is reported in seconds.
 PROBE_TOOLS = frozenset({
     "jira__check_connection", "pr__check_bitbucket_connection", "source__check_connection", "sql__check_connection",
     "logs__list_openobserve_organizations",
 })
-# A full re-download is not a routine read step, so it waits for the user: the argument that asks for it, by tool.
-FORCING_ARGUMENT = {"jira__sync_ticket": "force", "pr__get_pr_context_pack": "refresh"}
 
 
 def may_read_in_a_run(tool: Any) -> bool:
@@ -38,10 +38,11 @@ def may_read_in_a_run(tool: Any) -> bool:
     return is_read_only_tool(tool) or name in CACHE_SYNC_TOOLS
 
 
-def forces_a_sync(tool: str, arguments: dict[str, Any] | None) -> bool:
-    """True when the call asks for a full re-download (`force` or `refresh` is anything but false)."""
-    argument = FORCING_ARGUMENT.get(tool)
-    return argument is not None and (arguments or {}).get(argument, False) is not False
+def forces_a_sync(arguments: dict[str, Any] | None) -> bool:
+    """True when a call asks for a full re-download: `force` or `refresh` is anything but false. It waits for the user,
+    so a playbook workflow and an agent of a run both refuse it (COMMON-R07)."""
+    args = arguments or {}
+    return args.get("force", False) is not False or args.get("refresh", False) is not False
 
 
 def cache_key(tool: str, arguments: dict[str, Any] | None) -> str | None:
