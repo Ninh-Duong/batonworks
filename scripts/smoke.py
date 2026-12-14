@@ -133,13 +133,15 @@ async def _plan_checks(client: Client, server_ids: list[str]) -> dict[str, str]:
         "connection_checks": True,
     }
     try:
-        # The Hub offers playbooks first (policy.confirmPlaybook); the smoke test declares no playbook, so it
-        # confirms "no playbook" with the offered token and then plans.
+        # The Hub may first ask the session's mode, then offer playbooks (policy.confirmPlaybook). The smoke test
+        # answers auto and declares its servers without a playbook, confirming "no playbook" when it is offered.
         offer = await client.call_tool("hub__plan", arguments)
-        token = next((m[1] for text in _texts(offer) if (m := _TOKEN_RE.search(text))), None)
-        if token is not None:
-            arguments = {**arguments, "confirm_token": token}
-            offer = await client.call_tool("hub__plan", arguments)
+        for _ in range(2):
+            token = next((m[1] for text in _texts(offer) if (m := _TOKEN_RE.search(text))), None)
+            if token is None:
+                break
+            mode = {"confirm_mode": "auto"} if any("confirm_mode" in text for text in _texts(offer)) else {}
+            offer = await client.call_tool("hub__plan", {**arguments, **mode, "confirm_token": token})
     except Exception:
         return {}
     found = next((m for text in _texts(offer) if (m := _PLAN_ID_RE.search(text))), None)

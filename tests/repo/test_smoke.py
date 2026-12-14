@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, call, patch
 from mcp.types import CallToolResult, TextContent
 
 from scripts.smoke import (CHECKS, RULES_MARK, _has_organizations, _has_project_aliases, _hub_report, _is_connected,
-                           _not_set, _probe, _report, _stale_client_copies, main)
+                           _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
 
 
 class SmokeChecksTest(unittest.TestCase):
@@ -273,6 +273,24 @@ class SmokeMainTest(unittest.TestCase):
         code, lines = self.run_main({}, set())
         self.assertEqual(code, 1)
         self.assertEqual([line.split()[1] for line in lines[:3]], ["FAIL", "FAIL", "FAIL"])
+
+
+class PlanChecksTest(unittest.TestCase):
+    def test_the_session_question_is_answered_auto_then_no_playbook_is_confirmed(self) -> None:
+        def text(value: str) -> CallToolResult:
+            return CallToolResult(content=[TextContent(type="text", text=value)])
+
+        client = AsyncMock()
+        client.call_tool.side_effect = [
+            text("ask one question ... confirm_mode ...\nconfirm_token: mode1."),
+            text("Choices: ...\nconfirm_token: pb1."),
+            text('Plan accepted. Pass hub_plan_id="plan-1" with every call'),
+        ]
+        self.assertEqual(asyncio.run(_plan_checks(client, ["mcp-jira-sync"])), {"hub_plan_id": "plan-1"})
+        second, third = client.call_tool.call_args_list[1].args[1], client.call_tool.call_args_list[2].args[1]
+        self.assertEqual((second["confirm_mode"], second["confirm_token"]), ("auto", "mode1"))
+        self.assertNotIn("confirm_mode", third)
+        self.assertEqual(third["confirm_token"], "pb1")
 
 
 class StaleClientCopiesTest(unittest.TestCase):
