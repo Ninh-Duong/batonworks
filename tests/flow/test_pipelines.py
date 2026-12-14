@@ -295,6 +295,15 @@ class ShippedStandardsTest(unittest.TestCase):
                 default = DEFAULTS / f"{pipeline.report_standard}.md"
                 self.assertEqual(kb_file.read_text(encoding="utf-8"), default.read_text(encoding="utf-8"))
 
+    def test_every_built_in_default_equals_its_kb_standard(self) -> None:
+        from batonworks.core.config import KB_ROOT
+        from batonworks.flow.team import DEFAULTS
+
+        for default in sorted(DEFAULTS.glob("*.md")):
+            with self.subTest(standard=default.name):
+                kb_file = KB_ROOT / "standards" / default.name
+                self.assertEqual(kb_file.read_text(encoding="utf-8"), default.read_text(encoding="utf-8"))
+
     def test_the_review_standard_defines_the_two_severity_levels_the_code_reviewer_uses(self) -> None:
         from batonworks.agents.code_reviewer import SEVERITIES
         from batonworks.flow.team import DEFAULTS
