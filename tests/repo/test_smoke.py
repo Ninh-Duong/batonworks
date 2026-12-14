@@ -1,12 +1,14 @@
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
 from mcp.types import CallToolResult, TextContent
 
-from scripts.smoke import (CHECKS, _has_organizations, _has_project_aliases, _hub_report, _is_connected, _not_set, _probe,
-                           _report, main)
+from scripts.smoke import (CHECKS, RULES_MARK, _has_organizations, _has_project_aliases, _hub_report, _is_connected,
+                           _not_set, _probe, _report, _stale_client_copies, main)
 
 
 class SmokeChecksTest(unittest.TestCase):
@@ -239,10 +241,17 @@ class SmokeMainTest(unittest.TestCase):
         events = [{"server": name, "event": "server.connected", "tools_count": 3} for name in servers]
         with patch("scripts.smoke.load_config", return_value=SimpleNamespace(servers=servers)), \
              patch("scripts.smoke._probe", new=AsyncMock(return_value=(connected, calls))), \
-             patch("scripts.smoke._events_since", return_value=events), patch("builtins.print") as output:
+             patch("scripts.smoke._events_since", return_value=events), \
+             patch("scripts.smoke._stale_client_copies", return_value=[".codex/AGENTS.md"]), patch("builtins.print") as output:
             with self.assertRaises(SystemExit) as result:
                 main()
         return result.exception.code, [str(item.args[0]) for item in output.call_args_list]
+
+    def test_a_stale_client_copy_warns_without_failing(self) -> None:
+        calls = {"mcp-jira-sync": {"default": True}, "mcp-read-source": {"projects": True}, "batonworks": {"status": True}}
+        code, lines = self.run_main(calls, {"mcp-jira-sync", "mcp-read-source"})
+        self.assertEqual(code, 0)
+        self.assertIn("WARN client copy ~/.codex/AGENTS.md is older than this repo", lines[-1])
 
     def test_warnings_do_not_fail_the_run_and_point_to_the_child_repository(self) -> None:
         calls = {"mcp-jira-sync": {"default": None}, "mcp-read-source": {"projects": True}, "batonworks": {"status": True}}
@@ -264,6 +273,39 @@ class SmokeMainTest(unittest.TestCase):
         code, lines = self.run_main({}, set())
         self.assertEqual(code, 1)
         self.assertEqual([line.split()[1] for line in lines[:3]], ["FAIL", "FAIL", "FAIL"])
+
+
+class StaleClientCopiesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.repo, self.home = Path(self.dir.name, "repo"), Path(self.dir.name, "home")
+        self.write(self.repo / "docs/client-rules.md", f"{RULES_MARK}\n\nVersion: 2026-12-14.2.\n")
+        self.write(self.repo / "docs/clients/templates/batonworks/SKILL.md", "new skill\n")
+        self.write(self.repo / "docs/clients/templates/batonworks.toml", "new command\n")
+
+    @staticmethod
+    def write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_no_installed_copy_is_not_stale(self) -> None:
+        self.assertEqual(_stale_client_copies(self.home, self.repo), [])
+
+    def test_current_copies_pass(self) -> None:
+        self.write(self.home / ".claude/skills/batonworks/SKILL.md", "new skill\n")
+        self.write(self.home / ".codex/AGENTS.md", f"other notes\n{RULES_MARK}\n\nVersion: 2026-12-14.2.\n")
+        self.write(self.home / ".gemini/config/rules/batonworks.md", f"---\ntrigger: always_on\n---\n\n{RULES_MARK}\nVersion: 2026-12-14.2.\n")
+        self.assertEqual(_stale_client_copies(self.home, self.repo), [])
+
+    def test_an_old_skill_or_rule_version_is_stale(self) -> None:
+        self.write(self.home / ".agents/skills/batonworks/SKILL.md", "old skill\n")
+        self.write(self.home / ".codex/AGENTS.md", f"{RULES_MARK}\n\nVersion: 2026-12-07.2.\n")
+        self.assertEqual(_stale_client_copies(self.home, self.repo), [".agents/skills/batonworks/SKILL.md", ".codex/AGENTS.md"])
+
+    def test_a_codex_file_without_batonworks_rules_is_left_alone(self) -> None:
+        self.write(self.home / ".codex/AGENTS.md", "only other tools\n")
+        self.assertEqual(_stale_client_copies(self.home, self.repo), [])
 
 
 if __name__ == "__main__":

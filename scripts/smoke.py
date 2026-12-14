@@ -6,7 +6,8 @@ One line per child, in order, then one for the Hub itself: PASS, WARN or FAIL pl
 audit events). A child that fails does not stop the others. For children listed in CHECKS it makes the configured
 read-only tool calls that reach the child's upstream service. WARN means the user has not filled in that child's
 account or project folders yet (done in the child's own repository); it does not fail the run. Tool responses and
-error texts are never printed.
+error texts are never printed. Last, it warns about each installed client rule, skill or command copy (CLIENT_COPIES)
+that no longer matches this repo, since a stale copy gives the agent rules that conflict with the Hub's.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import os
 import re
 import sys
 from datetime import datetime, UTC
+from pathlib import Path
 
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -27,6 +29,18 @@ from batonworks.core.config import HUB_ROOT, load_config
 LOG = default_audit_path()
 _STATUS = {True: "ok", False: "failed", None: "unset"}
 HUB_ID = "batonworks"
+# Copies of the client rule, skill and command that docs/clients/*.md install, by home-relative path, and the repo file each
+# must match. A copied rule is current when it carries the repo's `Version:` line; a skill or command must be identical.
+RULES_MARK = "# Rules for agents using batonworks"
+CLIENT_COPIES = {
+    ".claude/skills/batonworks/SKILL.md": "docs/clients/templates/batonworks/SKILL.md",
+    ".agents/skills/batonworks/SKILL.md": "docs/clients/templates/batonworks/SKILL.md",
+    ".gemini/config/skills/batonworks/SKILL.md": "docs/clients/templates/batonworks/SKILL.md",
+    ".gemini/antigravity-cli/skills/batonworks/SKILL.md": "docs/clients/templates/batonworks/SKILL.md",
+    ".gemini/commands/batonworks.toml": "docs/clients/templates/batonworks.toml",
+    ".codex/AGENTS.md": "docs/client-rules.md",
+    ".gemini/config/rules/batonworks.md": "docs/client-rules.md",
+}
 
 
 def _texts(result: CallToolResult) -> list[str]:
@@ -248,6 +262,30 @@ def _hub_report(connected: set[str], calls: dict[str, dict[str, bool | None]], e
     return "PASS", f"hub__status ok, {len(connected & set(enabled))}/{len(enabled)} children connected"
 
 
+def _stale_client_copies(home: Path, repo: Path = HUB_ROOT) -> list[str]:
+    """Home-relative paths of installed client copies that no longer match the repo (missing copies are skipped)."""
+    stale = []
+    for relative, source in CLIENT_COPIES.items():
+        path = home / relative
+        if not path.is_file():
+            continue
+        text, template = path.read_text(encoding="utf-8", errors="replace"), (repo / source).read_text(encoding="utf-8")
+        if source == "docs/client-rules.md":
+            version = re.search(r"Version: \S+", template)
+            current = RULES_MARK not in text or (version is not None and version.group(0) in text)
+        else:
+            current = text == template
+        if not current:
+            stale.append(relative)
+    return stale
+
+
+def _print_stale_copies(stale: list[str]) -> None:
+    for relative in stale:
+        print(f"WARN client copy ~/{relative} is older than this repo; copy it again "
+              "(docs/connecting-a-client.md, prompt C), or the agent gets conflicting rules.")
+
+
 def _print_summary(lines: list[tuple[str, str, str]], enabled: list[str]) -> None:
     width = max(map(len, [*enabled, HUB_ID]))
     for name, state, reason in lines:
@@ -282,6 +320,7 @@ def main() -> None:
     lines = [(server_id, *_report(server_id, connected, calls, events)) for server_id in enabled]
     lines.append((HUB_ID, *_hub_report(connected, calls, enabled)))
     _print_summary(lines, enabled)
+    _print_stale_copies(_stale_client_copies(Path.home()))
     raise SystemExit(1 if any(state == "FAIL" for _, state, _ in lines) else 0)
 
 

@@ -231,5 +231,6 @@ batonworks           PASS  hub__status ok, 3/3 children connected
 | `check tool not exposed: <tool>` | The `CHECKS` tool in `scripts/smoke.py` is not allowlisted. |
 | `<tool> <env>=failed` | The child is up but can't reach that upstream environment; check its local account file. |
 | `smoke=FAIL (<type>: Hub config is invalid …)` | `hub.json` or a child config is invalid; see `config.load.failed` in the log. |
+| `WARN client copy ~/<path> is older than this repo` | An installed client rule, skill or command (`CLIENT_COPIES` in `scripts/smoke.py`) differs from this repo, so the agent reads rules that conflict with the Hub's. Copy it again with prompt C of [connecting-a-client.md](connecting-a-client.md). Only a warning. |
 
 A child without a `CHECKS` entry gets `PASS  N tools, connected (no read-only check in CHECKS)`. With no enabled children, smoke exits successfully and the Hub still exposes `hub__status`; enabled children that fail to connect or fail their check, or a Hub that does not answer `hub__status`, make it exit 1. Exit code 0 means nothing failed (warnings are allowed); a failed upstream check means that child is not ready, not that sibling discovery failed. Tool responses and error texts are never printed. Full details are in `logs/batonworks.jsonl`.
