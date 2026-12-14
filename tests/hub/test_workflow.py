@@ -7,7 +7,7 @@ from batonworks.core.config import ConfigError
 from batonworks.hub.planning.playbooks import load_playbooks
 from batonworks.hub.planning.workflow import Workflow, WorkflowError
 from batonworks.hub.planning.workflow_definition import parse_definition, compile_definition, node_tier
-from batonworks.hub.planning.workflow_scope import fill_context, absolute, result_observations, error_kind
+from batonworks.hub.planning.workflow_scope import fill_context, absolute, result_observations, error_kind, tree_paths
 from mcp.types import CallToolResult, TextContent
 from scripts.call_report import workflow_report
 
@@ -119,6 +119,19 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(observed["paths"], ("app.py",))
         self.assertFalse(observed["complete"])
         self.assertIsNone(result_observations(CallToolResult(content=[]), 20, 2000)["complete"])
+        located = {"origin": "src/Program.cs:7 in Program.Main", "frames": [{"symbol": "Program.Main", "path": "src/Program.cs"}]}
+        located_result = CallToolResult(content=[TextContent(type="text", text=json.dumps(located))])
+        self.assertEqual(result_observations(located_result, 20, 2000)["paths"], ("src/Program.cs",))
+
+    def test_a_callers_tree_yields_its_node_paths(self):
+        tree = ("project: wec-be | branch: origin/release/ss | commit: e866bf2a815c\n"
+                "legend: read a node with source__read_symbol('path:line')\n\n"
+                "Tag.Tag  src/Repo/Tag.cs:13-17\n"
+                "├─ L58 Svc.Make  src/Svc/Make.cs:136-147  [impl IMake]\n"
+                "└─ L9 Bad.Up  ../outside.cs:1-2\n")
+        result = CallToolResult(content=[TextContent(type="text", text=tree)])
+        self.assertEqual(tree_paths(result, 20, 2000), ("src/Repo/Tag.cs", "src/Svc/Make.cs"))
+        self.assertEqual(tree_paths(result, 1, 2000), ("src/Repo/Tag.cs",))
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="No access")], is_error=True)), "access")
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="Ticket not cached")], is_error=True)), "cache_missing")
         jira_missing = "❌ WC-782 has no synced 'ticket.md'. Call jira_sync_ticket first."

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from batonworks.core.clients import session_key
 from batonworks.core.client_profiles import load_client_profiles
 from batonworks.hub.planning import confirm as plan_confirm, policy
 from batonworks.core.config import ConfigError, HubConfig, ServerConfig, ToolRoute
@@ -278,13 +279,17 @@ class SessionModeGateTest(RuntimeGateTest):
         self.runtime.settings = Settings(policy=PolicySettings(mode="enforce", confirm_playbook="session"))
         self.runtime.confirm_tokens = plan_confirm.ConfirmTokens(600)
         self.runtime.confirm_modes = plan_confirm.SessionModes()
-        self.session = SimpleNamespace(client_params=None)
+        self.session = "s1"
 
-    async def call_in(self, session: object, arguments: dict) -> CallToolResult:
-        ctx = SimpleNamespace(request_id=1, session=session)
+    async def call_in(self, session: str | None, arguments: dict) -> CallToolResult:
+        """A request of the HTTP session `session` (None: a stateless request, which sends no session ID). Every
+        request gets a new session object, as a stateless 2026-07-28 client does."""
+        headers = {"mcp-session-id": session} if session else {}
+        ctx = SimpleNamespace(request_id=1, session=SimpleNamespace(client_params=None),
+                              request=SimpleNamespace(headers=headers))
         return await self.runtime.call_tool(ctx, CallToolRequestParams(name="hub__plan", arguments=arguments))
 
-    async def choose(self, mode: str, session: object | None = None) -> CallToolResult:
+    async def choose(self, mode: str, session: str | None = None) -> CallToolResult:
         session = self.session if session is None else session
         offer = await self.call_in(session, plan_args())
         self.assertIn("confirm_mode", offer.content[0].text)
@@ -315,8 +320,16 @@ class SessionModeGateTest(RuntimeGateTest):
 
     async def test_another_session_is_asked_again(self) -> None:
         await self.choose("auto")
-        other = await self.call_in(SimpleNamespace(client_params=None), plan_args())
+        other = await self.call_in("s2", plan_args())
         self.assertIn("confirm_mode", other.content[0].text)
+
+    async def test_a_stateless_client_is_asked_once_across_requests(self) -> None:
+        offer = await self.call_in(None, plan_args())
+        token = re.search(r"confirm_token: (\S+?)\.?$", offer.content[0].text, re.M)[1]
+        await self.call_in(None, plan_args(confirm_mode="auto", confirm_token=token))
+        later = await self.call_in(None, plan_args(task="Another task"))
+        self.assertRegex(later.content[0].text, r'hub_plan_id="')
+        self.assertEqual(len(self.events("hub.plan.confirm_requested")), 1)
 
     async def test_a_mode_without_a_token_asks_again_and_a_playbook_token_cannot_set_a_mode(self) -> None:
         await self.choose("auto")
@@ -330,19 +343,29 @@ class SessionModeGateTest(RuntimeGateTest):
     async def test_auto_fills_the_one_playbook_that_matches_a_task(self) -> None:
         self.runtime.playbooks = {"find-request": PLAYBOOK}
         self.runtime.projects = PROJECTS
-        self.runtime.confirm_modes.set(self.session, "auto")
+        self.runtime.confirm_modes.set("session:s1", "auto")
         result = await self.call_in(self.session, {"task": "Why did this rcid fail?", "project": "orders"})
         self.assertFalse(result.is_error, result.content[0].text)
         self.assertEqual(self.events("hub.plan.created")[0]["playbook"], "find-request")
 
 
 class SessionModesTest(unittest.TestCase):
-    def test_a_session_that_cannot_be_held_weakly_is_still_remembered(self) -> None:
-        modes, session = plan_confirm.SessionModes(), ["unhashable"]
-        modes.set(session, "auto")
-        self.assertEqual(modes.get(session), "auto")
-        modes.set(None, "plan")
-        self.assertEqual(modes.get(None), "plan")
+    def test_a_mode_is_forgotten_after_the_idle_time_without_a_plan(self) -> None:
+        now = [0.0]
+        modes = plan_confirm.SessionModes(idle_seconds=10, clock=lambda: now[0])
+        modes.set("client:codex", "auto")
+        now[0] = 9
+        self.assertEqual(modes.get("client:codex"), "auto")
+        now[0] = 18  # each plan restarts the idle time
+        self.assertEqual(modes.get("client:codex"), "auto")
+        now[0] = 29
+        self.assertIsNone(modes.get("client:codex"))
+
+    def test_the_session_key_is_the_session_id_else_the_client(self) -> None:
+        with_id = SimpleNamespace(request=SimpleNamespace(headers={"mcp-session-id": "abc"}))
+        self.assertEqual(session_key(with_id, "codex"), "session:abc")
+        self.assertEqual(session_key(SimpleNamespace(request=None), "codex"), "client:codex")
+        self.assertEqual(session_key(SimpleNamespace(), "codex"), "client:codex")
 
 
 class ExecutionConfirmGateTest(RuntimeGateTest):

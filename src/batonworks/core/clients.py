@@ -18,3 +18,11 @@ def request_client_name(ctx: Any) -> str:
     client_params = getattr(getattr(ctx, "session", None), "client_params", None)
     client_info = getattr(client_params, "client_info", None)
     return normalize_client_name(getattr(client_info, "name", None)) if client_info is not None else "unknown"
+
+
+def session_key(ctx: Any, client_name: str) -> str:
+    """The session a request belongs to: its `mcp-session-id` header, else its client. A stateless (2026-07-28) HTTP
+    client gets a new session object on every request and sends no session ID, and stdio has one client."""
+    headers = getattr(getattr(ctx, "request", None), "headers", None)
+    session_id = headers.get("mcp-session-id") if headers is not None else None
+    return f"session:{session_id}" if session_id else f"client:{client_name}"

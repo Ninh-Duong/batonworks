@@ -43,7 +43,7 @@ from .batch import BATCH_TOOL, BatchMixin, batch_tool
 from .children.child_lifecycle import ChildLifecycleMixin
 from .children.children import Backoff, ChildBusy, ChildOpener, ChildSupervisor, ChildUnavailable, open_child_client
 from ..core.client_profiles import ClientProfileCatalog, load_client_profiles
-from ..core.clients import request_client_name
+from ..core.clients import request_client_name, session_key
 from .results.condense import RuleCondenser
 from .children.config_sources import ConfigSources, gaps_after_reports
 from ..core.config import KB_ROOT, HubConfig, ServerConfig, ToolRoute
@@ -377,7 +377,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             return await self._call_kb(params.name, arguments, request_id)
         if params.name == PLAN_TOOL:
             plan_client = client_name if self.observers else request_client_name(ctx)
-            session = getattr(ctx, "session", None)
+            session = session_key(ctx, plan_client)
             return await self.audited(
                 PLAN_TOOL, request_id, lambda: self._create_plan(arguments, request_id, plan_client, session),
             )

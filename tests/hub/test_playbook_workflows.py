@@ -247,6 +247,19 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(await self.tool(pid, "source__outline", project="orders", path="api/orders.py"))
         await self.report(pid, "source_read", ref)
 
+    async def test_locate_and_callers_paths_unlock_reads(self):
+        pid = await create_plan(self.runtime, playbook="source-search", query=None)
+        self.data(origin="api/orders.py:3", frames=[{"symbol": "Orders.Create", "path": "api/orders.py"}])
+        ref = self.receipt(await self.tool(pid, "source__locate", project="orders", text="Orders.Create"))
+        await self.report(pid, "source_found", ref)
+        self.data(path="api/orders.py", content="...")
+        self.receipt(await self.tool(pid, "source__read", project="orders", path="api/orders.py"))
+        self.client.result = CallToolResult(content=[TextContent(
+            type="text", text="symbol: Repo.save\n\nRepo.save  lib/repo.py:9-12\n└─ L4 Orders.Create  api/orders.py:3-8\n")])
+        self.receipt(await self.tool(pid, "source__callers", project="orders", symbol="Repo.save"))
+        self.data(path="lib/repo.py", content="...")
+        self.receipt(await self.tool(pid, "source__read", project="orders", path="lib/repo.py"))
+
     async def test_service_no_errors_reads_warning(self):
         pid = await create_plan(self.runtime, playbook="service-errors", service="orders-api", rcid=None)
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))

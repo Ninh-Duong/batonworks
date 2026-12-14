@@ -170,7 +170,7 @@ def check_window(arguments: dict[str, Any], context: dict[str, Any]) -> None:
 
 def _extract_paths(data: dict[str, Any], max_items: int, max_chars: int) -> tuple[str, ...]:
     raw: list[Any] = []
-    for key in ("matches", "callers"):
+    for key in ("matches", "callers", "frames"):
         items = data.get(key)
         if isinstance(items, list):
             raw.extend(item.get("path") for item in items if isinstance(item, dict))
@@ -179,6 +179,17 @@ def _extract_paths(data: dict[str, Any], max_items: int, max_chars: int) -> tupl
         raw.append(target.get("path"))
     raw.append(data.get("path"))
     return tuple(dict.fromkeys(p for p in raw if isinstance(p, str) and len(p) <= max_chars and safe_path(p)))[:max_items]
+
+
+# A line of the `source__callers` text tree ends a node with `path:start-end`. Only that tool's tree unlocks reads
+# (SRC-R01); a `source__trace` tree has the same shape and unlocks nothing, so the caller picks the tool.
+_TREE_PATH = re.compile(r"\s(\S+):\d+-\d+(?=\s|$)", re.M)
+
+
+def tree_paths(result: Any, max_items: int, max_chars: int) -> tuple[str, ...]:
+    text = "\n".join(getattr(block, "text", "") for block in getattr(result, "content", ()) or ())
+    found = (p for p in _TREE_PATH.findall(text) if len(p) <= max_chars and safe_path(p))
+    return tuple(dict.fromkeys(found))[:max_items]
 
 
 def result_observations(result: Any, max_items: int, max_chars: int) -> dict[str, Any]:

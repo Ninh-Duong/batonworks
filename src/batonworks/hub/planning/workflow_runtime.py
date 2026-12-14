@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 
 from . import policy
 from .workflow import WorkflowError
-from .workflow_scope import WorkflowBusy, result_observations, error_kind
+from .workflow_scope import WorkflowBusy, result_observations, error_kind, tree_paths
 from ..batch import parse_calls, BatchRefused
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_succeeded
@@ -206,6 +206,8 @@ class WorkflowRuntimeMixin:
                 observed = result_observations(result, workflow.max_receipts, workflow.max_input_chars) if result else {}
                 if result is not None and outcome == "failed":
                     observed["error_kind"] = error_kind(result)
+                if name == "source__callers" and result is not None and not observed.get("paths"):
+                    observed["paths"] = tree_paths(result, workflow.max_receipts, workflow.max_input_chars)
                 if name.startswith("pr__") and "file_id" in arguments:
                     observed["file_id"] = str(arguments["file_id"])[:workflow.max_input_chars]
                 if name.startswith("source__") and isinstance(arguments.get("project"), str):

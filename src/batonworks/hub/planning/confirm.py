@@ -11,10 +11,8 @@ import hashlib
 import re
 import secrets
 import time
-import weakref
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from ...core.client_profiles import ClientProfile
 from .playbooks import Playbook
@@ -166,8 +164,8 @@ class ConfirmTokens:
 AUTO_MODE, PLAN_MODE = "auto", "plan"
 MODE_ARG = "confirm_mode"
 MODE_CHOICES = (AUTO_MODE, PLAN_MODE)
-# Sessions remembered when a session object cannot be held weakly; the oldest is forgotten first.
-_MAX_FALLBACK_SESSIONS = 1024
+# A session's mode is forgotten after the MCP SDK's session idle time (30 minutes) without a plan.
+MODE_IDLE_SECONDS = 1800.0
 
 
 def mode_offer_text(token: str) -> str:
@@ -181,29 +179,24 @@ def mode_offer_text(token: str) -> str:
 
 
 class SessionModes:
-    """The mode each client session chose, held only while the session lives (no session: one shared slot)."""
+    """The mode each session chose, keyed by `core.clients.session_key`; forgotten after `idle_seconds` without a
+    plan, because a stateless client never says that its session ended."""
 
-    def __init__(self) -> None:
-        self._weak: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
-        self._by_id: dict[int, str] = {}
-        self._shared: str | None = None
+    def __init__(self, idle_seconds: float = MODE_IDLE_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
+        self._modes: dict[str | None, tuple[str, float]] = {}
+        self._idle = idle_seconds
+        self._clock = clock
 
-    def get(self, session: Any) -> str | None:
-        if session is None:
-            return self._shared
-        try:
-            return self._weak.get(session)
-        except TypeError:
-            return self._by_id.get(id(session))
+    def get(self, key: str | None) -> str | None:
+        now = self._clock()
+        held = self._modes.get(key)
+        if held is None or now - held[1] > self._idle:
+            self._modes.pop(key, None)
+            return None
+        self._modes[key] = (held[0], now)
+        return held[0]
 
-    def set(self, session: Any, mode: str) -> None:
-        if session is None:
-            self._shared = mode
-            return
-        try:
-            self._weak[session] = mode
-        except TypeError:
-            self._by_id.pop(id(session), None)
-            self._by_id[id(session)] = mode
-            while len(self._by_id) > _MAX_FALLBACK_SESSIONS:
-                del self._by_id[next(iter(self._by_id))]
+    def set(self, key: str | None, mode: str) -> None:
+        now = self._clock()
+        self._modes = {k: v for k, v in self._modes.items() if now - v[1] <= self._idle}
+        self._modes[key] = (mode, now)
