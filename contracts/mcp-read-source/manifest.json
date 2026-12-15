@@ -8,9 +8,8 @@
       "capability": "code.check"
     },
     "source__index": {
-      "kind": "write",
+      "kind": "list",
       "capability": "code.index",
-      "writes": "local_files",
       "entities": {
         "project": "project"
       },

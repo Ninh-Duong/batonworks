@@ -105,7 +105,7 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P10 - `../mcp-read-source` (Python) (AC-9)
 
-- [ ] T100–T106: same steps as P7. `callers`, `search` and `trace` return `file` evidence; `callers` declares `unlocks: file_path`.
+- [x] T100–T106: same steps as P7. `callers`, `search` and `trace` return `file` evidence; `callers` declares `unlocks: file_path`. *Notes:* child commit `e6a3424`, 72 tests, `check_child` PASS (offline and `--live`). Every tool whose manifest declares `file` evidence returns it. `source__index` is now `kind: list` without `writes`, in both manifests. Its old meaning, `write local_files`, clashed with its `readOnlyHint` under the strict check, and making it a write would have broken `change-review`. Every gated source read refreshes the same ai-context, and `force=true` stays refused (`forces_a_sync`). Found on the way and fixed in `f7f6686`: an envelope in `structuredContent` had stopped condensing and scope reading of the text JSON.
 
 ## Phase P11 - `../mcp-sqlserver` (C#) (AC-9)
 
