@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "batonworks.health/v1",
+  "title": "Batonworks child health report (baton_health result)",
+  "type": "object",
+  "required": ["schema", "status", "groups", "upstream"],
+  "properties": {
+    "schema": {"const": "batonworks.health/v1"},
+    "status": {"enum": ["ok", "degraded", "not_configured", "unreachable"]},
+    "groups": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
+      "additionalProperties": {"enum": ["env", "hub", "local", "default", "unset"]}
+    },
+    "upstream": {"enum": ["ok", "unreachable", "no_access", "skipped"]}
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["check"],
+      "properties": {"check": {"enum": ["config", "connection"]}},
+      "additionalProperties": false
+    }
+  }
+}

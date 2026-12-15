@@ -1,0 +1,119 @@
+# Tasks: Batonworks Child Protocol (BCP) v1 and a health gate
+
+**Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Branch**: `feat/016-batonworks-child-protocol`
+
+`[T]` marks a test written first, which must fail before the code task that follows it. Every code phase ends with the same four gate tasks:
+- **G1**: the changed tests pass: `uv run python scripts/run_tests.py --changed`, or the child repository's own tests.
+- **G1b**: the health gate passes: `uv run python scripts/health_check.py`, or `--live <id>` in a child phase.
+- **G2**: `/ponytail-review` of the phase diff, with valid findings fixed.
+- **G3**: `uv run python scripts/package_qc.py` passes (in a child phase: the child's own checks plus `check_child.py <id>`), then a local commit.
+
+Paths are relative to the repository root; `../mcp-*` is a sibling child repository. While the shared service runs, use `uv run --no-sync`.
+
+## Phase P0 - Health gate on today's behavior (AC-8)
+
+- [ ] T001 [T] `tests/repo/test_health_check.py` (new): with a stubbed case runner, the table lists each case with PASS/FAIL and a duration; the exit code is non-zero when any case fails; `--case H5` runs one case; a case past its deadline is reported as FAIL `timeout`.
+- [ ] T002 `tests/fake_stdio_child.py`: add `FAKE_CHILD_SLOW_SECONDS` (named tool sleeps), `FAKE_CHILD_CRASH_ON` (exit on a named tool), `FAKE_CHILD_HUGE_BYTES` (large text result), each documented in its docstring.
+- [ ] T003 `scripts/health_check.py` (new): a temporary private and log folder, a `hub.json` with the fake children, the service started on a free loopback port, a client over HTTP and over the stdio bridge, cases H1–H10 (H2, H7, H8 and H9 assert today's behavior), `--case`, `--live <id>` (placeholder that refuses until P6), the table, and the exit code. Every case runs under `anyio.fail_after`.
+- [ ] T004 `scripts/smoke.py`: a timeout per check (`anyio.fail_after`) and a duration column; update its tests.
+- [ ] T005 `scripts/package_qc.py`: a `health check` step after the unit tests; `scripts/select_tests.py` maps the script to its test; `docs/packaging-and-qc.md` documents the gate.
+- [ ] T006 G1 · T007 G1b · T008 G2 · T009 G3 commit `feat(health): add the health gate`.
+
+## Phase P1 - Standard, schemas, core module (AC-1)
+
+- [ ] T010 [T] `tests/core/test_child_protocol.py` (new): a valid manifest parses; bad cases are rejected with a named reason (unknown kind, a `write` without `writes`, a `baton_` tool key, a bad protocol); `check_against_tools` reports a missing tool, a read tool without `readOnlyHint`, and an unknown `cache.sync_tool`; the result schema accepts the examples in `data-model.md` and rejects `status: error` without `error`.
+- [ ] T011 `schemas/*.v1.json` (copied from `specs/016-…/contracts/`); `core/config.py` gains `SCHEMAS_ROOT`.
+- [ ] T012 `src/batonworks/core/child_protocol.py` (new): vocabularies, `RESERVED_TOOLS`, `load_schema`, `parse_manifest`, `check_against_tools`, the `Manifest` and `ToolMeaning` dataclasses.
+- [ ] T013 `docs/child-protocol.md` (new): the standard. `docs/child-mcp-compatibility.md` keeps only the Hub-side config notes and links to it. Add it to the doc index in `docs/reference.md` and to the `AGENTS.md` table.
+- [ ] T014 G1 · T015 G1b · T016 G2 · T017 G3 commit `feat(protocol): define BCP v1 and its schemas`.
+
+## Phase P2 - Probe, protocol states, registry (AC-2, AC-3)
+
+- [ ] T020 [T] `tests/hub/test_protocol_probe.py` (new):
+  - a marker plus a valid describe gives `compliant`;
+  - no marker and no legacy file gives `rejected no_marker`;
+  - a describe timeout gives the fallback;
+  - an invalid manifest gives `rejected invalid_manifest`;
+  - `list_changed` re-probes;
+  - the probe never raises;
+  - audit events carry names only.
+- [ ] T021 [T] `tests/hub/test_server_protocol.py` (new):
+  - `baton_*` tools are never routed;
+  - a pending or rejected child's tools are blocked;
+  - each exposed tool carries `meta["batonworks/tool"]`;
+  - `hub__status` and the dashboard status show `protocol`;
+  - a manifest change is pinned and audited.
+- [ ] T022 `src/batonworks/hub/children/protocol_probe.py` (new) and `src/batonworks/hub/manifests.py` (new, `ManifestRegistry`).
+- [ ] T023 `hub/children/child_lifecycle.py`: schedule the probe and rebuild routes when it finishes. `hub/server.py`: `_blocked_tool_reason`, `_public_tool` meta, status fields. `hub/tool_pins.py`: the manifest hash.
+- [ ] T024 `core/settings.py`: `children.describeTimeoutSeconds` and `children.protocolMode` (`legacy`/`strict`, default `legacy`); docs in `docs/settings.md`; events in `docs/security-and-logging.md`.
+- [ ] T025 `tests/contract_baseline/*.json`: accept only the declared additions. `scripts/health_check.py`: H2 asserts the states and H7 asserts the re-probe.
+- [ ] T026 G1 · T027 G1b · T028 G2 · T029 G3 commit `feat(hub): probe children for BCP and track protocol state`.
+
+## Phase P3 - Legacy manifests (AC-4)
+
+- [ ] T030 [T] `tests/repo/test_legacy_manifests.py` (new): every default child has `contracts/<id>/manifest.json`; each one validates; every allowlisted tool is described; every `cache.sync_tool` is a described tool.
+- [ ] T031 `contracts/{mcp-server-logs,mcp-jira-sync,mcp-pr-companion,mcp-read-source,mcp-sqlserver}/manifest.json` (new), written from the research R2 map.
+- [ ] T032 `scripts/check_rules.py`: validate the manifests. `contracts/README.md`: the fourth file. `scripts/check_docs.py`: config and contract sync.
+- [ ] T033 `hub/children/protocol_probe.py`: load the legacy file; a child's own describe wins over it. The five children report `legacy` in tests.
+- [ ] T034 G1 · T035 G1b · T036 G2 · T037 G3 commit `feat(contracts): legacy BCP manifests for the default children`.
+
+## Phase P4 - Remove child names from code (AC-5, AC-2)
+
+- [ ] T040 [T] `tests/repo/test_no_child_names.py` (new): no child tool name or `<prefix>__` literal appears in `src/batonworks/hub/planning/`, `core/tool_meta.py`, `hub/server.py` or `agents/`.
+- [ ] T041 [T] `tests/hub/test_scope_rules.py` (new): each scope checker (`bind`, `window`, `limit`, `nonempty`, `enum`, `path_gate`, `requires_prior`) passes and fails with today's messages.
+- [ ] T042 `core/tool_meta.py`: `tool_meaning`, `is_cache_refresh`, `is_freshness` and `is_probe` replace `CACHE_SYNC_TOOLS`, `CONTINUE_REFRESH_TOOLS` and `PROBE_TOOLS`. `hub/server.py` (probe timeout) and `hub/planning/policy.py` (continue refresh) use them.
+- [ ] T043 `hub/planning/workflow_scope.py`: one table-driven `check_scope` over `meaning.scope`; the entity-based exceptions for `project` and `issue_key`.
+- [ ] T044 `hub/planning/workflow.py`, `workflow_runtime.py`, `workflow_definition.py`: receipts, evidence, auto sync and unlocked paths read from the meaning (the `legacy_parser` path for callers).
+- [ ] T045 `agents/rules.py`, `agents/readers.py`: server IDs and the sync tool come from the tool meta; update `tests/agents/*`.
+- [ ] T046 `scripts/health_check.py`: H3 asserts scope, auto sync and write refusal on a fake child that the Hub code does not know. The existing workflow and playbook tests must pass unchanged.
+- [ ] T047 G1 · T048 G1b · T049 G2 · T050 G3 commit `refactor(hub): read tool meaning from manifests, not names`.
+
+## Phase P5 - Envelope and output tool (AC-6)
+
+- [ ] T051 [T] `tests/core/test_normalize_result.py` (new): a native envelope is kept; a plain text result is wrapped; an `isError` result gives `status: error`; a truncation note gives `total: null`.
+- [ ] T052 [T] `tests/hub/test_full_results_fetch.py` (new): `hub__get_full_result` pages through `baton_fetch` within limits; an expired ref reports `not_found`; a legacy child uses the stored result as today.
+- [ ] T053 `core/child_protocol.py`: `normalize_result`. `hub/results/runtime.py` and `hub/planning/workflow_runtime.py`: receipts store normalized fields and evidence IDs prefixed with the server.
+- [ ] T054 `hub/results/full_results.py`: fetch through `baton_fetch`. `hub/results/shape.py` and `condense.py`: condense `data` only and keep `status`, `page` and `evidence`.
+- [ ] T055 `scripts/health_check.py`: H8 and H9 assert the new behavior. Docs: `docs/child-protocol.md` (envelope use) and `docs/reference.md`.
+- [ ] T056 G1 · T057 G1b · T058 G2 · T059 G3 commit `feat(results): normalize child results and page through baton_fetch`.
+
+## Phase P6 - Template child, checker, smoke (AC-7)
+
+- [ ] T060 [T] `tests/repo/test_check_child.py` (new): the template passes; each broken mode (`bad_manifest`, `no_marker`, a read without `readOnlyHint`, a bad envelope) fails with a named reason.
+- [ ] T061 `templates/child-mcp/server.py` and `README.md` (new): a compliant child with the health modes.
+- [ ] T062 `scripts/check_child.py` (new): runs on `<server-id>` or `--command`.
+- [ ] T063 `scripts/health_check.py`: switch the fakes to the template; enable `--live <id>`. `scripts/smoke.py`: use `baton_health connection` for compliant children.
+- [ ] T064 Docs: `docs/adding-a-child-mcp.md` (start from the template, run the checker) and the quickstart text in `docs/child-protocol.md`.
+- [ ] T065 G1 · T066 G1b · T067 G2 · T068 G3 commit `feat(protocol): template child and conformance checker`.
+
+## Phase P7 - `../mcp-server-logs` (TypeScript) (AC-9)
+
+- [ ] T070 Read its `AGENTS.md`; create branch `feat/016-batonworks-child-protocol`.
+- [ ] T071 [T] Its tests for the marker, `baton_describe` (equal to the Hub's legacy manifest), `baton_health` (both checks), `baton_fetch` (paging, `not_found`), and the envelope on each domain tool.
+- [ ] T072 Implement them; `config_status` stays as an alias; the text summary is unchanged.
+- [ ] T073 G1 (its tests) · T074 G1b `--live mcp-server-logs` · T075 G2 · T076 G3 (its checks + `check_child.py`) commit in the child repo.
+
+## Phase P8 - `../mcp-jira-sync` (Python) (AC-9)
+
+- [ ] T080–T086: same steps as P7. The manifest declares `read_ticket`'s `cache` with `sync_tool: sync_ticket`.
+
+## Phase P9 - `../mcp-pr-companion` (TypeScript) (AC-9)
+
+- [ ] T090–T096: same steps as P7. The PR readers declare `writes: local_cache`, and `get_pr_sync_status` declares `freshness: true`.
+
+## Phase P10 - `../mcp-read-source` (Python) (AC-9)
+
+- [ ] T100–T106: same steps as P7. `callers`, `search` and `trace` return `file` evidence; `callers` declares `unlocks: file_path`.
+
+## Phase P11 - `../mcp-sqlserver` (C#) (AC-9)
+
+- [ ] T110–T116: same steps as P7; `config_status` stays as an alias.
+
+## Phase P12 - Remove legacy mode (AC-3, AC-10)
+
+- [ ] T120 [T] `tests/hub/test_protocol_probe.py`: in `strict` mode a child without a marker is `rejected`; no legacy file is read. `tests/repo/test_no_child_names.py` also covers `legacy_parser`.
+- [ ] T121 Delete `contracts/*/manifest.json`, the `legacy_parser` path and the `config_status` probe in `hub/children/config_sources.py` (the groups come from `baton_health`). The `children.protocolMode` default becomes `strict`.
+- [ ] T122 Child repositories: drop the `config_status` alias (one commit each, with their checks).
+- [ ] T123 Docs: `docs/adding-a-child-mcp.md`, `docs/child-mcp-compatibility.md`, `docs/client-rules.md` (only if agent behavior changed), `AGENTS.md`, `docs/architecture.md`, `docs/settings.md`; update `tests/contract_baseline`.
+- [ ] T124 G1 · T125 G1b (offline, plus `--live` for all five) · T126 G2 · T127 G3 commit `feat(protocol): require BCP v1 for every child`.
+- [ ] T128 Final report to the maintainer; ask about the version (AGENTS.md) and about pushing.

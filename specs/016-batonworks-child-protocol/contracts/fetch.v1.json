@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "batonworks.fetch/v1",
+  "title": "Batonworks fetch input (baton_fetch arguments); the result is a batonworks.result/v1 envelope",
+  "type": "object",
+  "required": ["ref"],
+  "properties": {
+    "ref": {"type": "string", "minLength": 1, "maxLength": 512},
+    "cursor": {"type": "string", "minLength": 1, "maxLength": 512},
+    "fields": {"type": "array", "items": {"type": "string", "maxLength": 64}, "maxItems": 32}
+  },
+  "additionalProperties": false
+}
