@@ -105,6 +105,12 @@ class ToolsCheckTest(unittest.TestCase):
         self.assertIn("manifest_tool_missing: read_ticket cache.sync_tool nowhere", problems)
         self.assertIn("reserved_tool_missing: baton_fetch", problems)
 
+    def test_a_freshness_probe_may_sync_the_cache_it_checks(self) -> None:
+        manifest = copy.deepcopy(MANIFEST)
+        manifest["tools"]["read_ticket"]["freshness"] = True
+        tools = {**TOOLS, "read_ticket": tool("read_ticket", False)}
+        self.assertEqual(check_against_tools(parse_manifest(manifest), tools), [])
+
     def test_a_writing_tool_marked_read_only_is_a_mismatch(self) -> None:
         tools = {**TOOLS, "sync_ticket": tool("sync_ticket", True)}
         self.assertEqual(check_against_tools(parse_manifest(MANIFEST), tools),

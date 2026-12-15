@@ -121,7 +121,7 @@ def check_against_tools(manifest: Manifest, tools: Mapping[str, Any]) -> list[st
             continue
         if meaning.writes_anything and _read_only(listed):
             problems.append(f"annotation_mismatch: {name} writes but is readOnlyHint")
-        elif meaning.kind in _READ_KINDS and not meaning.writes_anything and not _read_only(listed):
+        elif meaning.kind in _READ_KINDS and not meaning.writes_anything and not meaning.raw.get("freshness") and not _read_only(listed):
             problems.append(f"annotation_mismatch: {name} is {meaning.kind} but not readOnlyHint")
         sync = meaning.cache_sync_tool
         if sync is not None and sync not in manifest.tools:

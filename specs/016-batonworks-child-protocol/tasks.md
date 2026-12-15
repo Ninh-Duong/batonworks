@@ -101,7 +101,7 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P9 - `../mcp-pr-companion` (TypeScript) (AC-9)
 
-- [ ] T090–T096: same steps as P7. The PR readers declare `writes: local_cache`, and `get_pr_sync_status` declares `freshness: true`.
+- [x] T090–T096: same steps as P7. The PR readers declare `writes: local_cache`, and `get_pr_sync_status` declares `freshness: true`. *Notes:* child commit `d4563c2`, 26 test files, `check_child` PASS (offline and `--live`). `get_pr_sync_status` may sync, so it is not `readOnlyHint`, and the strict tools check would have rejected it. A `freshness: true` tool is now exempt from the read-only rule (`check_against_tools`, docs/child-protocol.md); it is still not a cache refresh.
 
 ## Phase P10 - `../mcp-read-source` (Python) (AC-9)
 

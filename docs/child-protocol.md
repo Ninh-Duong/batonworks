@@ -59,7 +59,7 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 | `kind` | `read`, `list` (its results are not evidence), `search`, `check` (a connection check: short timeout), `cache_sync`, `write` |
 | `capability` | `<domain>.<verb>`, for discovery and the checker |
 | `writes` | `local_cache`, `local_files` or `external`. Any tool with `writes` is write-capable for policy, whatever its kind; only `local_cache` may run as a cache refresh inside a read run, and `local_files` (an export, an index, a bulk sync) needs the user's request like `external`. Required for `cache_sync` and `write` |
-| `freshness` | a freshness probe a continued plan may add |
+| `freshness` | a freshness probe a continued plan may add. It may sync the cache it checks, so it need not be `readOnlyHint`; it is not a cache refresh and an agent never gets it |
 | `probe` | short timeout although not a `check` (a discovery listing) |
 | `entities` | which argument carries which scope key |
 | `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `bind_if_planned` (entities bound only when the plan names them), `requires_prior` (a successful read with the same entity first) |
