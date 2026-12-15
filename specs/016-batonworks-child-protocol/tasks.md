@@ -90,10 +90,10 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P7 - `../mcp-server-logs` (TypeScript) (AC-9)
 
-- [ ] T070 Read its `AGENTS.md`; create branch `feat/016-batonworks-child-protocol`.
-- [ ] T071 [T] Its tests for the marker, `baton_describe` (equal to the Hub's legacy manifest), `baton_health` (both checks), `baton_fetch` (paging, `not_found`), and the envelope on each domain tool.
-- [ ] T072 Implement them; `config_status` stays as an alias; the text summary is unchanged.
-- [ ] T073 G1 (its tests) · T074 G1b `--live mcp-server-logs` · T075 G2 · T076 G3 (its checks + `check_child.py`) commit in the child repo.
+- [x] T070 Read its `AGENTS.md`; create branch `feat/016-batonworks-child-protocol`.
+- [x] T071 [T] Its tests for the marker, `baton_describe` (equal to the Hub's legacy manifest), `baton_health` (both checks), `baton_fetch` (paging, `not_found`), and the envelope on each domain tool.
+- [x] T072 Implement them; `config_status` stays as an alias; the text summary is unchanged.
+- [x] T073 G1 (its tests) · T074 G1b `--live mcp-server-logs` · T075 G2 · T076 G3 (its checks + `check_child.py`) commit in the child repo. *Notes:* child commit `85baf5f`, 127 tests, `check_child` PASS (offline and `--live`). The child's `npm run check:package` fails on its preflight before and after this change (no OpenObserve reach here), so it is not a regression. The checker now skips `openWorldHint` tools, so it never calls upstream, and a call timeout is a FAIL line, not a crash.
 
 ## Phase P8 - `../mcp-jira-sync` (Python) (AC-9)
 

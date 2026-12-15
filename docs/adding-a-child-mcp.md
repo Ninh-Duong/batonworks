@@ -11,7 +11,7 @@ uv run python scripts/check_child.py --command "python path/to/server.py"   # be
 uv run python scripts/check_child.py <id>                                   # once it is in config/private/hub.json
 ```
 
-It prints one `PASS` or `FAIL` line per check (handshake, manifest, tools, health, the envelope of each read tool that needs no arguments, fetch) and then `child_check=PASS` or `child_check=FAIL`; a `FAIL` names the reason (`not_bcp`, `invalid_manifest`, `invalid_envelope`, ...). Exit code 0 means compliant. `uv run python scripts/health_check.py --live <id>` runs the same check. Values from the child's config are used, never printed.
+It prints one `PASS` or `FAIL` line per check (handshake, manifest, tools, health, the envelope of each read tool that needs no arguments and reaches no outside system, so it never calls upstream; fetch) and then `child_check=PASS` or `child_check=FAIL`; a `FAIL` names the reason (`not_bcp`, `invalid_manifest`, `invalid_envelope`, ...). Exit code 0 means compliant. `uv run python scripts/health_check.py --live <id>` runs the same check. Values from the child's config are used, never printed.
 
 ## 1. Gather facts (from the child repo, not from private files)
 

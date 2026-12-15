@@ -5,7 +5,7 @@
 
 It starts the child over stdio and checks, in order: the handshake (`baton_describe` is listed), the manifest (schema),
 the tools (every described tool listed, reserved tools present, annotations agree), `baton_health` (config), the
-envelope of every described read-only tool that needs no argument, and `baton_fetch` of an unknown ref (`not_found`).
+envelope of every described read-only tool that needs no argument and reaches no outside system (`openWorldHint`), and `baton_fetch` of an unknown ref (`not_found`).
 It prints `PASS|FAIL <check>: <detail>` per check and `child_check=PASS|FAIL` last. Exit code 0, 1 on a failure, 2 on a
 usage error. It never prints a setting value or a tool result: details name fields and reasons only.
 """
@@ -64,13 +64,21 @@ async def _health_check(client: Client) -> Check:
     return Check("health", not problems, f"invalid_health: {problems[0]}" if problems else "config report is valid")
 
 
+def _local_read(tool: Any) -> bool:
+    """A read-only tool that needs no argument and reaches no outside system: the checker never calls upstream."""
+    remote = getattr(tool.annotations, "open_world_hint", None) is True
+    return is_read_only_tool(tool) and not remote and not (tool.input_schema or {}).get("required")
+
+
 async def _envelope_checks(client: Client, tools: dict[str, Any], manifest: Any) -> list[Check]:
     checks = []
     for name in manifest.tools:
-        tool = tools.get(name)
-        if tool is None or not is_read_only_tool(tool) or (tool.input_schema or {}).get("required"):
-            continue  # a write, or a tool that needs arguments the checker cannot invent
-        problem = _envelope_problem(await _call(client, name, {}))
+        if name not in tools or not _local_read(tools[name]):
+            continue
+        try:
+            problem = _envelope_problem(await _call(client, name, {}))
+        except TimeoutError:
+            problem = f"timeout: no answer in {CALL_TIMEOUT_SECONDS} s"
         checks.append(Check(f"envelope:{name}", problem is None, problem or "valid envelope"))
     return checks
 

@@ -9,8 +9,9 @@ from unittest.mock import patch
 
 from batonworks.core.config import HUB_ROOT
 from mcp import StdioServerParameters
+from mcp.types import Tool, ToolAnnotations
 
-from scripts.check_child import Check, check_child, main, verdict
+from scripts.check_child import Check, _local_read, check_child, main, verdict
 
 TEMPLATE = HUB_ROOT / "templates" / "child-mcp" / "server.py"
 CHECK_SECONDS = 60
@@ -48,6 +49,17 @@ class CheckChildTest(unittest.TestCase):
         lines = [call.args[0] for call in printed.call_args_list]
         self.assertEqual((code, lines[-1]), (0, "child_check=PASS"))
         self.assertTrue(all(line.startswith(("PASS ", "FAIL ")) for line in lines[:-1]))
+
+    def test_only_local_reads_without_arguments_are_called(self) -> None:
+        def tool(read_only: bool, remote: bool | None = None, required: tuple[str, ...] = ()) -> Tool:
+            schema = {"type": "object", "required": list(required)}
+            return Tool(name="t", input_schema=schema, annotations=ToolAnnotations(read_only_hint=read_only, open_world_hint=remote))
+
+        self.assertTrue(_local_read(tool(True)))
+        self.assertTrue(_local_read(tool(True, remote=False)))
+        self.assertFalse(_local_read(tool(True, remote=True)), "an upstream call is never made")
+        self.assertFalse(_local_read(tool(False)), "a write is never called")
+        self.assertFalse(_local_read(tool(True, required=("env",))), "arguments are never invented")
 
     def test_an_unknown_server_id_is_a_usage_error(self) -> None:
         with patch("builtins.print") as printed:
