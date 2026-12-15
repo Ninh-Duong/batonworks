@@ -25,6 +25,7 @@ class PackageQcTest(unittest.TestCase):
             ["-m", "coverage", "run", "--parallel-mode", "--concurrency=multiprocessing,thread", "scripts/run_tests.py"],
             ["-m", "coverage", "combine", "--quiet"],
             ["-m", "coverage", "report", f"--fail-under={package_qc.COVERAGE_FAIL_UNDER}"],
+            ["scripts/health_check.py"],
             ["scripts/check_leaks.py"],
             ["scripts/check_code_standards.py"],
             ["scripts/check_docs.py"],

@@ -17,6 +17,8 @@ OFFLINE_CHECKS = (
     ("unit tests", ("-m", "coverage", "run", "--parallel-mode", "--concurrency=multiprocessing,thread", "scripts/run_tests.py")),
     ("coverage combine", ("-m", "coverage", "combine", "--quiet")),
     ("coverage", ("-m", "coverage", "report", f"--fail-under={COVERAGE_FAIL_UNDER}")),
+    # A real Hub with fake children: start, policy, batch, no stall, crash and reconnect, bridge (spec 016).
+    ("health check", ("scripts/health_check.py",)),
     ("leak check", ("scripts/check_leaks.py",)),
     ("code standards", ("scripts/check_code_standards.py",)),
     ("docs check", ("scripts/check_docs.py",)),

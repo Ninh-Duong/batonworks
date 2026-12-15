@@ -12,12 +12,12 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P0 - Health gate on today's behavior (AC-8)
 
-- [ ] T001 [T] `tests/repo/test_health_check.py` (new): with a stubbed case runner, the table lists each case with PASS/FAIL and a duration; the exit code is non-zero when any case fails; `--case H5` runs one case; a case past its deadline is reported as FAIL `timeout`.
-- [ ] T002 `tests/fake_stdio_child.py`: add `FAKE_CHILD_SLOW_SECONDS` (named tool sleeps), `FAKE_CHILD_CRASH_ON` (exit on a named tool), `FAKE_CHILD_HUGE_BYTES` (large text result), each documented in its docstring.
-- [ ] T003 `scripts/health_check.py` (new): a temporary private and log folder, a `hub.json` with the fake children, the service started on a free loopback port, a client over HTTP and over the stdio bridge, cases H1–H10 (H2, H7, H8 and H9 assert today's behavior), `--case`, `--live <id>` (placeholder that refuses until P6), the table, and the exit code. Every case runs under `anyio.fail_after`.
-- [ ] T004 `scripts/smoke.py`: a timeout per check (`anyio.fail_after`) and a duration column; update its tests.
-- [ ] T005 `scripts/package_qc.py`: a `health check` step after the unit tests; `scripts/select_tests.py` maps the script to its test; `docs/packaging-and-qc.md` documents the gate.
-- [ ] T006 G1 · T007 G1b · T008 G2 · T009 G3 commit `feat(health): add the health gate`.
+- [x] T001 [T] `tests/repo/test_health_check.py` (new): with a stubbed case runner, the table lists each case with PASS/FAIL and a duration; the exit code is non-zero when any case fails; `--case H5` runs one case; a case past its deadline is reported as FAIL `timeout`.
+- [x] T002 `tests/fake_stdio_child.py`: add `FAKE_CHILD_SLOW_SECONDS` (named tool sleeps), `FAKE_CHILD_CRASH_ON` (exit on a named tool), `FAKE_CHILD_HUGE_BYTES` (large text result), each documented in its docstring.
+- [x] T003 `scripts/health_check.py` (new): a temporary private and log folder, a `hub.json` with the fake children, the service started on a free loopback port, a client over HTTP and over the stdio bridge, cases H1–H10 (H2, H7, H8 and H9 assert today's behavior), `--case`, `--live <id>` (placeholder that refuses until P6), the table, and the exit code. Every case runs under `anyio.fail_after`.
+- [x] T004 `scripts/smoke.py`: a timeout per check (`anyio.fail_after`) and a duration column; update its tests.
+- [x] T005 `scripts/package_qc.py`: a `health check` step after the unit tests; `scripts/select_tests.py` maps the script to its test; `docs/packaging-and-qc.md` documents the gate.
+- [x] T006 G1 · T007 G1b · T008 G2 · T009 G3 commit `feat(health): add the health gate`.
 
 ## Phase P1 - Standard, schemas, core module (AC-1)
 

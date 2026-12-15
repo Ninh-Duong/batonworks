@@ -8,6 +8,9 @@ Test-only behaviors, controlled by environment variables:
 - FAKE_CHILD_TOOL_CHANGE=1: its first tools/list sends one notifications/tools/list_changed on
   that request's stream (mcp 2.2.0 drops standalone notifications on a stdio session), and every
   later tools/list also lists `added_tool`.
+- FAKE_CHILD_READ_TOOL=1: also lists `read_item`, a read-only tool for the health gate. Its `text` is a command:
+  `sleep:<seconds>` answers after that long, `huge:<lines>` answers with that many distinct lines, `exit` exits the
+  process mid-call, `fail` answers with an error result, anything else is echoed.
 """
 from __future__ import annotations
 
@@ -59,6 +62,13 @@ async def list_tools(ctx: ServerRequestContext, _params: PaginatedRequestParams 
         description="Echo a string with Unicode text.",
         inputSchema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
     )]
+    if os.environ.get("FAKE_CHILD_READ_TOOL") == "1":
+        tools.append(Tool(
+            name="read_item",
+            description="Read one item (test commands: sleep:<s>, huge:<lines>, exit, fail).",
+            inputSchema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+            annotations={"readOnlyHint": True},
+        ))
     if os.environ.get("FAKE_CHILD_TOOL_CHANGE") == "1":
         if _LIST_TOOLS_CALLS == 1:
             await ctx.session.send_notification(ToolListChangedNotification(), related_request_id=ctx.request_id)
@@ -78,7 +88,23 @@ def _run_hook(text: str) -> None:
         os._exit(3)
 
 
+async def _read_item(text: str) -> CallToolResult:
+    command, _, value = text.partition(":")
+    if command == "sleep":
+        await asyncio.sleep(float(value))
+    elif command == "huge":
+        lines = "\n".join(f"item {n} status={'ok' if n % 3 else 'late'} owner=team-{n % 7}" for n in range(int(value)))
+        return CallToolResult(content=[TextContent(type="text", text=lines)])
+    elif command == "exit":
+        os._exit(3)
+    elif command == "fail":
+        return CallToolResult(content=[TextContent(type="text", text="read failed")], isError=True)
+    return CallToolResult(content=[TextContent(type="text", text=f"item {text}")])
+
+
 async def call_tool(_ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
+    if params.name == "read_item":
+        return await _read_item(params.arguments["text"])
     if os.environ.get("FAKE_CHILD_HOOKS") == "1":
         _run_hook(params.arguments["text"])
     return CallToolResult(content=[TextContent(type="text", text=f"naïve café 🌺 {params.arguments['text']}")])

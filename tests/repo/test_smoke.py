@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, call, patch
 
 from mcp.types import CallToolResult, TextContent
 
-from scripts.smoke import (CHECKS, RULES_MARK, _has_organizations, _has_project_aliases, _hub_report, _is_connected,
-                           _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
+from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _has_organizations, _has_project_aliases, _hub_report,
+                           _is_connected, _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
 
 
 class SmokeChecksTest(unittest.TestCase):
@@ -46,6 +46,30 @@ class SmokeChecksTest(unittest.TestCase):
             call("logs__list_openobserve_organizations", {"env": "stg"}),
             call("logs__list_openobserve_organizations", {"env": "prod"}),
         ])
+
+    def test_a_check_that_hangs_fails_at_its_timeout_and_the_next_child_still_runs(self) -> None:
+        async def call_tool(tool, _args):
+            if tool == "jira__check_connection":
+                await asyncio.sleep(30)
+            return CallToolResult(content=[TextContent(type="text", text='{"connected": true}')])
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.list_tools.return_value = SimpleNamespace(tools=[
+            SimpleNamespace(name="jira__check_connection"), SimpleNamespace(name="pr__check_bitbucket_connection"),
+        ])
+        client.list_prompts.return_value = SimpleNamespace(prompts=[
+            SimpleNamespace(name="mcp-jira-sync"), SimpleNamespace(name="mcp-pr-companion"),
+        ])
+        client.call_tool.side_effect = call_tool
+        with patch("scripts.smoke.CHECK_TIMEOUT_SECONDS", 0.05), patch("scripts.smoke.stdio_client", return_value=object()), \
+             patch("scripts.smoke.Client", return_value=client):
+            _, calls = asyncio.run(asyncio.wait_for(_probe(["mcp-jira-sync", "mcp-pr-companion"]), 5))
+
+        self.assertEqual(calls["mcp-jira-sync"], {"default": False})
+        self.assertEqual(calls["mcp-pr-companion"], {"bitbucket": True})
+        self.assertLess(DURATIONS["mcp-jira-sync"], 5)
+        self.assertIn("mcp-pr-companion", DURATIONS)
 
     def test_probe_skips_environments_without_an_account(self) -> None:
         providers = '{"openobserve_environments":[{"env":"dev","configured":true},{"env":"stg","configured":false}]}'
@@ -246,6 +270,13 @@ class SmokeMainTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as result:
                 main()
         return result.exception.code, [str(item.args[0]) for item in output.call_args_list]
+
+    def test_each_child_line_shows_its_duration(self) -> None:
+        calls = {"mcp-jira-sync": {"default": True}, "mcp-read-source": {"projects": True}, "batonworks": {"status": True}}
+        with patch.dict("scripts.smoke.DURATIONS", {"mcp-jira-sync": 1.25}, clear=True):
+            _, lines = self.run_main(calls, {"mcp-jira-sync", "mcp-read-source"})
+        self.assertRegex(lines[0], r"mcp-jira-sync\s+PASS .*\(1\.2 s\)$")
+        self.assertNotRegex(lines[1], r" s\)$")
 
     def test_a_stale_client_copy_warns_without_failing(self) -> None:
         calls = {"mcp-jira-sync": {"default": True}, "mcp-read-source": {"projects": True}, "batonworks": {"status": True}}

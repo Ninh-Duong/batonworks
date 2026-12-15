@@ -7,7 +7,7 @@
 | Feature | Windows | macOS / Linux |
 |---|---|---|
 | Per-client stdio Hub (`start.ps1` / `start.sh`), child supervision, result cache, audit log | Yes | Yes |
-| `scripts/smoke.py`, `scripts/package_qc.py`, `scripts/run_tests.py` | Yes | Yes |
+| `scripts/smoke.py`, `scripts/health_check.py`, `scripts/package_qc.py`, `scripts/run_tests.py` | Yes | Yes |
 | Shared service (`batonctl.ps1`: Task Scheduler, `pythonw.exe`), stdio bridge, `http_headers.ps1` | Yes | No |
 | Dashboard service controls (stop/restart run `batonctl.ps1`) | Yes | No (`503`) |
 | Desktop status app (Qt; installer `batonworks-status-setup-<version>.exe`, or `python -m batonworks.desktop` from source) | Yes, per-user installer with Start Menu shortcut and an optional sign-in entry; frosted glass on Windows 10/11 through the acrylic accent | From source only: runs with a display, opaque (no glass), shows **Not installed** without the shared service; no installer, no sign-in entry, and Start Hub reports a failure |
@@ -66,12 +66,13 @@ It runs, in order, and stops at the first failure:
 1. `python -m ruff check .` — lint: syntax errors (`E9`), pyflakes (`F`: unused imports and variables, undefined names), bugbear (`B`: likely bugs), and pyupgrade (`UP`: newer Python spellings), configured in `pyproject.toml`.
 2. `python -m coverage erase`, then `python -m coverage run --parallel-mode --concurrency=multiprocessing,thread scripts/run_tests.py`, then `python -m coverage combine` — every unit test, in parallel worker processes ([below](#run-the-tests-faster-or-only-the-ones-a-change-affects)), measured for line and branch coverage of `src/batonworks`. Each worker saves its own coverage data file and `combine` merges them.
 3. `python -m coverage report --fail-under=85` — fails below 85 % (`COVERAGE_FAIL_UNDER`: the measured 88 % baseline rounded down to a multiple of 5). Raise it when coverage grows.
-4. `python scripts/check_leaks.py` — machine paths, real emails, private path components. The absolute-path rule does not apply under `.specify/` (generated Spec Kit tooling); emails and private paths are still checked there.
-5. `python scripts/check_code_standards.py` — English only, function length, every module imported by a test.
-6. `python scripts/check_docs.py` — the docs match the code: links and anchors, the docs the Hub loads at runtime, audit events, environment variables and routes against [reference.md](reference.md), `batonctl` commands, settings keys against [settings.md](settings.md), and retired wording.
-7. `python scripts/check_rules.py` — the rule files ([rules/README.md](../rules/README.md)): well-formed and unique rule IDs, rule IDs named in a playbook, a skill or a report standard that exist, no rule sentence of eight words or more copied into a playbook, a skill or a report standard, no number that a child or a setting owns in playbook or reader-skill prose, and the common block of [client-rules.md](client-rules.md) equal to `rules/common.md` (`python scripts/check_rules.py --write` refreshes it).
-8. `python scripts/check_agents.py` — the agent team's files: exactly ten skill files with unique responsibilities, one tool family for each reader, the right write scope and the line that tool output is data; every `pipelines/*.json` valid (steps, agents, gates, budgets below the `settings.flow` ceilings). See [agents-and-pipelines.md](agents-and-pipelines.md).
-9. `python -m compileall -q src scripts tests`.
+4. `python scripts/health_check.py` — the health gate ([below](#health-gate)): a real Hub with fake children, cases H1 to H10, each under a deadline.
+5. `python scripts/check_leaks.py` — machine paths, real emails, private path components. The absolute-path rule does not apply under `.specify/` (generated Spec Kit tooling); emails and private paths are still checked there.
+6. `python scripts/check_code_standards.py` — English only, function length, every module imported by a test.
+7. `python scripts/check_docs.py` — the docs match the code: links and anchors, the docs the Hub loads at runtime, audit events, environment variables and routes against [reference.md](reference.md), `batonctl` commands, settings keys against [settings.md](settings.md), and retired wording.
+8. `python scripts/check_rules.py` — the rule files ([rules/README.md](../rules/README.md)): well-formed and unique rule IDs, rule IDs named in a playbook, a skill or a report standard that exist, no rule sentence of eight words or more copied into a playbook, a skill or a report standard, no number that a child or a setting owns in playbook or reader-skill prose, and the common block of [client-rules.md](client-rules.md) equal to `rules/common.md` (`python scripts/check_rules.py --write` refreshes it).
+9. `python scripts/check_agents.py` — the agent team's files: exactly ten skill files with unique responsibilities, one tool family for each reader, the right write scope and the line that tool output is data; every `pipelines/*.json` valid (steps, agents, gates, budgets below the `settings.flow` ceilings). See [agents-and-pipelines.md](agents-and-pipelines.md).
+10. `python -m compileall -q src scripts tests`.
 
 The unit tests run offline: child processes are fakes, upstream services, installers, and model SDKs are mocked, and no test writes to the checkout's `config/private/` or `logs/` (Hub subprocesses get temporary `BATONWORKS_PRIVATE_DIR` / `BATONWORKS_LOG_DIR`). `tests/app/test_stdio.py` always runs the Hub module over stdio with a fake child. Its launcher test, which runs `start.ps1` / `start.sh` in a fresh uv environment and therefore downloads every locked package (and uv itself when missing), runs only with `BATONWORKS_E2E=1`:
 
@@ -86,6 +87,30 @@ uv run --locked --python 3.12 python scripts/package_qc.py --live-smoke
 ```
 
 Use `--live-smoke` only when private Hub configuration and required upstream credentials are available (children without an account show `WARN`, which does not fail it). A missing private configuration is a local environment condition, not a failure of the offline package checks.
+
+## Health gate
+
+`scripts/health_check.py` starts the shared service (`batonworks-service`) in its own process with a temporary private folder and log folder, four fake stdio children (`tests/fake_stdio_child.py`: a normal one, one that hangs on initialize, one that crashes mid-call, one that changes its tools), and a client over Streamable HTTP. It never touches `config/private/`, `logs/` or the connection file, and it never prints the service token. Each case runs under a hard deadline and prints PASS or FAIL with its duration; any failure makes the exit code non-zero. It takes about 20 seconds.
+
+```sh
+uv run python scripts/health_check.py              # every case
+uv run python scripts/health_check.py --case H5    # one case (repeatable)
+```
+
+| Case | What it proves |
+|---|---|
+| H1 | The Hub serves while a child hangs on initialize; the other children connect. |
+| H2 | Child states, and only connected children's tools are routed. |
+| H3 | A plan and a read succeed; an undeclared write is refused with `Policy:`; a declared write runs. |
+| H4 | A batch of 8 reads on one slow child takes about two waves of its slowest call: parallel, and the per-child cap (`children.maxConcurrentCalls`) holds. |
+| H5 | No stall: while one call is slow and another hangs, `hub__status` answers in under 500 ms (median of three), another call runs, and the hung call ends at the child's `timeoutSeconds`. |
+| H6 | A child that crashes mid-call is reported at once, reconnects, and the next call succeeds. |
+| H7 | A child's `tools/list_changed` reaches the routes without a reconnect. |
+| H8 | A large result is condensed with a `result_id`, and `hub__get_full_result` returns all of it. |
+| H9 | A plain result and an error result keep their text and error flag. |
+| H10 | The stdio bridge (`batonworks-bridge`) reports the same children as HTTP. |
+
+Run it after every change that touches the Hub; `package_qc.py` runs it too. `scripts/smoke.py` (the live check against the real children) gives each check call a timeout, so one slow child fails alone, and shows each child's duration.
 
 ## Run the tests faster, or only the ones a change affects
 

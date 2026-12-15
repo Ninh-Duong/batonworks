@@ -6,8 +6,9 @@ One line per child, in order, then one for the Hub itself: PASS, WARN or FAIL pl
 audit events). A child that fails does not stop the others. For children listed in CHECKS it makes the configured
 read-only tool calls that reach the child's upstream service. WARN means the user has not filled in that child's
 account or project folders yet (done in the child's own repository); it does not fail the run. Tool responses and
-error texts are never printed. Last, it warns about each installed client rule, skill or command copy (CLIENT_COPIES)
-that no longer matches this repo, since a stale copy gives the agent rules that conflict with the Hub's.
+error texts are never printed. Each check call has a timeout (CHECK_TIMEOUT_SECONDS), so one slow child fails alone and
+never holds up the rest; each child line ends with how long its checks took. Last, it warns about each installed client
+rule, skill or command copy (CLIENT_COPIES) that no longer matches this repo, since a stale copy gives the agent rules that conflict with the Hub's.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, UTC
 from pathlib import Path
 
@@ -28,6 +30,10 @@ from batonworks.core.config import HUB_ROOT, load_config
 
 LOG = default_audit_path()
 _STATUS = {True: "ok", False: "failed", None: "unset"}
+# One check call may take this long before it counts as failed; the Hub's own call timeout is 60 s by default.
+CHECK_TIMEOUT_SECONDS = 45.0
+# Seconds each child's checks took in this run, filled by _probe and shown on its line.
+DURATIONS: dict[str, float] = {}
 HUB_ID = "batonworks"
 # Copies of the client rule, skill and command that docs/clients/*.md install, by home-relative path, and the repo file each
 # must match. A copied rule is current when it carries the repo's `Version:` line; a skill or command must be identical.
@@ -156,14 +162,14 @@ async def _check_server(
     try:
         unset = set()
         if server_id == "mcp-server-logs" and "logs__list_log_providers" in tools:
-            unset = _unconfigured_envs(await client.call_tool("logs__list_log_providers", {**plan}))
+            unset = _unconfigured_envs(await _bounded(client.call_tool("logs__list_log_providers", {**plan})))
         for label, tool, args, check in CHECKS.get(server_id, ()):
             if tool not in tools:
                 continue
             if label in unset:
                 outcomes[label] = None
                 continue
-            result = await client.call_tool(tool, {**args, **plan})
+            result = await _bounded(client.call_tool(tool, {**args, **plan}))
             outcomes[label] = None if _not_set(result) else (not result.is_error and check(result))
     except Exception:
         for label, *_ in CHECKS.get(server_id, ()):
@@ -171,11 +177,16 @@ async def _check_server(
     return outcomes
 
 
+async def _bounded(call):
+    """One check call under CHECK_TIMEOUT_SECONDS; a timeout raises and fails only that child."""
+    return await asyncio.wait_for(call, CHECK_TIMEOUT_SECONDS)
+
+
 async def _hub_status_ok(client: Client, tools: set[str]) -> bool:
     if "hub__status" not in tools:
         return False
     try:
-        result = await client.call_tool("hub__status", {})
+        result = await _bounded(client.call_tool("hub__status", {}))
     except Exception:
         return False
     return any(isinstance(payload.get("connected"), int) and "children" in payload for payload in _json_objects(result))
@@ -194,8 +205,10 @@ async def _probe(server_ids: list[str]) -> tuple[set[str], dict[str, dict[str, b
             calls: dict[str, dict[str, bool | None]] = {}
             plan = await _plan_checks(client, [server_id for server_id in server_ids if server_id in connected])
             for server_id in server_ids:
+                started = time.monotonic()
                 outcomes = await _check_server(client, tools, server_id, plan) if server_id in connected else {}
                 if outcomes:
+                    DURATIONS[server_id] = time.monotonic() - started
                     calls[server_id] = outcomes
             calls[HUB_ID] = {"status": await _hub_status_ok(client, tools)}
             return connected, calls
@@ -301,6 +314,12 @@ def _print_summary(lines: list[tuple[str, str, str]], enabled: list[str]) -> Non
         print("Details: logs/batonworks.jsonl and the child's own logs.")
 
 
+def _with_duration(server_id: str, verdict: tuple[str, str]) -> tuple[str, str]:
+    state, reason = verdict
+    seconds = DURATIONS.get(server_id)
+    return state, reason if seconds is None else f"{reason} ({seconds:.1f} s)"
+
+
 def main() -> None:
     try:
         enabled = list(load_config().servers)
@@ -319,7 +338,7 @@ def main() -> None:
         connected, calls = set(), {}  # Hub exited (e.g. no child connected); the events below say why.
     events = _events_since(started)
 
-    lines = [(server_id, *_report(server_id, connected, calls, events)) for server_id in enabled]
+    lines = [(server_id, *_with_duration(server_id, _report(server_id, connected, calls, events))) for server_id in enabled]
     lines.append((HUB_ID, *_hub_report(connected, calls, enabled)))
     _print_summary(lines, enabled)
     _print_stale_copies(_stale_client_copies(Path.home()))
