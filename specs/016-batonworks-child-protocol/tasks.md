@@ -21,11 +21,11 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P1 - Standard, schemas, core module (AC-1)
 
-- [ ] T010 [T] `tests/core/test_child_protocol.py` (new): a valid manifest parses; bad cases are rejected with a named reason (unknown kind, a `write` without `writes`, a `baton_` tool key, a bad protocol); `check_against_tools` reports a missing tool, a read tool without `readOnlyHint`, and an unknown `cache.sync_tool`; the result schema accepts the examples in `data-model.md` and rejects `status: error` without `error`.
-- [ ] T011 `schemas/*.v1.json` (copied from `specs/016-…/contracts/`); `core/config.py` gains `SCHEMAS_ROOT`.
-- [ ] T012 `src/batonworks/core/child_protocol.py` (new): vocabularies, `RESERVED_TOOLS`, `load_schema`, `parse_manifest`, `check_against_tools`, the `Manifest` and `ToolMeaning` dataclasses.
-- [ ] T013 `docs/child-protocol.md` (new): the standard. `docs/child-mcp-compatibility.md` keeps only the Hub-side config notes and links to it. Add it to the doc index in `docs/reference.md` and to the `AGENTS.md` table.
-- [ ] T014 G1 · T015 G1b · T016 G2 · T017 G3 commit `feat(protocol): define BCP v1 and its schemas`.
+- [x] T010 [T] `tests/core/test_child_protocol.py` (new): a valid manifest parses; bad cases are rejected with a named reason (unknown kind, a `write` without `writes`, a `baton_` tool key, a bad protocol); `check_against_tools` reports a missing tool, a read tool without `readOnlyHint`, and an unknown `cache.sync_tool`; the result schema accepts the examples in `data-model.md` and rejects `status: error` without `error`.
+- [x] T011 `schemas/*.v1.json` (copied from `specs/016-…/contracts/`); `core/config.py` gains `SCHEMAS_ROOT`.
+- [x] T012 `src/batonworks/core/child_protocol.py` (new): vocabularies, `RESERVED_TOOLS`, `load_schema`, `parse_manifest`, `check_against_tools`, the `Manifest` and `ToolMeaning` dataclasses.
+- [x] T013 `docs/child-protocol.md` (new): the standard. `docs/child-mcp-compatibility.md` keeps only the Hub-side config notes and links to it. Link it from `AGENTS.md` and `docs/adding-a-child-mcp.md`.
+- [x] T014 G1 · T015 G1b · T016 G2 · T017 G3 commit `feat(protocol): define BCP v1 and its schemas`.
 
 ## Phase P2 - Probe, protocol states, registry (AC-2, AC-3)
 

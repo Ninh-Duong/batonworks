@@ -27,6 +27,7 @@ HUB_ROOT = Path(__file__).resolve().parents[3]
 SKILLS_ROOT = HUB_ROOT / "skills"
 PLAYBOOKS_ROOT = HUB_ROOT / "playbooks"
 CONTRACTS_ROOT = HUB_ROOT / "contracts"
+SCHEMAS_ROOT = HUB_ROOT / "schemas"  # Batonworks Child Protocol JSON Schemas (docs/child-protocol.md)
 RULES_ROOT = HUB_ROOT / "rules"
 PIPELINES_ROOT = HUB_ROOT / "pipelines"
 KB_ROOT = HUB_ROOT / "kb"

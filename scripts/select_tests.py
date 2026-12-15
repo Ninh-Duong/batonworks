@@ -26,6 +26,7 @@ DATA_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("kb/", ("batonworks.hub.kb", "batonworks.agents.analyst", "scripts.check_docs", "scripts.check_rules")),
     ("contracts/", ("batonworks.hub.instructions", "scripts.check_docs", "scripts.check_rules")),
     ("rules/", ("batonworks.hub.instructions", "scripts.check_docs", "scripts.check_rules")),
+    ("schemas/", ("batonworks.core.child_protocol",)),
     ("docs/", ("scripts.check_docs", "scripts.check_rules")),
     ("README.md", ("scripts.check_docs",)),
     ("AGENTS.md", ("scripts.check_docs",)),

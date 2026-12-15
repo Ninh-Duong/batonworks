@@ -1,0 +1,113 @@
+# Batonworks Child Protocol (BCP) v1
+
+This is the standard every child MCP follows to connect to batonworks. The Hub stays the same; a child that follows this page is connected, routed, scoped and read **without a change to Hub code**. A child is still a plain MCP server: BCP adds one handshake marker, three tools that only the Hub calls, a manifest that says what each tool means, and one result envelope.
+
+The machine-readable form is in [`schemas/`](../schemas/): `describe.v1.json`, `health.v1.json`, `fetch.v1.json`, `result.v1.json`. `src/batonworks/core/child_protocol.py` holds the fixed vocabularies and validates against them. Configuration sources and required settings stay in [child-mcp-compatibility.md](child-mcp-compatibility.md).
+
+## 1. Handshake
+
+In its `initialize` result, the child advertises:
+
+```json
+{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}
+```
+
+`protocol` is `MAJOR.MINOR`. The Hub accepts major `1` with any minor and ignores manifest fields it does not know. Any other major is rejected (`unsupported_protocol`).
+
+After each connect and each `notifications/tools/list_changed`, the Hub calls `baton_describe` and `baton_health` (`check: "config"`) in the background with a timeout, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state: `compliant`, `legacy` (no BCP yet, read through `contracts/<id>/manifest.json` until it migrates), `pending` (probe still running) or `rejected` (with a reason code). `hub__status` and the audit log show it.
+
+## 2. The three reserved tools
+
+They are never routed to clients or agents. A child must list all three; no domain tool may start with `baton_`.
+
+| Tool | Input | Result | Rules |
+|---|---|---|---|
+| `baton_describe` | none | manifest, `batonworks.describe/v1` (§3) | read-only, no network, idempotent |
+| `baton_health` | `{"check": "config" \| "connection"}` | `batonworks.health/v1` | `config`: no network, reports where each required settings group comes from (`env`, `hub`, `local`, `default`, `unset`; the group IDs of its `hub-requirements.json`) and `upstream: "skipped"`. `connection`: one bounded, read-only upstream check. Names only, never values |
+| `baton_fetch` | `{"ref", "cursor"?, "fields"?}` (`batonworks.fetch/v1`) | a result envelope (§4) | the next page of a result (`ref` + `cursor`) or one evidence item (`ref`); an unknown or expired `ref` gives `status: "error"`, `error.kind: "not_found"` |
+
+## 3. Manifest
+
+```json
+{
+  "schema": "batonworks.describe/v1",
+  "protocol": "1.0",
+  "domain": "tickets",
+  "tools": {
+    "read_ticket": {
+      "kind": "read", "capability": "tickets.read",
+      "entities": {"issue_key": "issue_key"}, "scope": {"bind": ["issue_key"]},
+      "evidence": ["ticket"],
+      "cache": {"missing_error": "cache_missing", "sync_tool": "sync_ticket"}
+    },
+    "sync_ticket": {"kind": "cache_sync", "writes": "local_cache", "entities": {"issue_key": "issue_key"}}
+  }
+}
+```
+
+Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a tool:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `read`, `list` (its results are not evidence), `search`, `check` (a connection check: short timeout), `cache_sync`, `write` |
+| `capability` | `<domain>.<verb>`, for discovery and the checker |
+| `writes` | `local_cache` or `external`. Any tool with `writes` is write-capable for policy, whatever its kind; `local_cache` may run as a cache refresh inside a read run. Required for `cache_sync` and `write` |
+| `freshness` | a freshness probe a continued plan may add |
+| `probe` | short timeout although not a `check` (a discovery listing) |
+| `entities` | which argument carries which scope key |
+| `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `requires_prior` (a successful read with the same entity first) |
+| `evidence` | evidence types the result may carry |
+| `unlocks` | this tool's evidence allows later reads of that entity (for example `file_path`) |
+| `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |
+| `limits` | `{max_items}`: the child's own cap |
+
+**Vocabularies** (fixed; the schema refuses anything else):
+
+- entities: `project`, `env`, `issue_key`, `pr_url`, `rcid`, `service`, `organization`, `stream`, `field`, `glob`, `database`, `from`, `to`, `file_path`, `file_id`, `snapshot`;
+- evidence types: `log`, `ticket`, `file`, `row`, `pr`, `asset`, `snapshot`;
+- error kinds: `not_configured`, `no_access`, `not_found`, `cache_missing`, `invalid_input`, `upstream`, `timeout`.
+
+The annotations must agree with the manifest: a tool with `writes` is not `readOnlyHint: true`; a `read`, `list`, `search` or `check` tool without `writes` is `readOnlyHint: true`.
+
+The allowlist in the Hub config still decides which tools are exposed; a manifest cannot expose a tool on its own. The manifest's hash is pinned with the tool pins, so a change is audited under `security.toolPinMode`.
+
+## 4. Result envelope
+
+Every domain tool, and `baton_fetch`, returns the envelope as `structuredContent` plus one text block that summarizes it for clients that read only text:
+
+```json
+{
+  "schema": "batonworks.result/v1",
+  "status": "partial",
+  "data": {"rows": []},
+  "evidence": [{"id": "T1", "type": "ticket", "ref": "jira:ABC-1@42", "summary": "..."}],
+  "page": {"returned": 50, "total": null, "next_cursor": "c2", "ref": "r-123"},
+  "scope": {"project": "orders", "env": "dev"},
+  "revision": "42"
+}
+```
+
+- `status`: `ok`, `empty`, `partial` (truncated, or some sources failed) or `error`. With `error`, set `error: {kind, message}` and the MCP `isError` flag.
+- `page.total: null` means the total is unknown; the result is a sample (COMMON-R15).
+- Evidence `id`s are unique within one result; the Hub prefixes them with the server ID when it records them.
+
+## 5. Process, transport and behavior
+
+- The Hub supports `stdio` (default for local sibling children) and `streamable-http` (`https://` or loopback `http://` with optional headers). For `stdio`, the Hub launches each child as a separate local process using `command`, an argument list, and the configured child `cwd`. Do not require a shell command string or assume the Hub's working directory.
+- Keep stdout exclusively for MCP protocol messages. Write diagnostics to stderr or the child's own log file. The Hub keeps child stderr in `logs/children/<server-id>.log` (size-capped), which only the user reads; never write secrets there.
+- Keep startup predictable and tool calls bounded. `timeoutSeconds` is a positive finite number of seconds for each routed tool call; it is not the client application's Hub startup timeout.
+- The Hub allowlists exact child tool names and exposes the configured aliases, normally `<prefix>__<tool>`.
+- Keep tool names and input schemas stable when possible. If a name or required input changes, update the Hub allowlist and the child contract in the same change.
+- Return valid MCP results with documented input and output shapes. Mark failures with the MCP error flag; do not rely on message prefixes to signal failure. (The Hub's failure check also reads an error prefix in the first text block, so a result that starts with `Error:` counts as failed too; a result with `isError` is never condensed.)
+- Set tool annotations to match behavior: read-only tools must not write, and every tool that writes must declare that accurately and document what and where it writes.
+- Keep a read-only check tool that verifies the required upstream connection without changing data (kind `check`), and register it in `scripts/smoke.py`.
+- Start, complete the MCP handshake, and list every tool when the account is not filled in yet. Do not exit on missing credentials: each tool that needs them returns an error result saying they are not configured (`error.kind: "not_configured"`).
+- Never put credentials or private configuration values in tool descriptions, manifests, tool results, errors, or logs. Return upstream data only when it is part of the requested tool behavior.
+- **`outputSchema`.** A tool that declares an `outputSchema` must return `structuredContent` that validates against it. The Hub forwards such a result unchanged: it is never condensed, and batch packing skips it.
+- **`notifications/tools/list_changed`.** A child that adds, removes, or changes a tool may send it. The Hub relists that child's tools (no reconnect), describes it again, rebuilds its routes, and announces the change to clients once per debounce window. A changed definition is audited (`tool.definition.changed`) according to `security.toolPinMode` (`off`, `warn`, or `enforce`).
+- **Arguments.** The Hub checks each call's arguments against the input schema the child published according to `protocol.validateArguments` (`off`, `warn`, `enforce`), so a published schema should match what the child accepts.
+- Support MCP progress notifications for long calls and honor cancellation.
+
+## 6. Versioning
+
+A new optional field or vocabulary word is a minor version (`1.1`); the Hub ignores fields it does not know. Removing or redefining a field is a new major, which the Hub accepts only after it adds support.

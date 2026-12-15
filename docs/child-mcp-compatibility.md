@@ -1,26 +1,10 @@
 # Child MCP compatibility contract
 
-This is the Hub's source of truth for changing a child MCP while keeping it usable through `batonworks`. Read it with any agent instructions in the child repository, then use that child's folder in [contracts/](../contracts/) for its current rules and tools (`rules.md`, `skills.md`) and its configuration (`setup.md`). This document describes shared requirements; it does not replace child-specific instructions.
+This is the Hub's source of truth for a child MCP's configuration under `batonworks`; the protocol a child follows is [child-protocol.md](child-protocol.md). Read it with any agent instructions in the child repository, then use that child's folder in [contracts/](../contracts/) for its current rules and tools (`rules.md`, `skills.md`) and its configuration (`setup.md`). This document describes shared requirements; it does not replace child-specific instructions.
 
-## Process and transport
+## Protocol, transport and tool behavior
 
-- The Hub supports `stdio` (default for local sibling children) and `streamable-http` (`https://` or loopback `http://` with optional headers). For `stdio`, the Hub launches each child as a separate local process using `command`, an argument list, and the configured child `cwd`. Do not require a shell command string or assume the Hub's working directory.
-- Keep stdout exclusively for MCP protocol messages. Write diagnostics to stderr or the child's own log file. The Hub keeps child stderr in `logs/children/<server-id>.log` (size-capped), which only the user reads; never write secrets there.
-- Keep startup predictable and tool calls bounded. `timeoutSeconds` is a positive finite number of seconds for each routed tool call; it is not the client application's Hub startup timeout.
-- Use `stdio` for local sibling children or `streamable-http` for remote/loopback HTTP children. The Hub allowlists exact child tool names and exposes the configured aliases, normally `<prefix>__<tool>`.
-
-## Tools and behavior
-
-- Keep tool names and input schemas stable when possible. If a name or required input changes, update the Hub allowlist and the child contract in the same change.
-- Return valid MCP results with documented input and output shapes. Mark failures with the MCP error flag; do not rely on message prefixes to signal failure.
-- Set tool annotations to match behavior: read-only tools must not write, and every tool that writes must declare that accurately and document what and where it writes.
-- Keep a read-only health/check tool that verifies the required upstream connection without changing data. Register it in `scripts/smoke.py` and make its success check validate the actual success result.
-- Start, complete the MCP handshake, and list every tool when the account is not filled in yet. Do not exit on missing credentials: each tool that needs them returns an error result saying they are not configured (the Hub smoke check shows that as `WARN`, a start failure as `FAIL`). Setup downloads and checks children without any account.
-- Never put credentials or private configuration values in tool descriptions, tool results, errors, or logs. Return upstream data only when it is part of the requested tool behavior.
-- **`isError`.** Set the MCP error flag on failures. The Hub's failure check also reads an error prefix in the first text block (`_ERROR_PREFIXES`), so a result that starts with `Error:` counts as failed too. A result with `isError` is never condensed.
-- **`outputSchema`.** A tool that declares an `outputSchema` must return `structuredContent` that validates against it. The Hub forwards such a result unchanged: it is never condensed, and batch packing skips it. The Hub also does not check the result against the schema.
-- **`notifications/tools/list_changed`.** A child that adds, removes, or changes a tool may send this notification. The Hub relists that child's tools on it (no reconnect), rebuilds its routes, and announces the change to clients once per debounce window. A child whose tool definition changes without a notification is seen at its next reconnect. Changing a definition is audited (`tool.definition.changed`) according to `security.toolPinMode` (`off`, `warn`, or `enforce`): in `warn` mode the tool keeps running, while in `enforce` mode changed tools and hidden-Unicode descriptions are omitted from routes until accepted via `batonctl pins` or the admin API.
-- **Arguments.** The Hub checks each call's arguments against the input schema the child published according to `protocol.validateArguments` (`off`, `warn`, or `enforce`, auditing `tool.arguments.invalid` in `warn`/`enforce` and refusing invalid calls before reaching the child in `enforce`), so a schema the child publishes should match what it accepts.
+The connection standard (handshake, the `baton_*` tools, the manifest, the result envelope) and the process, transport and tool-behavior rules are in [child-protocol.md](child-protocol.md). This page keeps how a child gets its configuration under the Hub.
 
 ## Configuration and secrets
 

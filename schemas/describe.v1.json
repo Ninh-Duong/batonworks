@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "batonworks.describe/v1",
+  "title": "Batonworks child manifest (baton_describe result)",
+  "type": "object",
+  "required": ["schema", "protocol", "domain", "tools"],
+  "properties": {
+    "schema": {"const": "batonworks.describe/v1"},
+    "protocol": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "domain": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"},
+    "tools": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[A-Za-z0-9_.-]{1,64}$", "not": {"pattern": "^baton_"}},
+      "additionalProperties": {"$ref": "#/$defs/tool"}
+    }
+  },
+  "$defs": {
+    "entity": {"enum": ["project", "env", "issue_key", "pr_url", "rcid", "service", "organization", "stream", "field",
+                        "glob", "database", "from", "to", "file_path", "file_id", "snapshot"]},
+    "evidenceType": {"enum": ["log", "ticket", "file", "row", "pr", "asset", "snapshot"]},
+    "errorKind": {"enum": ["not_configured", "no_access", "not_found", "cache_missing", "invalid_input", "upstream", "timeout"]},
+    "argName": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"},
+    "tool": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["read", "list", "search", "check", "cache_sync", "write"]},
+        "capability": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_]*$"},
+        "writes": {"enum": ["local_cache", "external"]},
+        "freshness": {"type": "boolean"},
+        "probe": {"type": "boolean"},
+        "entities": {"type": "object", "propertyNames": {"$ref": "#/$defs/argName"}, "additionalProperties": {"$ref": "#/$defs/entity"}},
+        "scope": {"$ref": "#/$defs/scope"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidenceType"}, "uniqueItems": true},
+        "unlocks": {"$ref": "#/$defs/entity"},
+        "cache": {
+          "type": "object",
+          "required": ["missing_error", "sync_tool"],
+          "properties": {"missing_error": {"$ref": "#/$defs/errorKind"}, "sync_tool": {"type": "string"}},
+          "additionalProperties": false
+        },
+        "legacy_parser": {"enum": ["callers_tree"]},
+        "limits": {"type": "object", "properties": {"max_items": {"type": "integer", "minimum": 1}}}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"enum": ["cache_sync", "write"]}}}, "then": {"required": ["writes"]}}
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "bind": {"type": "array", "items": {"$ref": "#/$defs/entity"}, "uniqueItems": true},
+        "window": {"type": "object", "required": ["from", "to"],
+                   "properties": {"from": {"$ref": "#/$defs/argName"}, "to": {"$ref": "#/$defs/argName"}}, "additionalProperties": false},
+        "limit": {"$ref": "#/$defs/argName"},
+        "nonempty": {"type": "array", "items": {"$ref": "#/$defs/argName"}},
+        "enum": {"type": "object", "additionalProperties": {"type": "array", "minItems": 1}},
+        "path_gate": {"$ref": "#/$defs/argName"},
+        "requires_prior": {"$ref": "#/$defs/entity"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

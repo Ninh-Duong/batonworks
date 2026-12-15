@@ -9,7 +9,7 @@ This repo is maintained entirely by AI agents. These rules are mandatory. Text r
 | Set up batonworks on a new Windows PC, step by step | Have the user double-click `Setup.cmd` (`scripts/setup.ps1`): it asks nothing: it clones the default children listed in `config/hub.example.json` that are missing, installs the status app from the latest stable Release after SHA-256 verification (or refreshes it when Setup is run again), installs the Hub, runs `scripts/smoke.py` (each child in turn, then the Hub; a failing child does not stop the rest), and copies the client prompt naming the AI clients it found. It never opens, reads, or writes account values: the user fills them in each child repository. |
 | Use batonworks from their AI client, switch to it, or know how to configure it | Follow [docs/connecting-a-client.md](docs/connecting-a-client.md), plus your client's file in [docs/clients/](docs/clients/). It changes only the client's config, never this repo. |
 | Use batonworks tools to do work (e.g. `batonworks:mcp-server-logs …`) | Follow [docs/client-rules.md](docs/client-rules.md). |
-| Add, remove, or reconfigure a child MCP | Follow [docs/adding-a-child-mcp.md](docs/adding-a-child-mcp.md). A default child also needs its `repository` address in `config/hub.example.json` (what Setup clones). |
+| Add, remove, or reconfigure a child MCP | Follow [docs/adding-a-child-mcp.md](docs/adding-a-child-mcp.md); a child follows the [Batonworks Child Protocol](docs/child-protocol.md). A default child also needs its `repository` address in `config/hub.example.json` (what Setup clones). |
 | Check that the Hub reaches its children | Run `uv run python scripts/smoke.py` (see [docs/manual-setup.md → Check connections](docs/manual-setup.md#check-connections)). |
 | Change the desktop status app (`src/batonworks/desktop/`, `packaging/desktop/`) | Follow [docs/desktop-app.md](docs/desktop-app.md), including its design keywords, plus the rest of this file. The app imports nothing from `batonworks` outside `desktop`, uses HTTP for Hub actions, reads its own preferences and the sanitized update state file, and checks/downloads updates from this repository's GitHub Releases ([docs/versioning.md](docs/versioning.md)). |
 | Update batonworks on Windows | Use **Check updates**, **Update**, and **Retry** in batonworks Status. The app coordinates enabled child MCPs, Hub preparation/restart, health checks, and its own release; see [docs/versioning.md](docs/versioning.md). |
@@ -26,7 +26,7 @@ This repo is maintained entirely by AI agents. These rules are mandatory. Text r
 
 - Check `specs/` for a feature whose `plan.md` and `tasks.md` cover the task; if one is in progress, follow it.
 - Read `README.md` and, for a child MCP, its folder `contracts/<server-id>/` (`rules.md`, `skills.md`, `setup.md`).
-- When changing child code for Hub compatibility, also follow [docs/child-mcp-compatibility.md](docs/child-mcp-compatibility.md) and the child repository's own agent rules.
+- When changing child code for Hub compatibility, also follow [docs/child-protocol.md](docs/child-protocol.md) (the Batonworks Child Protocol every child follows), [docs/child-mcp-compatibility.md](docs/child-mcp-compatibility.md) (configuration) and the child repository's own agent rules.
 - To add or reconfigure a child MCP, follow `docs/adding-a-child-mcp.md` step by step.
 - Use only servers and tools enabled in the Hub config and allowlist, and only for their documented purpose. Respect each tool's side effects.
 
