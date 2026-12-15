@@ -97,7 +97,7 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P8 - `../mcp-jira-sync` (Python) (AC-9)
 
-- [ ] T080–T086: same steps as P7. The manifest declares `read_ticket`'s `cache` with `sync_tool: sync_ticket`.
+- [x] T080–T086: same steps as P7. The manifest declares `read_ticket`'s `cache` with `sync_tool: sync_ticket`. *Notes:* child commit `67b4836`, 54 tests on Python 3.12 and on Python 3.10 with mcp 1.x and 2.x, `check_child` PASS (offline and `--live`). Every jira tool reaches Jira (`openWorldHint`), so the checker calls none of them and the child's own tests cover the envelope. `hub-requirements.json` gained the group id `jira_account`. The repo asks for a GitHub noreply author and the local git email is not one, so the commit uses the noreply address already in its history for that one commit (`git -c`); git config is unchanged.
 
 ## Phase P9 - `../mcp-pr-companion` (TypeScript) (AC-9)
 
