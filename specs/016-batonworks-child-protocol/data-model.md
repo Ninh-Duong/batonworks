@@ -4,7 +4,7 @@ All shapes are JSON. Schemas are in [contracts/](contracts/) and, after P1, in `
 
 ## Handshake marker
 
-`initialize` result → `capabilities.experimental.batonworks = {"protocol": "1.0"}`. `MAJOR.MINOR`; the Hub accepts major 1.
+A child is BCP when `tools/list` has `baton_describe`; its version is the manifest's `protocol` (`MAJOR.MINOR`, major 1). The `capabilities.experimental.batonworks` marker is optional (not delivered in the MCP 2026-07-28 discover handshake).
 
 ## Manifest (`baton_describe` result, `batonworks.describe/v1`)
 
@@ -21,7 +21,7 @@ All shapes are JSON. Schemas are in [contracts/](contracts/) and, after P1, in `
 |---|---|---|
 | `kind` | enum `read` `list` `search` `check` `cache_sync` `write` | what the tool does; `list` results are not evidence; `check` gets the probe timeout |
 | `capability` | string `<domain>.<verb>` | for discovery and the checker |
-| `writes` | enum `local_cache` `external` | present ⇒ write-capable for policy; `local_cache` ⇒ allowed as a cache refresh in a run |
+| `writes` | enum `local_cache` `local_files` `external` | present ⇒ write-capable for policy; only `local_cache` ⇒ allowed as a cache refresh in a run |
 | `freshness` | bool | a freshness probe a continued plan may add (today `pr__get_pr_sync_status`) |
 | `probe` | bool | short timeout though not a `check` (discovery listings) |
 | `entities` | object arg → entity | which argument carries which scope key |
@@ -42,6 +42,7 @@ All shapes are JSON. Schemas are in [contracts/](contracts/) and, after P1, in `
 | `nonempty` | array of args | non-empty strings |
 | `enum` | object arg → array | allowed values |
 | `path_gate` | arg name | must be a discovered, bound or changed path |
+| `bind_if_planned` | entity list | bound to the plan's value only when the plan names that entity |
 | `requires_prior` | entity | a successful read with the same entity value in this plan |
 
 ## Health report (`baton_health` result, `batonworks.health/v1`)
@@ -75,7 +76,7 @@ Input `{"check": "config" | "connection"}`.
 
 ## Hub-side types
 
-- `ChildProtocolState` per server: `state` (`pending` `compliant` `legacy` `rejected`), `reason` (`ok`, `no_marker`, `unsupported_protocol`, `invalid_manifest`, `manifest_tool_missing`, `annotation_mismatch`, `describe_failed`, `health_failed`), `protocol`, `manifest_hash`.
+- `ChildProtocolState` per server: `state` (`pending` `compliant` `legacy` `rejected`), `reason` (`ok`, `not_bcp`, `unsupported_protocol`, `invalid_manifest`, `manifest_tool_missing`, `annotation_mismatch`, `describe_failed`, `health_failed`), `protocol`, `manifest_hash`.
 - `ManifestRegistry`: exposed alias → `ToolMeaning` (+ `server`), rebuilt with routes.
 - `NormalizedResult`: the envelope fields the Hub records (status, error kind, evidence refs prefixed `<server-id>:`, page, revision, scope).
 

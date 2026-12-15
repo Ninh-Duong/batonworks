@@ -123,24 +123,19 @@ class ChildLifecycleMixin:
         self._discovered[server_id] = tools
         self.discovered_tool_counts[server_id] = len(tools)
         self.clients[server_id] = client
-        self._schedule_config_probe(server_id, client, tools)
+        self._start_protocol(server_id, client, tools)
         if self._starting:
             return  # `connect` registers all routes once the first attempts are done
         self._schedule_announcement(self._rebuild_child_routes(server_id))
-
-    def _schedule_config_probe(self, server_id: str, client: Client, tools: dict[str, Tool]) -> None:
-        """Ask the child where its settings come from, in the background, off the tool-call path."""
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:  # no loop (sync tests): the file-only gaps stay
-            return
-        self._keep_background(asyncio.ensure_future(self.config_sources.probe(server_id, client, tools)))
 
     async def child_tools_changed(self, server_id: str) -> None:
         """A child sent tools/list_changed and its supervisor relisted it: rebuild its routes and announce them."""
         tools = self.supervisors[server_id].tools
         self._discovered[server_id] = tools
         self.discovered_tool_counts[server_id] = len(tools)
+        client = self.clients.get(server_id)
+        if client is not None:  # describe the child again: its manifest may have changed with its tools
+            self._start_protocol(server_id, client, tools, again=True)
         if self._starting:
             return  # `connect` registers all routes once the first attempts are done
         await self.announce_tools(self._rebuild_child_routes(server_id))

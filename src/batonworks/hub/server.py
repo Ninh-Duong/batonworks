@@ -41,6 +41,7 @@ from ..core.audit import (
 from ..core.audit_events import TOOL_ARGUMENTS_INVALID
 from .batch import BATCH_TOOL, BatchMixin, batch_tool
 from .children.child_lifecycle import ChildLifecycleMixin
+from .children.protocol_runtime import ProtocolMixin
 from .children.children import Backoff, ChildBusy, ChildOpener, ChildSupervisor, ChildUnavailable, open_child_client
 from ..core.client_profiles import ClientProfileCatalog, load_client_profiles
 from ..core.clients import request_client_name, session_key
@@ -61,7 +62,8 @@ from .results.cache import ResultCache
 from .schema_rewrite import validate_args
 from ..core.settings import Settings
 from ..core.progress import Heartbeat, ProgressSender, forwarded_meta, progress_sender, progress_token
-from ..core.tool_meta import PROBE_TOOLS, is_read_only_tool
+from ..core.child_protocol import ToolMeaning
+from ..core.tool_meta import PROBE_TOOLS, TOOL_META_KEY, is_read_only_tool
 from .instructions import server_instructions
 from ..core.rule_files import child_contract
 from .planning.hub_plan import PlanningMixin
@@ -102,7 +104,7 @@ def plans_snapshot_path() -> Path:
 _DEFAULT_SETTINGS = Settings()
 
 
-class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, WorkflowRuntimeMixin, BatchMixin, PlanningMixin, ResultsMixin, CallObserverMixin):
+class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, ResourcesMixin, WorkflowRuntimeMixin, BatchMixin, PlanningMixin, ResultsMixin, CallObserverMixin):
     """Child connections, the allowlist, and routing.
 
     Extensions add observers with `add_observer`; with none installed a call is route -> audit -> child.
@@ -137,6 +139,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         self.child_log_dir: Path = (audit_path.parent if isinstance(audit_path, Path) else default_log_dir()) / "children"
         self.supervisors: dict[str, ChildSupervisor] = {}
         self.config_sources = ConfigSources(audit, settings.children.config_status_timeout_seconds)
+        self._setup_protocol()
         self._discovered: dict[str, dict[str, Tool]] = {}
         self._child_slots: dict[str, asyncio.Semaphore] = {}  # per child: calls running at once (children.maxConcurrentCalls)
         self._read_only: set[str] = set()
@@ -227,7 +230,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
         parts: list[tuple[str, str, str]] = []
         for route in _in_list_order(self.config.routes, self.config.servers):
             child_tool = self._discovered.get(route.server_id, {}).get(route.tool_name)
-            blocked = self._blocked_tool_reason(route.server_id, route.tool_name) if child_tool is not None else None
+            blocked = self._route_block(route) if child_tool is not None else None
             if child_tool is None or blocked is not None:
                 if only_server in (None, route.server_id):
                     reason = blocked or ("server unavailable" if route.server_id not in self._discovered else "tool not found")
@@ -238,7 +241,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
                 continue
             routes[route.exposed_name] = route
             parts.append((route.server_id, route.tool_name, fingerprint(child_tool)))
-            child_tools.append(_public_tool(route, child_tool))
+            child_tools.append(_public_tool(route, child_tool, self.tool_meaning(route.server_id, route.tool_name)))
             if is_read_only_tool(child_tool):
                 read_only.add(route.exposed_name)
             facts[route.exposed_name] = CallFacts(
@@ -246,6 +249,9 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             )
         self.routes, self.public_tools, self._read_only, self._call_facts = routes, [*hub_tools, *child_tools], read_only, facts
         return self._exposed_signature() if self.settings.protocol.tool_exposure == "planned" else _tools_signature(parts)
+
+    def _route_block(self, route: ToolRoute) -> str | None:
+        return self._protocol_block(route.server_id, route.tool_name) or self._blocked_tool_reason(route.server_id, route.tool_name)
 
     def _exposed_tools(self) -> list[Tool]:
         if self.settings.protocol.tool_exposure != "planned":
@@ -456,6 +462,7 @@ class HubRuntime(ChildLifecycleMixin, PinScreeningMixin, ResourcesMixin, Workflo
             "detected": len(self.config.detected),
             "connected": len(self.clients),
             "children": children,
+            "protocol": self.protocol_status(),
             "result_cache": self.result_cache.stats(),
         }
         changed = self._changed_pins()
@@ -656,8 +663,12 @@ def _hub_status_tool() -> Tool:
     )
 
 
-def _public_tool(route: ToolRoute, child_tool: Tool) -> Tool:
-    """Expose a child tool under its Hub name, forwarding its schemas and annotations unchanged."""
+def _public_tool(route: ToolRoute, child_tool: Tool, meaning: ToolMeaning | None = None) -> Tool:
+    """Expose a child tool under its Hub name, forwarding its schemas and annotations unchanged.
+
+    A tool the child's manifest describes carries that meaning in `_meta` (TOOL_META_KEY), so clients and flow agents
+    read what it does without knowing the child.
+    """
     description = child_tool.description or ""
     fields: dict[str, Any] = {
         "name": route.exposed_name,
@@ -670,6 +681,8 @@ def _public_tool(route: ToolRoute, child_tool: Tool) -> Tool:
         value = getattr(child_tool, field, None)
         if value is not None:
             fields[field] = value
+    if meaning is not None:
+        fields["meta"] = {TOOL_META_KEY: {**meaning.as_meta(), "server": route.server_id}}
     return Tool(**fields)
 
 

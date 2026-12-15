@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+# The `_meta` key of an exposed tool that carries what the child's manifest declares for it (docs/child-protocol.md).
+TOOL_META_KEY = "batonworks/tool"
 # Joins the tool name and its canonical arguments in a call key.
 KEY_SEPARATOR = "\n"
 

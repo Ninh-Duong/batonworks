@@ -26,6 +26,9 @@ class FakeRuntime:
     def config_incomplete(self):
         return {"sample-child": ["openobserve.dev.token"]}
 
+    def protocol_status(self):
+        return {"sample-child": {"state": "legacy", "reason": "ok"}}
+
     def activity_snapshot(self):
         return {
             "children": {"sample-child": {"tool_count": 2, "active_calls": 0}},

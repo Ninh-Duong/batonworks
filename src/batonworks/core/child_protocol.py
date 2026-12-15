@@ -18,7 +18,6 @@ import jsonschema
 from .config import SCHEMAS_ROOT
 
 PROTOCOL_MAJOR = 1
-MARKER_KEY = "batonworks"  # capabilities.experimental.batonworks = {"protocol": "1.0"}
 RESERVED_TOOLS = ("baton_describe", "baton_health", "baton_fetch")
 TOOL_KINDS = ("read", "list", "search", "check", "cache_sync", "write")
 ENTITIES = ("project", "env", "issue_key", "pr_url", "rcid", "service", "organization", "stream", "field", "glob",
@@ -126,3 +125,20 @@ def check_against_tools(manifest: Manifest, tools: Mapping[str, Any]) -> list[st
         if sync is not None and sync not in manifest.tools:
             problems.append(f"manifest_tool_missing: {name} cache.sync_tool {sync}")
     return problems
+
+
+def result_payload(result: Any) -> Any:
+    """The JSON a successful tool result carries: its structured content, else its first text block; None otherwise."""
+    if getattr(result, "is_error", False):
+        return None
+    structured = getattr(result, "structured_content", None)
+    if isinstance(structured, dict):
+        return structured
+    for block in getattr(result, "content", None) or ():
+        text = getattr(block, "text", None)
+        if isinstance(text, str):
+            try:
+                return json.loads(text)
+            except ValueError:
+                return None
+    return None

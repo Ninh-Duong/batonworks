@@ -141,7 +141,7 @@ class RuntimeTest(AuditCase):
 
     def test_without_an_event_loop_the_file_gaps_stay(self) -> None:
         runtime = self.runtime()
-        runtime._schedule_config_probe("sql", ConfigSourcesFakeClient(), {CONFIG_STATUS_TOOL: SimpleNamespace()})
+        runtime._start_protocol("sql", ConfigSourcesFakeClient(), {CONFIG_STATUS_TOOL: SimpleNamespace()})
         self.assertEqual(runtime.config_incomplete(), {"sql": list(LOGIN.keys)})
 
 

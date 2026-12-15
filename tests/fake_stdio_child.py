@@ -11,10 +11,14 @@ Test-only behaviors, controlled by environment variables:
 - FAKE_CHILD_READ_TOOL=1: also lists `read_item`, a read-only tool for the health gate. Its `text` is a command:
   `sleep:<seconds>` answers after that long, `huge:<lines>` answers with that many distinct lines, `exit` exits the
   process mid-call, `fail` answers with an error result, anything else is echoed.
+- FAKE_CHILD_BCP=valid|invalid: follows the Batonworks Child Protocol (docs/child-protocol.md): the handshake marker,
+  `baton_describe`, `baton_health` and `baton_fetch`, and `read_item`. `valid` describes `read_item`; `invalid` answers
+  `baton_describe` with a manifest the schema refuses.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import time
@@ -62,7 +66,9 @@ async def list_tools(ctx: ServerRequestContext, _params: PaginatedRequestParams 
         description="Echo a string with Unicode text.",
         inputSchema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
     )]
-    if os.environ.get("FAKE_CHILD_READ_TOOL") == "1":
+    if os.environ.get("FAKE_CHILD_BCP"):
+        tools.extend(_bcp_tools())
+    if os.environ.get("FAKE_CHILD_READ_TOOL") == "1" or os.environ.get("FAKE_CHILD_BCP"):
         tools.append(Tool(
             name="read_item",
             description="Read one item (test commands: sleep:<s>, huge:<lines>, exit, fail).",
@@ -102,7 +108,34 @@ async def _read_item(text: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=f"item {text}")])
 
 
+_MANIFEST = {
+    "schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "items",
+    "tools": {"read_item": {"kind": "read", "capability": "items.read", "evidence": ["row"]}},
+}
+_HEALTH = {"schema": "batonworks.health/v1", "status": "ok", "groups": {}, "upstream": "skipped"}
+
+
+def _bcp_tools() -> list[Tool]:
+    schemas = {"baton_describe": {}, "baton_health": {"check": {"enum": ["config", "connection"]}},
+               "baton_fetch": {"ref": {"type": "string"}}}
+    return [Tool(name=name, description=f"Batonworks protocol: {name}.", annotations={"readOnlyHint": True},
+                 inputSchema={"type": "object", "properties": properties}) for name, properties in schemas.items()]
+
+
+def _bcp_answer(name: str) -> CallToolResult:
+    if name == "baton_describe":
+        payload = _MANIFEST if os.environ.get("FAKE_CHILD_BCP") == "valid" else {"schema": "batonworks.describe/v1"}
+    elif name == "baton_health":
+        payload = _HEALTH
+    else:
+        payload = {"schema": "batonworks.result/v1", "status": "error", "error": {"kind": "not_found", "message": "no such ref"}}
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], structuredContent=payload,
+                          isError=name == "baton_fetch")
+
+
 async def call_tool(_ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
+    if params.name.startswith("baton_"):
+        return _bcp_answer(params.name)
     if params.name == "read_item":
         return await _read_item(params.arguments["text"])
     if os.environ.get("FAKE_CHILD_HOOKS") == "1":
@@ -137,7 +170,8 @@ async def main() -> None:
         on_get_prompt=get_prompt,
     )
     async with stdio_server() as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, server.create_initialization_options())
+        marker = {"batonworks": {"protocol": "1.0"}} if os.environ.get("FAKE_CHILD_BCP") else None
+        await server.run(read_stream, write_stream, server.create_initialization_options(experimental_capabilities=marker, extensions=marker))
 
 
 if __name__ == "__main__":

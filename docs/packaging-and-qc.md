@@ -90,7 +90,7 @@ Use `--live-smoke` only when private Hub configuration and required upstream cre
 
 ## Health gate
 
-`scripts/health_check.py` starts the shared service (`batonworks-service`) in its own process with a temporary private folder and log folder, four fake stdio children (`tests/fake_stdio_child.py`: a normal one, one that hangs on initialize, one that crashes mid-call, one that changes its tools), and a client over Streamable HTTP. It never touches `config/private/`, `logs/` or the connection file, and it never prints the service token. Each case runs under a hard deadline and prints PASS or FAIL with its duration; any failure makes the exit code non-zero. It takes about 20 seconds.
+`scripts/health_check.py` starts the shared service (`batonworks-service`) in its own process with a temporary private folder and log folder, six fake stdio children (`tests/fake_stdio_child.py`: a normal one, one that hangs on initialize, one that crashes mid-call, one that changes its tools, and two that follow the [child protocol](child-protocol.md), one with a valid manifest and one with an invalid one), and a client over Streamable HTTP. It never touches `config/private/`, `logs/` or the connection file, and it never prints the service token. Each case runs under a hard deadline and prints PASS or FAIL with its duration; any failure makes the exit code non-zero. It takes about 20 seconds.
 
 ```sh
 uv run python scripts/health_check.py              # every case
@@ -100,7 +100,7 @@ uv run python scripts/health_check.py --case H5    # one case (repeatable)
 | Case | What it proves |
 |---|---|
 | H1 | The Hub serves while a child hangs on initialize; the other children connect. |
-| H2 | Child states, and only connected children's tools are routed. |
+| H2 | Child states and protocol states (`legacy`, `compliant`, `rejected`): only connected, accepted children's tools are routed, and a compliant child's tool carries its meaning in `_meta`. |
 | H3 | A plan and a read succeed; an undeclared write is refused with `Policy:`; a declared write runs. |
 | H4 | A batch of 8 reads on one slow child takes about two waves of its slowest call: parallel, and the per-child cap (`children.maxConcurrentCalls`) holds. |
 | H5 | No stall: while one call is slow and another hangs, `hub__status` answers in under 500 ms (median of three), another call runs, and the hung call ends at the child's `timeoutSeconds`. |

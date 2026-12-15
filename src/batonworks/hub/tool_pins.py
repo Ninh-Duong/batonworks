@@ -143,9 +143,10 @@ class PinScreeningMixin:
 
     def _check_tools(self, only_server: str | None) -> None:
         """Screen each child's tool descriptions and, when pins are on, check its definitions."""
-        for server_id, found in self._discovered.items():
+        for server_id in list(self._discovered):
             if only_server not in (None, server_id):
                 continue
+            found = self._pin_tools(server_id)
             tools = [found[name] for name in sorted(found)]
             suspicious = [tool.name for tool in tools if self._screen_description(server_id, tool)]
             self._suspicious_tools[server_id] = tuple(suspicious)
@@ -179,7 +180,7 @@ class PinScreeningMixin:
         for sid, changed in list(self._pin_changes.items()):
             if server_id not in (None, sid) or not changed:
                 continue
-            found = self._discovered.get(sid, {})
+            found = self._pin_tools(sid)
             suspicious = set(self._suspicious_tools.get(sid, ()))
             count = 0
             for name in changed:

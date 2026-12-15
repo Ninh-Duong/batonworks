@@ -11,12 +11,12 @@ error never hides a real gap. Only group ids and source words are stored or logg
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Mapping
 from typing import Any
 
 from ...core.audit import AuditLog, describe_exception
+from ...core.child_protocol import result_payload
 from ...core.child_requirements import MissingGroup, parse_source_report, remaining_keys
 
 CONFIG_STATUS_TOOL = "config_status"
@@ -50,12 +50,16 @@ class ConfigSources:
             self.audit.write("child_config_status", level=logging.WARNING, server_id=server_id, ok=False,
                              error_type=error_type)
             return
-        report = parse_source_report(_payload(result))
+        report = parse_source_report(result_payload(result))
         if report is None:
             self.audit.write("child_config_status", level=logging.WARNING, server_id=server_id, ok=False,
                              error_type="invalid_result")
             return
-        self._reports[server_id] = report
+        self.record(server_id, report)
+
+    def record(self, server_id: str, report: dict[str, str]) -> None:
+        """Keep a child's source report (from `config_status`, or from `baton_health` for a BCP child)."""
+        self._reports[server_id] = dict(report)
         self.audit.write("child_config_status", server_id=server_id, ok=True, groups=report)
 
 
@@ -72,20 +76,3 @@ def gaps_after_reports(
         if left:
             remaining[server_id] = list(left)
     return remaining
-
-
-def _payload(result: Any) -> Any:
-    """The JSON object a tool result carries: its structured content, else its first text block."""
-    if getattr(result, "is_error", False):
-        return None
-    structured = getattr(result, "structured_content", None)
-    if isinstance(structured, dict):
-        return structured
-    for block in getattr(result, "content", None) or ():
-        text = getattr(block, "text", None)
-        if isinstance(text, str):
-            try:
-                return json.loads(text)
-            except ValueError:
-                return None
-    return None

@@ -1,20 +1,25 @@
 # Batonworks Child Protocol (BCP) v1
 
-This is the standard every child MCP follows to connect to batonworks. The Hub stays the same; a child that follows this page is connected, routed, scoped and read **without a change to Hub code**. A child is still a plain MCP server: BCP adds one handshake marker, three tools that only the Hub calls, a manifest that says what each tool means, and one result envelope.
+This is the standard every child MCP follows to connect to batonworks. The Hub stays the same; a child that follows this page is connected, routed, scoped and read **without a change to Hub code**. A child is still a plain MCP server: BCP adds three tools that only the Hub calls, a manifest that says what each tool means, and one result envelope.
 
 The machine-readable form is in [`schemas/`](../schemas/): `describe.v1.json`, `health.v1.json`, `fetch.v1.json`, `result.v1.json`. `src/batonworks/core/child_protocol.py` holds the fixed vocabularies and validates against them. Configuration sources and required settings stay in [child-mcp-compatibility.md](child-mcp-compatibility.md).
 
 ## 1. Handshake
 
-In its `initialize` result, the child advertises:
+A child follows BCP when its `tools/list` includes `baton_describe` (with `baton_health` and `baton_fetch`). The protocol version is the manifest's `protocol` field, `MAJOR.MINOR`: the Hub accepts major `1` with any minor and ignores manifest fields it does not know; any other major is rejected (`unsupported_protocol`).
 
-```json
-{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}
-```
+A child may also advertise `{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}` in `initialize`. It is optional and informative only: the MCP 2026-07-28 discover handshake does not carry `experimental` capabilities to the client, so the Hub never depends on it.
 
-`protocol` is `MAJOR.MINOR`. The Hub accepts major `1` with any minor and ignores manifest fields it does not know. Any other major is rejected (`unsupported_protocol`).
+After each connect and each `notifications/tools/list_changed`, the Hub calls `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state:
 
-After each connect and each `notifications/tools/list_changed`, the Hub calls `baton_describe` and `baton_health` (`check: "config"`) in the background with a timeout, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state: `compliant`, `legacy` (no BCP yet, read through `contracts/<id>/manifest.json` until it migrates), `pending` (probe still running) or `rejected` (with a reason code). `hub__status` and the audit log show it.
+| State | When | Routed |
+|---|---|---|
+| `pending` | it lists `baton_describe` and the probe is still running | no (calls are refused until it settles) |
+| `compliant` | its manifest and health answer are valid and match its tools | the allowlisted tools its manifest describes, each with its meaning in `_meta["batonworks/tool"]` |
+| `legacy` | it does not list `baton_describe` (or its probe failed) and `children.protocolMode` is `legacy` | as before BCP, with the kept manifest `contracts/<id>/manifest.json` when one exists |
+| `rejected` | its probe failed with no kept manifest, or it is not BCP under `strict` | no |
+
+`hub__status`, `GET /dashboard/api/status` (field `protocol`) and the audit log (`child.protocol.*`, [security-and-logging.md](security-and-logging.md)) show the state and its reason code.
 
 ## 2. The three reserved tools
 
@@ -51,11 +56,11 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 |---|---|
 | `kind` | `read`, `list` (its results are not evidence), `search`, `check` (a connection check: short timeout), `cache_sync`, `write` |
 | `capability` | `<domain>.<verb>`, for discovery and the checker |
-| `writes` | `local_cache` or `external`. Any tool with `writes` is write-capable for policy, whatever its kind; `local_cache` may run as a cache refresh inside a read run. Required for `cache_sync` and `write` |
+| `writes` | `local_cache`, `local_files` or `external`. Any tool with `writes` is write-capable for policy, whatever its kind; only `local_cache` may run as a cache refresh inside a read run, and `local_files` (an export, an index, a bulk sync) needs the user's request like `external`. Required for `cache_sync` and `write` |
 | `freshness` | a freshness probe a continued plan may add |
 | `probe` | short timeout although not a `check` (a discovery listing) |
 | `entities` | which argument carries which scope key |
-| `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `requires_prior` (a successful read with the same entity first) |
+| `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `bind_if_planned` (entities bound only when the plan names them), `requires_prior` (a successful read with the same entity first) |
 | `evidence` | evidence types the result may carry |
 | `unlocks` | this tool's evidence allows later reads of that entity (for example `file_path`) |
 | `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |

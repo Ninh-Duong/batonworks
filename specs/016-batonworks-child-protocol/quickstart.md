@@ -2,7 +2,7 @@
 
 1. Copy `templates/child-mcp/` to a sibling folder `../<your-mcp>` and rename the domain tools.
 2. Keep the three reserved tools: `baton_describe` returns your manifest (`schemas/describe.v1.json`), `baton_health` reports `config` without network and `connection` against your upstream, `baton_fetch` returns further pages and evidence by `ref`.
-3. Advertise `capabilities.experimental.batonworks = {"protocol": "1.0"}` in `initialize`.
+3. Optionally advertise `capabilities.experimental.batonworks = {"protocol": "1.0"}` in `initialize` (the Hub detects BCP by `baton_describe`).
 4. Return every domain result as `structuredContent` in `schemas/result.v1.json`, plus one text summary; set `isError` on `status: "error"`.
 5. Add a server entry and the tool allowlist to `config/private/hub.json` (see `docs/adding-a-child-mcp.md`).
 6. Check it:

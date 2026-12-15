@@ -5,8 +5,8 @@
 
 The Hub runs as the shared service (`batonworks-service`) in its own process, with a temporary private folder and log
 folder, so it never touches `config/private/`, `logs/` or the user's connection file. Its children are fake stdio
-children (`tests/fake_stdio_child.py`): a normal one, one that hangs on initialize, one that crashes mid-call and one
-that changes its tools. Every case runs under a hard deadline and prints PASS or FAIL with its duration; the exit code
+children (`tests/fake_stdio_child.py`): a normal one, one that hangs on initialize, one that crashes mid-call, one
+that changes its tools, and two that follow the child protocol (a valid and an invalid manifest). Every case runs under a hard deadline and prints PASS or FAIL with its duration; the exit code
 is non-zero when any case fails. The service token is read in this process and never printed.
 
 The cases (spec 016, FR-060): H1 start with a hung child, H2 child states, H3 plan and policy, H4 batch on a slow child,
@@ -131,7 +131,7 @@ def _route(server_id: str, tool: str, alias: str) -> dict[str, str]:
 
 
 def write_hub_config(private: Path, port: int) -> Path:
-    """The private Hub manifest: four fake children and their allowlisted tools."""
+    """The private Hub manifest: the fake children and their allowlisted tools."""
     private.mkdir(parents=True, exist_ok=True)
     reader = {"FAKE_CHILD_READ_TOOL": "1", "FAKE_CHILD_HOOKS": "1"}
     servers = {
@@ -139,11 +139,14 @@ def write_hub_config(private: Path, port: int) -> Path:
         "crashy": _child(private, "crashy", reader),
         "hang": _child(private, "hang", {"FAKE_CHILD_HANG_INITIALIZE": "1"}),
         "changer": _child(private, "changer", {"FAKE_CHILD_TOOL_CHANGE": "1"}),
+        "bcp": _child(private, "bcp", {"FAKE_CHILD_BCP": "valid"}),
+        "badbcp": _child(private, "badbcp", {"FAKE_CHILD_BCP": "invalid"}),
     }
     tools = [
         _route("alpha", "read_item", "alpha__read"), _route("alpha", "echo_unicode", "alpha__echo"),
         _route("crashy", "read_item", "crashy__read"), _route("hang", "echo_unicode", "hang__echo"),
         _route("changer", "echo_unicode", "changer__echo"), _route("changer", "added_tool", "changer__added"),
+        _route("bcp", "read_item", "bcp__read"), _route("badbcp", "read_item", "badbcp__read"),
     ]
     hub = private / "hub.json"
     hub.write_text(json.dumps({
@@ -244,11 +247,22 @@ async def h1_start_with_hung_child(session: HubSession) -> str:
 
 
 async def h2_child_states(session: HubSession) -> str:
-    children = (await session.status()).get("children", {})
+    status = await session.status()
+    children = status.get("children", {})
     expect(children.get("hang") in ("connecting", "reconnecting"), f"hang is {children.get('hang')}")
-    tools = {tool.name for tool in (await session.client.list_tools()).tools}
+    deadline = time.monotonic() + 8
+    while (protocol := status.get("protocol", {})).get("bcp", {}).get("state") in (None, "pending"):
+        expect(time.monotonic() < deadline, "the protocol probe of a BCP child never settled")
+        await asyncio.sleep(0.2)
+        status = await session.status()
+    states = {sid: protocol.get(sid, {}).get("state") for sid in ("alpha", "bcp", "badbcp")}
+    expect(states == {"alpha": "legacy", "bcp": "compliant", "badbcp": "rejected"}, f"protocol states: {states}")
+    tools = {tool.name: tool for tool in (await session.client.list_tools()).tools}
     expect("alpha__read" in tools and "hang__echo" not in tools, "a hung child's tools are exposed")
-    return "connected children routed; the hung child is not"
+    expect("badbcp__read" not in tools, "a rejected child's tool is exposed")
+    meaning = (tools["bcp__read"].meta or {}).get("batonworks/tool", {}) if "bcp__read" in tools else {}
+    expect(meaning.get("kind") == "read", "a compliant child's tool lacks its meaning")
+    return "legacy, compliant and rejected children routed by state; the hung child is not"
 
 
 async def h3_plan_and_policy(session: HubSession) -> str:

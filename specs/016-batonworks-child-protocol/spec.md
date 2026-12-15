@@ -36,6 +36,7 @@ The maintainer asked for an autonomous run without stops between phases, so open
 - Q: How are manifest changes trusted? → A: The manifest's hash is pinned with the tool pins and a change is audited under `security.toolPinMode`, like a tool definition change.
 - Q: Evidence IDs across children? → A: Unique within one result; the Hub prefixes them with the server ID when it records receipts. An expired `baton_fetch` reference returns `status: error` with `error.kind: not_found`.
 - Q: H5 on a busy CI machine? → A: The 500 ms bound is checked on the median of three `hub__status` probes taken during the slow call.
+- Q (found by health case H2 during P2): the `capabilities.experimental` marker is not delivered to the client in the MCP 2026-07-28 discover handshake, which the Hub's children use by default. How does the Hub detect a BCP child? → A: By `baton_describe` in `tools/list`; the version is the manifest's `protocol` field. The experimental marker stays optional and informative. FR-010 and the reason code `no_marker` (now `not_bcp`) follow.
 - Q: Where is the template child? → A: `templates/child-mcp/`, Python, with the fake modes the health check needs behind environment variables; `tests/fake_stdio_child.py` stays for the existing tests.
 
 ## 2. User Scenarios & Workflows
@@ -114,7 +115,7 @@ A child returns one page and a reference; the Hub fetches further pages or one e
 
 **Handshake and registration**
 
-- **FR-010**: A compliant child MUST advertise `capabilities.experimental.batonworks.protocol` with a version the Hub supports, and MUST list `baton_describe`, `baton_health` and `baton_fetch`.
+- **FR-010**: A compliant child MUST list `baton_describe`, `baton_health` and `baton_fetch`, and its manifest's `protocol` MUST be a version the Hub supports; it MAY also advertise `capabilities.experimental.batonworks.protocol`.
 - **FR-011**: After each connect and each `tools/list_changed`, the Hub MUST call `baton_describe` and `baton_health` (`check: "config"`) in the background with a timeout, validate the answers, and check them against `tools/list` and the annotations.
 - **FR-012**: The Hub MUST give each child one protocol state: `compliant`, `legacy` or `rejected`, with a reason code, and report it in `hub__status`, `GET /dashboard/api/status` and an audit event.
 - **FR-013**: The `baton_*` tools MUST NOT be routed to clients or agents.

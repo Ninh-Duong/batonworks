@@ -57,6 +57,7 @@ class DashboardHandlers:
         payload: dict[str, Any] = {
             "ok": True,
             "children": self.runtime.child_states(),
+            "protocol": self.runtime.protocol_status(),
             "config_incomplete": self.runtime.config_incomplete(),
             "extensions": status_flags(tuple(extension.name for extension in self.extensions)),
         }

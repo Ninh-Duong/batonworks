@@ -87,6 +87,10 @@ class ChildrenSettings:
     max_concurrent_calls: int = 4
     # Timeout of a connection check or a discovery listing (`PROBE_TOOLS`): they fail in seconds, not after the full call timeout.
     probe_timeout_seconds: float = 15.0
+    # Longest the Hub waits for each of a BCP child's `baton_describe` and `baton_health` answers after it connects.
+    describe_timeout_seconds: float = 5.0
+    # `legacy`: a child without the BCP marker still connects (with its kept manifest, if any); `strict`: it is rejected.
+    protocol_mode: str = "legacy"
 
 
 @dataclass(frozen=True)
@@ -265,6 +269,7 @@ _MINIMUMS = {
 }
 _MAXIMUMS = {
     ("http", "port"): 65535, ("bitnet", "port"): 65535, ("children", "config_status_timeout_seconds"): 60,
+    ("children", "describe_timeout_seconds"): 60,
     ("kb", "search_limit"): 20, ("kb", "read_lines"): 400,
 }
 # Settings that were removed (group -> JSON keys). A config that still holds one loads: the key is ignored and
@@ -285,6 +290,7 @@ _CHOICES = {
     ("protocol", "validate_arguments"): ("off", "warn", "enforce"),
     ("protocol", "tool_exposure"): ("all", "planned"),
     ("security", "tool_pin_mode"): ("off", "warn", "enforce"),
+    ("children", "protocol_mode"): ("legacy", "strict"),
 }
 
 
