@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ...core.textnorm import parse_iso
+from ...core.child_protocol import error_kind_of, normalize_result
 from ...core.tool_meta import entity_arguments, forces_a_sync
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
@@ -220,11 +221,12 @@ def asset_names(result: Any, max_items: int, max_chars: int) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name for name in names if len(name) <= max_chars and safe_path(name)))[:max_items]
 
 
+# The receipt's error kind for a result envelope's: an access problem blocks the workflow; a cache miss may be synced.
+_RECEIPT_KINDS = {"no_access": "access", "not_configured": "access", "cache_missing": "cache_missing"}
+
+
 def error_kind(result: Any) -> str | None:
-    text = "\n".join(getattr(block, "text", "") for block in getattr(result, "content", ()) or ()).casefold()
-    if any(word in text for word in ("no access", "access denied", "cannot decrypt", "unauthorized", "not configured", "forbidden")):
-        return "access"
-    if any(word in text for word in ("not cached", "not synced", "no synced", "cache missing", "cache is missing",
-                                     "sync_ticket first")):
-        return "cache_missing"
-    return None
+    """A failed result's receipt error kind: the envelope's `error.kind`, or the kind its text names."""
+    envelope = normalize_result(result, "")
+    text = "\n".join(getattr(block, "text", "") for block in getattr(result, "content", ()) or ())
+    return _RECEIPT_KINDS.get(envelope["error"]["kind"] if "error" in envelope else error_kind_of(text))

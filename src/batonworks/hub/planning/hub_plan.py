@@ -339,7 +339,7 @@ class PlanningMixin:
         """A client's direct `hub__get_full_result`: the plan rule of `hub__batch`, then the lookup off the loop."""
         return await self._call_own_tool(
             FULL_RESULT_TOOL, arguments, request_id,
-            lambda args: asyncio.to_thread(self._get_full_result, args, request_id),
+            lambda args: self._full_result_call(args, request_id),
         )
 
     async def _call_kb(self, name: str, arguments: dict[str, Any], request_id: str) -> CallToolResult:
@@ -386,7 +386,7 @@ class PlanningMixin:
     async def _run_full_result(self, plan: Any, arguments: dict[str, Any], request_id: str) -> CallToolResult:
         """The lookup on a worker thread (a client regex over a large result must not stall the Hub); recorded in the plan."""
         return await self._run_recorded(
-            plan, FULL_RESULT_TOOL, arguments, lambda: asyncio.to_thread(self._get_full_result, arguments, request_id),
+            plan, FULL_RESULT_TOOL, arguments, lambda: self._full_result_call(arguments, request_id),
         )
 
     async def _run_recorded(

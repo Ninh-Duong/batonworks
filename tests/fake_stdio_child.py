@@ -125,20 +125,35 @@ def _bcp_tools() -> list[Tool]:
                  inputSchema={"type": "object", "properties": properties}) for name, properties in schemas.items()]
 
 
-def _bcp_answer(name: str) -> CallToolResult:
+def _page(number: int, cursor: str | None) -> dict:
+    """Page `number` of a two-page native result (`read_item` with "pages", then `baton_fetch`)."""
+    page = {"returned": 1, "total": 2, "ref": "pages-ref", **({"next_cursor": cursor} if cursor else {})}
+    return {"schema": "batonworks.result/v1", "status": "partial" if cursor else "ok", "data": {"rows": [number]},
+            "evidence": [{"id": f"P{number}", "type": "row", "ref": f"items#{number}"}], "page": page}
+
+
+def _envelope_result(payload: dict, error: bool = False) -> CallToolResult:
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], structuredContent=payload, isError=error)
+
+
+def _bcp_answer(name: str, arguments: dict) -> CallToolResult:
     if name == "baton_describe":
         payload = _MANIFEST if os.environ.get("FAKE_CHILD_BCP") == "valid" else {"schema": "batonworks.describe/v1"}
     elif name == "baton_health":
         payload = _HEALTH
+    elif arguments.get("ref") == "pages-ref" and arguments.get("cursor") == "c2":
+        return _envelope_result(_page(2, None))
     else:
         payload = {"schema": "batonworks.result/v1", "status": "error", "error": {"kind": "not_found", "message": "no such ref"}}
-    return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], structuredContent=payload,
-                          isError=name == "baton_fetch")
+        return _envelope_result(payload, error=True)
+    return _envelope_result(payload)
 
 
 async def call_tool(_ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     if params.name.startswith("baton_"):
-        return _bcp_answer(params.name)
+        return _bcp_answer(params.name, params.arguments or {})
+    if params.name == "read_item" and os.environ.get("FAKE_CHILD_BCP") and params.arguments["text"] == "pages":
+        return _envelope_result(_page(1, "c2"))
     if params.name == "read_item":
         return await _read_item(params.arguments["text"])
     if os.environ.get("FAKE_CHILD_HOOKS") == "1":

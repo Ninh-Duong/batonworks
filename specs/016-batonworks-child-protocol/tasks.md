@@ -71,12 +71,13 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P5 - Envelope and output tool (AC-6)
 
-- [ ] T051 [T] `tests/core/test_normalize_result.py` (new): a native envelope is kept; a plain text result is wrapped; an `isError` result gives `status: error`; a truncation note gives `total: null`.
-- [ ] T052 [T] `tests/hub/test_full_results_fetch.py` (new): `hub__get_full_result` pages through `baton_fetch` within limits; an expired ref reports `not_found`; a legacy child uses the stored result as today.
-- [ ] T053 `core/child_protocol.py`: `normalize_result`. `hub/results/runtime.py` and `hub/planning/workflow_runtime.py`: receipts store normalized fields and evidence IDs prefixed with the server.
-- [ ] T054 `hub/results/full_results.py`: fetch through `baton_fetch`. `hub/results/shape.py` and `condense.py`: condense `data` only and keep `status`, `page` and `evidence`.
-- [ ] T055 `scripts/health_check.py`: H8 and H9 assert the new behavior. Docs: `docs/child-protocol.md` (envelope use) and `docs/reference.md`.
-- [ ] T056 G1 · T057 G1b · T058 G2 · T059 G3 commit `feat(results): normalize child results and page through baton_fetch`.
+- [x] T051 [T] `tests/core/test_normalize_result.py` (new): a native envelope is kept; a plain text result is wrapped; an `isError` result gives `status: error`; a truncation note gives `total: null`.
+- [x] T052 [T] `tests/hub/test_full_results_fetch.py` (new): `hub__get_full_result` pages through `baton_fetch` within limits; an expired ref reports `not_found`; a legacy child uses the stored result as today.
+- [x] T053 `core/child_protocol.py`: `normalize_result`. `hub/results/runtime.py` and `hub/planning/workflow_runtime.py`: receipts store normalized fields and evidence IDs prefixed with the server.
+- [x] T054 `hub/results/full_results.py`: fetch through `baton_fetch`. `hub/results/shape.py` and `condense.py`: condense `data` only and keep `status`, `page` and `evidence`.
+  - Done as built: condensing already rewrites only the text blocks, so `structuredContent` and the envelope summary in `_meta["batonworks/result"]` stay whole; `shape.py` and `condense.py` needed no change.
+- [x] T055 `scripts/health_check.py`: H8 and H9 assert the new behavior. Docs: `docs/child-protocol.md` (envelope use) and `docs/reference.md`.
+- [x] T056 G1 · T057 G1b · T058 G2 · T059 G3 commit `feat(results): normalize child results and page through baton_fetch`.
 
 ## Phase P6 - Template child, checker, smoke (AC-7)
 

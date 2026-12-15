@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent, Tool
 
 from . import policy
+from ...core.child_protocol import envelope_summary, normalize_result
 from .workflow import WorkflowError
 from .workflow_scope import WorkflowBusy, result_observations, error_kind, tree_paths
 from ..batch import parse_calls, BatchRefused
@@ -204,6 +205,9 @@ class WorkflowRuntimeMixin:
         finally:
             if workflow is not None:
                 observed = result_observations(result, workflow.max_receipts, workflow.max_input_chars) if result else {}
+                if result is not None:
+                    observed.update(_envelope_observations(result, self.routes[name].server_id if name in self.routes else "",
+                                                           workflow.max_receipts))
                 if result is not None and outcome == "failed":
                     observed["error_kind"] = error_kind(result)
                 observed.update(_entity_observations(workflow, name, arguments, result, bool(observed.get("paths"))))
@@ -289,3 +293,9 @@ def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], re
     if meaning.get("legacy_parser") == "callers_tree" and result is not None and not has_paths:
         observed["paths"] = tree_paths(result, workflow.max_receipts, limit)
     return observed
+
+
+def _envelope_observations(result: Any, server_id: str, max_items: int) -> dict[str, Any]:
+    """The receipt's status and evidence IDs, from the result's `batonworks.result/v1` envelope (native or wrapped)."""
+    summary = envelope_summary(normalize_result(result, server_id))
+    return {"status": summary["status"], "evidence": tuple(summary.get("evidence", ()))[:max_items]}

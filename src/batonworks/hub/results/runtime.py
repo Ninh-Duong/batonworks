@@ -14,7 +14,9 @@ from mcp.types import (
     Tool,
 )
 
+from ...core.child_protocol import FETCH_TOOL, envelope_summary, normalize_result
 from ...core.extensions import processing_step
+from .full_results import CHILD_PAGE_PREFIX
 from .shape import is_condensable, parse_page_args, result_error_summary, with_condensed_meta
 
 
@@ -33,6 +35,56 @@ class ResultsMixin:
         else:
             self.audit.write("tool.call.succeeded", **fields, duration_ms=duration_ms)
         return result
+
+    async def _full_result_call(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        """A stored result off the loop as before; a child's next page (an `f-` ID) through its `baton_fetch`."""
+        ids = _extract_result_ids(arguments) or []
+        if not any(str(rid).startswith(f"{CHILD_PAGE_PREFIX}-") for rid in ids):
+            return await asyncio.to_thread(self._get_full_result, arguments, request_id)
+        if len(ids) != 1:
+            return error_result("Fetch one child page (an f- result_id) per call, apart from stored results.")
+        assert self.full_results is not None
+        page = self.full_results.child_page(ids[0])
+        if page is None:
+            return error_result(f"Unknown or expired result_id {ids[0]}: call the tool again for a fresh first page.")
+        result = await self._protocol_call(page["server"], FETCH_TOOL, {"ref": page["ref"], "cursor": page["cursor"]}, request_id)
+        return self._child_page_answer(page["server"], result)
+
+    def _child_page_answer(self, server_id: str, result: CallToolResult) -> CallToolResult:
+        """The fetched page as JSON (`data`, evidence IDs, `page`), with the ID of the page after it when there is one."""
+        envelope = normalize_result(result, server_id)
+        if envelope["status"] == "error":
+            error = envelope["error"]
+            return error_result(f"{error['kind']}: {error['message']}"[:600])
+        body: dict[str, Any] = {"data": envelope.get("data"), **envelope_summary(envelope)}
+        next_id = self._link_child_page(server_id, envelope)
+        if next_id is not None:
+            body["next_result_id"] = next_id
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(body, ensure_ascii=False))],
+                              meta={RESULT_META_KEY: envelope_summary(envelope)})
+
+    def _link_child_page(self, server_id: str, envelope: Mapping[str, Any]) -> str | None:
+        """Remember the page after this one when a compliant child says there is one (`page.ref` and `next_cursor`)."""
+        page = envelope.get("page") or {}
+        compliant = self.protocol_status().get(server_id, {}).get("state") == "compliant"
+        if not (compliant and self.full_results is not None and page.get("ref") and page.get("next_cursor")):
+            return None
+        return self.full_results.put_child_page(server_id, page["ref"], page["next_cursor"])
+
+    def _shape_child_result(self, name: str, result: CallToolResult) -> CallToolResult:
+        """Add the result's envelope summary (`_meta[RESULT_META_KEY]`: status, error kind, evidence IDs, page; never
+        data) and, for a cut result of a compliant child, the ID of its next page."""
+        route = self.routes.get(name)
+        if route is None:
+            return result
+        envelope = normalize_result(result, route.server_id)
+        summary = envelope_summary(envelope)
+        content = list(result.content)
+        next_id = self._link_child_page(route.server_id, envelope)
+        if next_id is not None:
+            summary["result_id"] = next_id
+            content.append(TextContent(type="text", text=f"[More: {FULL_RESULT_TOOL} result_id=\"{next_id}\" gives the next page.]"))
+        return result.model_copy(update={"meta": {**(result.meta or {}), RESULT_META_KEY: summary}, "content": content})
 
     def _full_result_answer(self, arguments: dict[str, Any]) -> CallToolResult:
         ids = _extract_result_ids(arguments)
@@ -213,6 +265,8 @@ def full_result_tool() -> Tool:
 
 
 FULL_RESULT_TOOL = "hub__get_full_result"
+# The `_meta` key of a child result that carries its envelope summary (docs/child-protocol.md).
+RESULT_META_KEY = "batonworks/result"
 # Text longer than this is processed on a worker thread, not on the event loop.
 OFFLOAD_CHARS = 100_000
 

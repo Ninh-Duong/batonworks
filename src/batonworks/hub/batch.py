@@ -245,7 +245,7 @@ class BatchMixin:
                 plan, tool, tool_arguments,
                 lambda: self._workflow_child_call(plan, tool, tool_arguments, item_id, client_name),
             )
-            return await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up)
+            return self._shape_child_result(tool, await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up))
 
         try:
             return await run_batch(calls, call_child, request_id, result_succeeded,

@@ -42,6 +42,7 @@ from batonworks.core.audit import LOG_DIR_ENV
 from batonworks.core.config import HUB_ROOT, PRIVATE_DIR_ENV
 from batonworks.core.process_tree import kill_tree
 from batonworks.core.tool_meta import TOOL_META_KEY
+from batonworks.hub.results.runtime import RESULT_META_KEY
 from batonworks.hub.bridge import hub_http_client
 from batonworks.hub.service_config import CONNECTION_ENV
 
@@ -349,7 +350,19 @@ async def h8_large_result(session: HubSession) -> str:
     expect(not result.is_error and found is not None, "a large result was not condensed with a result id")
     full = await session.call("hub__get_full_result", {"result_id": found[1], "hub_plan_id": await session.plan(["alpha"])})
     expect(not full.is_error and len(text_of(full)) > len(text), "the full result is missing or shorter")
-    return f"condensed to {len(text)} chars; full result {len(text_of(full))} chars"
+    pages = await _child_pages(session)
+    return f"condensed to {len(text)} chars; full result {len(text_of(full))} chars; {pages}"
+
+
+async def _child_pages(session: HubSession) -> str:
+    """A compliant child's cut result names its next page; `hub__get_full_result` fetches it through `baton_fetch`."""
+    first, _ = await read(session, "bcp__read", "pages")
+    summary = (first.meta or {}).get(RESULT_META_KEY, {})
+    expect(str(summary.get("result_id", "")).startswith("f-"), f"no child page id: {summary}")
+    second = await session.call("hub__get_full_result", {"result_id": summary["result_id"], "hub_plan_id": await session.plan(["bcp"])})
+    body = json.loads(text_of(second)) if not second.is_error else {}
+    expect(body.get("evidence") == ["bcp:P2"] and "next_result_id" not in body, f"page 2 through baton_fetch: {text_of(second)[:160]}")
+    return "child page 2 through baton_fetch"
 
 
 async def h9_result_shapes(session: HubSession) -> str:
@@ -357,7 +370,9 @@ async def h9_result_shapes(session: HubSession) -> str:
     failed, _ = await read(session, "alpha__read", "fail")
     expect(not plain.is_error and text_of(plain).startswith("item shape-"), "a plain result changed on the way")
     expect(failed.is_error and "read failed" in text_of(failed), "an error result lost its flag or text")
-    return "plain result kept; error flag kept"
+    shapes = [(r.meta or {}).get(RESULT_META_KEY, {}) for r in (plain, failed)]
+    expect(shapes == [{"status": "ok"}, {"status": "error", "error_kind": "upstream"}], f"envelope summaries: {shapes}")
+    return "plain result kept; error flag kept; both wrapped as envelopes (ok, error/upstream)"
 
 
 async def h10_stdio_bridge(session: HubSession) -> str:

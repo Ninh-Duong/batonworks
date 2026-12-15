@@ -14,6 +14,9 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 
+CHILD_PAGE_PREFIX = "f"
+
+
 class FullResultStore:
     """Originals of condensed results, in memory only (LRU + TTL). Never written to disk."""
 
@@ -34,7 +37,7 @@ class FullResultStore:
         # never a search, so the loop never waits on a slow filter.
         self._lock = threading.Lock()
 
-    def put(self, text: str) -> str | None:
+    def put(self, text: str, prefix: str = "r") -> str | None:
         """Store an original result and return its ID, evicting expired and LRU items.
 
         With max_bytes set, the oldest entries go first until the stored UTF-8 bytes fit.
@@ -50,10 +53,19 @@ class FullResultStore:
                 self._drop_oldest()
             while self.max_bytes is not None and self._entries and self._total_bytes + size > self.max_bytes:
                 self._drop_oldest()
-            result_id = f"r-{secrets.token_hex(6)}"
+            result_id = f"{prefix}-{secrets.token_hex(6)}"
             self._entries[result_id] = (now + self.ttl_seconds, text, size)
             self._total_bytes += size
             return result_id
+
+    def put_child_page(self, server_id: str, ref: str, cursor: str) -> str | None:
+        """Remember where a child's next page is (`baton_fetch` with `ref` and `cursor`); its ID starts with `f-`."""
+        return self.put(json.dumps({"server": server_id, "ref": ref, "cursor": cursor}), prefix=CHILD_PAGE_PREFIX)
+
+    def child_page(self, result_id: str) -> dict[str, str] | None:
+        """The child page an `f-` ID names, or None when it is unknown or expired."""
+        text = self._get(result_id) if result_id.startswith(f"{CHILD_PAGE_PREFIX}-") else None
+        return json.loads(text) if text is not None else None
 
     def page(self, result_id: str, offset: int = 0, limit: int = 20000) -> dict[str, Any] | None:
         """Return a page of text for the given result_id, or None if unknown/expired."""

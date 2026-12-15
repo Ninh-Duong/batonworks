@@ -152,5 +152,7 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
                 error_kind=item.get("error_kind"), file_id=item.get("file_id"),
                 assets=tuple(item.get("assets") or ()), project=item.get("project"),
                 issue_key=item.get("issue_key"),
+                status=item.get("status") if isinstance(item.get("status"), str) else None,
+                evidence=tuple(item.get("evidence") or ()),
             )
     return workflow

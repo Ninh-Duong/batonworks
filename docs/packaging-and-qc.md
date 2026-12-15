@@ -106,8 +106,8 @@ uv run python scripts/health_check.py --case H5    # one case (repeatable)
 | H5 | No stall: while one call is slow and another hangs, `hub__status` answers in under 500 ms (median of three), another call runs, and the hung call ends at the child's `timeoutSeconds`. |
 | H6 | A child that crashes mid-call is reported at once, reconnects, and the next call succeeds. |
 | H7 | A child's `tools/list_changed` reaches the routes without a reconnect. |
-| H8 | A large result is condensed with a `result_id`, and `hub__get_full_result` returns all of it. |
-| H9 | A plain result and an error result keep their text and error flag. |
+| H8 | A large result is condensed with a `result_id`, and `hub__get_full_result` returns all of it; a compliant child's cut result names an `f-` page that `hub__get_full_result` fetches through `baton_fetch`. |
+| H9 | A plain result and an error result keep their text and error flag, and carry their envelope summary (`ok`; `error` with kind `upstream`). |
 | H10 | The stdio bridge (`batonworks-bridge`) reports the same children as HTTP. |
 
 Run it after every change that touches the Hub; `package_qc.py` runs it too. `scripts/smoke.py` (the live check against the real children) gives each check call a timeout, so one slow child fails alone, and shows each child's duration.

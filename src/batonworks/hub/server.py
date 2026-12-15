@@ -467,7 +467,7 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
             plan, name, arguments,
             lambda: self._workflow_child_call(plan, name, arguments, request_id, client_name, options),
         )
-        result = await self._maybe_condense(name, result, plan.task if plan else None, request_id)
+        result = self._shape_child_result(name, await self._maybe_condense(name, result, plan.task if plan else None, request_id))
         if violation is None:
             return result
         self._policy_audit("tool.call.policy_warned", name, request_id, violation)
@@ -603,6 +603,25 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
         if self.settings.security.redact_results:
             redact_fn = self.audit.redact_result_text if isinstance(self.audit, AuditLog) else redact_secrets
             result = redact_tool_result(result, redact_fn)
+        return result
+
+    async def _protocol_call(self, server_id: str, tool: str, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+        """A Hub call of a reserved protocol tool (never routed for clients): the child's slot, timeout, redaction and
+        audit apply as to any child call."""
+        route = ToolRoute("protocol", server_id, tool, f"{server_id}:{tool}")
+        call = ChildCallState(route, request_id, None, perf_counter())
+        self.audit.write("tool.call.started", request_id=request_id, feature=route.feature, server=server_id, tool=tool)
+        try:
+            result = await self._call_child(route, arguments, None, call)
+        except asyncio.CancelledError:
+            self._complete_call(call, "interrupted", "CancelledError", "tool.call.interrupted", logging.WARNING,
+                                error_type="CancelledError")
+            raise
+        except Exception as exc:
+            error_type, error = describe_exception(exc)
+            self._complete_call(call, "failed", error_type, "tool.call.failed", logging.ERROR, error_type=error_type, error=error)
+            return error_result(f"Child MCP call failed. See Hub log request_id={request_id}.")
+        self._record_call_outcome(call, result, False)
         return result
 
     def _call_timeout(self, route: ToolRoute) -> float:

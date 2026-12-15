@@ -111,6 +111,12 @@ Every domain tool, and `baton_fetch`, returns the envelope as `structuredContent
 - `page.total: null` means the total is unknown; the result is a sample (COMMON-R15).
 - Evidence `id`s are unique within one result; the Hub prefixes them with the server ID when it records them.
 
+**How the Hub uses it.** The Hub reads every child result as an envelope: a valid native one as it is, any other result wrapped from `isError` and its text (`status` `ok`, `empty`, `partial` when the text says it was cut, with `page.total: null`, or `error` with an `error.kind` read from the text, `upstream` when none fits).
+
+- Each child result a client gets carries a summary in `_meta["batonworks/result"]`: `status`, `error_kind`, the evidence IDs and `page`, never `data`. Condensing changes only the text blocks, so `structuredContent` and the summary stay whole.
+- A workflow receipt keeps the same `status` and evidence IDs; an `error.kind` of `no_access` or `not_configured` blocks the workflow, `cache_missing` may be synced (`cache`).
+- When a compliant child's result has `page.ref` and `page.next_cursor`, the summary gains a `result_id` that starts with `f-`, and the text ends with a line naming it. `hub__get_full_result` with that ID calls the child's `baton_fetch` (`ref`, `cursor`) under the child's slot, timeout, redaction and audit, and answers `data`, the evidence IDs, `page` and, when there is more, `next_result_id`. An expired ref answers the child's `not_found`. A legacy child gets no `f-` ID; its condensed results are stored by the Hub as before.
+
 ## 5. Process, transport and behavior
 
 - The Hub supports `stdio` (default for local sibling children) and `streamable-http` (`https://` or loopback `http://` with optional headers). For `stdio`, the Hub launches each child as a separate local process using `command`, an argument list, and the configured child `cwd`. Do not require a shell command string or assume the Hub's working directory.

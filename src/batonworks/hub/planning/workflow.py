@@ -30,6 +30,8 @@ class Receipt:
     assets: tuple[str, ...] = ()
     project: str | None = None
     issue_key: str | None = None
+    status: str | None = None  # the result envelope's status (docs/child-protocol.md)
+    evidence: tuple[str, ...] = ()  # its evidence IDs, each prefixed with the server
 
 
 @dataclass
@@ -199,7 +201,8 @@ class Workflow:
         project = data.get("project") or (self.context.get("project") if self.carries(tool, "project") and not self.definition.multi_source else None)
         issue = data.get("issue_key") or (self.context.get("issue_key") if self.carries(tool, "issue_key") else None)
         receipt = Receipt(f"wf-{secrets.token_hex(12)}", tool, self.stage, outcome, duration_ms, result_id, project=project, issue_key=issue,
-                          **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets") if key in data})
+                          **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets", "status", "evidence")
+                             if key in data})
         self.receipts[receipt.receipt_id] = receipt
         if receipt.error_kind == "access":
             self.stage = "blocked"

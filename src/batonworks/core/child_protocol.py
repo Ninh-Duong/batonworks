@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -18,7 +19,8 @@ import jsonschema
 from .config import SCHEMAS_ROOT
 
 PROTOCOL_MAJOR = 1
-RESERVED_TOOLS = ("baton_describe", "baton_health", "baton_fetch")
+DESCRIBE_TOOL, HEALTH_TOOL, FETCH_TOOL = "baton_describe", "baton_health", "baton_fetch"
+RESERVED_TOOLS = (DESCRIBE_TOOL, HEALTH_TOOL, FETCH_TOOL)
 TOOL_KINDS = ("read", "list", "search", "check", "cache_sync", "write")
 ENTITIES = ("project", "env", "issue_key", "pr_url", "rcid", "service", "organization", "stream", "field", "glob",
             "database", "from", "to", "file_path", "file_id", "snapshot")
@@ -142,3 +144,52 @@ def result_payload(result: Any) -> Any:
             except ValueError:
                 return None
     return None
+
+
+RESULT_SCHEMA = "batonworks.result/v1"
+ERROR_MESSAGE_CHARS = 500
+# A legacy result's error text, read for its kind (first match wins), and a note that says the result was cut.
+_ERROR_WORDS = (
+    ("not_configured", ("not configured",)),
+    ("no_access", ("no access", "access denied", "cannot decrypt", "unauthorized", "forbidden")),
+    ("cache_missing", ("not cached", "not synced", "no synced", "cache missing", "cache is missing", "sync_ticket first")),
+    ("timeout", ("timed out", "timeout")),
+    ("not_found", ("not found",)),
+)
+_TRUNCATED = re.compile(r"\btruncated\b|\bnext_offset\b|\bmore results\b", re.IGNORECASE)
+
+
+def error_kind_of(text: str) -> str:
+    """The `error.kind` a legacy error text names; `upstream` when it names none."""
+    folded = text.casefold()
+    return next((kind for kind, words in _ERROR_WORDS if any(word in folded for word in words)), "upstream")
+
+
+def normalize_result(result: Any, server_id: str) -> dict[str, Any]:
+    """The result as a `batonworks.result/v1` envelope: a valid native envelope is copied (its evidence IDs prefixed
+    with the server); any other result is wrapped from `isError` and its text. Never raises."""
+    native = getattr(result, "structured_content", None)
+    if isinstance(native, dict) and native.get("schema") == RESULT_SCHEMA and not validate_payload("result", native):
+        envelope = copy.deepcopy(native)
+        for item in envelope.get("evidence", ()):
+            item["id"] = f"{server_id}:{item['id']}"
+        return envelope
+    text = "\n".join(getattr(block, "text", "") or "" for block in getattr(result, "content", None) or ())
+    if getattr(result, "is_error", False):
+        return {"schema": RESULT_SCHEMA, "status": "error",
+                "error": {"kind": error_kind_of(text), "message": text.strip()[:ERROR_MESSAGE_CHARS]}}
+    if _TRUNCATED.search(text):
+        return {"schema": RESULT_SCHEMA, "status": "partial", "page": {"returned": len(text.splitlines()), "total": None}}
+    return {"schema": RESULT_SCHEMA, "status": "ok" if text.strip() or native else "empty"}
+
+
+def envelope_summary(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """What the Hub repeats about a result without its data: status, error kind, evidence IDs and page."""
+    summary: dict[str, Any] = {"status": envelope["status"]}
+    if "error" in envelope:
+        summary["error_kind"] = envelope["error"]["kind"]
+    if envelope.get("evidence"):
+        summary["evidence"] = [item["id"] for item in envelope["evidence"]]
+    if "page" in envelope:
+        summary["page"] = dict(envelope["page"])
+    return summary
