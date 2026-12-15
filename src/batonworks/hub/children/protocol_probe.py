@@ -63,7 +63,7 @@ class ProtocolProbe:
                     first: ProtocolState) -> tuple[ProtocolState, dict[str, str] | None]:
         """The settled state and, for a compliant child, its config-source groups. Never raises."""
         state, groups = first, None
-        if first.state == LEGACY:
+        if first.state == LEGACY and first.manifest is None and first.reason != "invalid_legacy_manifest":  # not read at connect
             state = await asyncio.to_thread(self.legacy_state, server_id, "ok")
         elif first.state == PENDING:
             state, groups = await self._describe(server_id, client, tools, first)

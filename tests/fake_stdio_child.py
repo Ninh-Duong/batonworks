@@ -12,7 +12,8 @@ Test-only behaviors, controlled by environment variables:
   `sleep:<seconds>` answers after that long, `huge:<lines>` answers with that many distinct lines, `exit` exits the
   process mid-call, `fail` answers with an error result, anything else is echoed.
 - FAKE_CHILD_BCP=valid|invalid: follows the Batonworks Child Protocol (docs/child-protocol.md): the handshake marker,
-  `baton_describe`, `baton_health` and `baton_fetch`, and `read_item`. `valid` describes `read_item`; `invalid` answers
+  `baton_describe`, `baton_health` and `baton_fetch`, and `read_item`. `valid` describes `read_item` and `echo_unicode`
+  (its cache sync); `invalid` answers
   `baton_describe` with a manifest the schema refuses.
 """
 from __future__ import annotations
@@ -110,7 +111,9 @@ async def _read_item(text: str) -> CallToolResult:
 
 _MANIFEST = {
     "schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "items",
-    "tools": {"read_item": {"kind": "read", "capability": "items.read", "evidence": ["row"]}},
+    "tools": {"read_item": {"kind": "read", "capability": "items.read", "evidence": ["row"],
+                            "cache": {"missing_error": "cache_missing", "sync_tool": "echo_unicode"}},
+              "echo_unicode": {"kind": "cache_sync", "capability": "items.sync", "writes": "local_cache"}},
 }
 _HEALTH = {"schema": "batonworks.health/v1", "status": "ok", "groups": {}, "upstream": "skipped"}
 

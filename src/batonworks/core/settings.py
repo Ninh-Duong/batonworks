@@ -85,7 +85,7 @@ class ChildrenSettings:
     # Calls one child serves at once, for every client and for batch items. A call over the limit waits for a slot, and the
     # child's own timeout starts only when it gets one. Keep it below `batch.maxCalls`, or a batch is never held back.
     max_concurrent_calls: int = 4
-    # Timeout of a connection check or a discovery listing (`PROBE_TOOLS`): they fail in seconds, not after the full call timeout.
+    # Timeout of a tool declared `kind: check` or `probe: true` (core/tool_meta.is_probe): they fail in seconds, not after the full call timeout.
     probe_timeout_seconds: float = 15.0
     # Longest the Hub waits for each of a BCP child's `baton_describe` and `baton_health` answers after it connects.
     describe_timeout_seconds: float = 5.0

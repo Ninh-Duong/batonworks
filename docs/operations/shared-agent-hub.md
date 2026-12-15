@@ -150,7 +150,7 @@ A run stops at two gates, **plan** and **diff**, and only you can open them. In 
 
 ## 6. What the agents of a run may write
 
-Agents create no pending writes. A reader may use only the cache-sync tools in `CACHE_SYNC_TOOLS` (`core/tool_meta.py`: `jira__sync_ticket`, `pr__get_pr_context_pack`, `pr__search_pr_files`, `pr__get_pr_file_changes`, `pr__get_pr_file_context`, `pr__get_pr_comments`, `pr__get_pr_comment`), which only refresh the encrypted local cache and never write to Jira or Bitbucket. A forced re-download (`force` for `jira__sync_ticket`, `refresh` for `pr__get_pr_context_pack`) is refused before it reaches the hub; bulk sync, freshness probes, exports and anything that posts are never offered.
+Agents create no pending writes. A reader may use only the tools whose child declares `writes: local_cache` (today `jira__sync_ticket`, `pr__get_pr_context_pack`, `pr__search_pr_files`, `pr__get_pr_file_changes`, `pr__get_pr_file_context`, `pr__get_pr_comments`, `pr__get_pr_comment`), which only refresh the encrypted local cache and never write to Jira or Bitbucket. A forced re-download (`force` for `jira__sync_ticket`, `refresh` for `pr__get_pr_context_pack`) is refused before it reaches the hub; bulk sync, freshness probes, exports and anything that posts are never offered.
 
 
 Cache updates a reader makes as part of a run do not prompt. Direct child calls keep their current behavior and must follow their child contract. If the service restarts while an investigation is running, the run ends as failed and asks what next; model work is not replayed. A job that an earlier version left waiting for a write approval is settled as `partial` (event `approval.expired`) the first time the job store is opened, and its write is never run.

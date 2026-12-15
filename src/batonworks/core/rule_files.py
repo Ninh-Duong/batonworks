@@ -4,7 +4,10 @@ A leaf module: it reads text and nothing else, so the Hub (for clients) and the 
 """
 from __future__ import annotations
 
-from .config import CONTRACTS_ROOT, RULES_ROOT
+import json
+from functools import cache
+
+from .config import CONTRACTS_ROOT, HUB_ROOT, RULES_ROOT
 
 
 def common_rules() -> str:
@@ -21,3 +24,12 @@ def child_contract(server_id: str) -> str:
     folder = CONTRACTS_ROOT / server_id
     parts = [(folder / name).read_text(encoding="utf-8").rstrip("\n") for name in ("rules.md", "skills.md") if (folder / name).is_file()]
     return "\n\n".join(parts)
+
+
+@cache
+def family_servers() -> dict[str, str]:
+    """Tool family (a feature of the default catalog, `config/hub.example.json`) -> the child that serves it, so a
+    reader's skill names a family and never a child."""
+    catalog = json.loads((HUB_ROOT / "config" / "hub.example.json").read_text(encoding="utf-8"))
+    return {feature: tools[0]["server"] for feature, block in catalog.get("features", {}).items()
+            if (tools := block.get("tools")) and isinstance(tools[0].get("server"), str)}

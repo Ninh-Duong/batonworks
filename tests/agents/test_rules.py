@@ -4,17 +4,17 @@ from __future__ import annotations
 import unittest
 
 from batonworks.agents.roster import CHILD_FAMILIES, READERS, load_roster
-from batonworks.agents.rules import FAMILY_SERVERS, RUN_NOTE, reader_rules
+from batonworks.agents.rules import RUN_NOTE, reader_rules
 from batonworks.core.config import CONTRACTS_ROOT, HUB_ROOT
-from batonworks.core.rule_files import child_contract, common_rules
+from batonworks.core.rule_files import child_contract, common_rules, family_servers
 
 FIRST_RULE = {"logs": "LOGS-R01", "jira": "JIRA-R01", "pr": "PR-R01", "source": "SRC-R01", "sql": "SQL-R01"}
 
 
 class ReaderRulesTest(unittest.TestCase):
     def test_every_tool_family_has_a_child_with_rules_and_skills(self) -> None:
-        self.assertEqual(set(FAMILY_SERVERS), set(CHILD_FAMILIES))
-        for server_id in FAMILY_SERVERS.values():
+        self.assertEqual(set(family_servers()), set(CHILD_FAMILIES))
+        for server_id in family_servers().values():
             self.assertTrue((CONTRACTS_ROOT / server_id / "rules.md").is_file())
 
     def test_a_reader_prompt_is_the_common_rules_then_its_childs_rules_and_skills_then_its_role(self) -> None:

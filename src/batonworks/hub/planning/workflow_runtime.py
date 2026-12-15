@@ -206,24 +206,17 @@ class WorkflowRuntimeMixin:
                 observed = result_observations(result, workflow.max_receipts, workflow.max_input_chars) if result else {}
                 if result is not None and outcome == "failed":
                     observed["error_kind"] = error_kind(result)
-                if name == "source__callers" and result is not None and not observed.get("paths"):
-                    observed["paths"] = tree_paths(result, workflow.max_receipts, workflow.max_input_chars)
-                if name.startswith("pr__") and "file_id" in arguments:
-                    observed["file_id"] = str(arguments["file_id"])[:workflow.max_input_chars]
-                if name.startswith("source__") and isinstance(arguments.get("project"), str):
-                    observed["project"] = arguments["project"][:workflow.max_input_chars]
-                if name.startswith("jira__") and isinstance(arguments.get("issue_key"), str):
-                    observed["issue_key"] = arguments["issue_key"][:workflow.max_input_chars]
+                observed.update(_entity_observations(workflow, name, arguments, result, bool(observed.get("paths"))))
                 receipt = workflow.record(name, outcome, round((perf_counter() - started) * 1000), observations=observed)
                 self.audit.write("hub.workflow.call", request_id=request_id, stage=receipt.stage,
                                  outcome=outcome, duration_ms=receipt.duration_ms, tool=name)
                 self._schedule_plan_save()
         if workflow is None:
             return result
-        if name == "jira__sync_ticket" and outcome == "succeeded":
-            self._allow_refreshed_ticket(plan, arguments["issue_key"])
+        if outcome == "succeeded" and workflow.meaning(name).get("kind") == "cache_sync":
+            self._allow_refreshed_reads(plan, name, arguments)
         if self._should_auto_sync(workflow, name, receipt):
-            return await self._auto_sync_ticket(plan, arguments, request_id, client_name, options)
+            return await self._auto_sync(plan, name, arguments, request_id, client_name, options)
         allowed = workflow.allowed_tools()
         meta: dict[str, Any] = {
             "hub_plan_id": plan.plan_id, "receipt_id": receipt.receipt_id,
@@ -235,31 +228,39 @@ class WorkflowRuntimeMixin:
         return attach_workflow(result, meta)
 
     def _should_auto_sync(self, workflow: Any, name: str, receipt: Any) -> bool:
-        """A never-synced ticket in an auto_sync_missing stage is synced once by the Hub (force=false only)."""
-        if name != "jira__read_ticket" or receipt.error_kind != "cache_missing" or not receipt.issue_key:
+        """A never-synced item in an auto_sync_missing stage is synced once by the Hub (force=false only): the read
+        failed with its declared `cache.missing_error`, and its `cache.sync_tool` is routed and has not run for the item."""
+        cache = workflow.meaning(name).get("cache") or {}
+        if not cache or receipt.error_kind != cache.get("missing_error") or not (receipt.issue_key or receipt.project):
             return False
-        if not workflow.node().get("auto_sync_missing") or "jira__sync_ticket" not in self._call_facts:
+        if not workflow.node().get("auto_sync_missing") or cache.get("sync_tool") not in self._call_facts:
             return False
-        return not any(r.tool == "jira__sync_ticket" and r.issue_key == receipt.issue_key
+        return not any(r.tool == cache["sync_tool"] and (r.issue_key, r.project) == (receipt.issue_key, receipt.project)
                        for r in workflow.receipts.values())
 
-    async def _auto_sync_ticket(self, plan: Any, arguments: dict[str, Any], request_id: str,
+    async def _auto_sync(self, plan: Any, name: str, arguments: dict[str, Any], request_id: str,
                                 client_name: str, options: Any = None) -> CallToolResult:
-        sync_args = {"issue_key": arguments["issue_key"], "force": False}
+        sync_tool = plan.workflow.meaning(name)["cache"]["sync_tool"]
+        carried = set(plan.workflow.meaning(sync_tool).get("entities") or {}) & set(arguments)
+        sync_args = {**{key: arguments[key] for key in sorted(carried)}, "force": False}
         self.audit.write("hub.workflow.auto_sync", request_id=request_id, stage=plan.workflow.stage)
-        synced = await self._workflow_child_call(plan, "jira__sync_ticket", sync_args, request_id, client_name, options)
-        policy.record(plan, "jira__sync_ticket", sync_args, result_succeeded(synced))
+        synced = await self._workflow_child_call(plan, sync_tool, sync_args, request_id, client_name, options)
+        policy.record(plan, sync_tool, sync_args, result_succeeded(synced))
         if not result_succeeded(synced):
             return synced
-        return await self._workflow_child_call(plan, "jira__read_ticket", arguments, request_id, client_name, options)
+        return await self._workflow_child_call(plan, name, arguments, request_id, client_name, options)
 
-    def _allow_refreshed_ticket(self, plan: Any, issue_key: str) -> None:
-        """An explicitly permitted refresh allows one intentional read of the new ticket revision."""
+    def _allow_refreshed_reads(self, plan: Any, sync_tool: str, arguments: dict[str, Any]) -> None:
+        """An explicitly permitted refresh allows one intentional read of the new revision by each read it serves."""
         from ...core.tool_meta import cache_key
 
-        key = cache_key("jira__read_ticket", {"issue_key": issue_key})
-        plan.seen.pop(key, None)
-        plan.succeeded_at.pop(key, None)
+        for name, meaning in plan.workflow.meanings.items():
+            if (meaning.get("cache") or {}).get("sync_tool") != sync_tool:
+                continue
+            carried = set(meaning.get("entities") or {}) & set(arguments)
+            key = cache_key(name, {arg: arguments[arg] for arg in sorted(carried)})
+            plan.seen.pop(key, None)
+            plan.succeeded_at.pop(key, None)
 
     def _workflow_result(self, plan: Any, result: CallToolResult) -> CallToolResult:
         """Link the retained receipt to a full-result reference after condensation/packing."""
@@ -272,3 +273,19 @@ class WorkflowRuntimeMixin:
         if rid:
             plan.workflow.receipts[receipt.receipt_id] = replace(receipt, result_id=rid)
         return result
+
+
+def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], result: Any, has_paths: bool) -> dict[str, Any]:
+    """The receipt fields a call's declared entities name (a project, a ticket, a file id), and the paths a
+    `legacy_parser: callers_tree` tool unlocks when its result carries no structured paths."""
+    meaning, limit = workflow.meaning(name), workflow.max_input_chars
+    observed: dict[str, Any] = {}
+    for argument, entity in (meaning.get("entities") or {}).items():
+        value = arguments.get(argument)
+        if entity in ("project", "issue_key") and isinstance(value, str):
+            observed[entity] = value[:limit]
+        elif entity == "file_id" and argument in arguments:
+            observed[entity] = str(value)[:limit]
+    if meaning.get("legacy_parser") == "callers_tree" and result is not None and not has_paths:
+        observed["paths"] = tree_paths(result, workflow.max_receipts, limit)
+    return observed

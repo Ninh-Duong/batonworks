@@ -7,8 +7,8 @@ run follow their own skill files and the plan the engine builds for them. Its fr
     ---
     id: rcid-bug
     when: The user gives an rcid and wants the cause of a failure.
-    servers: [mcp-server-logs, mcp-read-source]
-    tools: [logs__find_openobserve_logs_by_rcid, source__search]
+    servers: [<logs-server-id>, <source-server-id>]
+    tools: [<logs-exposed-tool>, <source-exposed-tool>]
     max_limit: 100
     needs: [logs]
     includes: [other-playbook]

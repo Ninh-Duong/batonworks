@@ -10,12 +10,13 @@ from batonworks.hub.planning.workflow_definition import parse_definition, compil
 from batonworks.hub.planning.workflow_scope import fill_context, absolute, result_observations, error_kind, tree_paths
 from mcp.types import CallToolResult, TextContent
 from scripts.call_report import workflow_report
+from tests.helpers.workflow import exposed_meanings
 
 
 def workflow(name="rcid-bug", **overrides):
     context = {"project": "orders", "env": "dev", "rcid": "request-1", "organization": "org", "stream": "stream",
                "field": "request_id", "since": "2026-11-22T00:00:00+00:00", "until": "2026-11-22T01:00:00+00:00", **overrides}
-    return Workflow(load_playbooks()[name].workflow, context, 20, 50)
+    return Workflow(load_playbooks()[name].workflow, context, 20, 50, meanings=exposed_meanings())
 
 
 class WorkflowTest(unittest.IsolatedAsyncioTestCase):

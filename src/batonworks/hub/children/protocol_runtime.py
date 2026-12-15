@@ -14,7 +14,7 @@ from mcp.types import Tool
 
 from ...core.child_protocol import RESERVED_TOOLS, ToolMeaning
 from ...core.config import CONTRACTS_ROOT
-from .protocol_probe import COMPLIANT, PENDING, REJECTED, ProtocolProbe, ProtocolState, first_state
+from .protocol_probe import COMPLIANT, LEGACY, PENDING, REJECTED, ProtocolProbe, ProtocolState, first_state
 
 MANIFEST_PIN_TOOL = "baton_describe:manifest"
 
@@ -33,6 +33,8 @@ class ProtocolMixin:
         `again` (after tools/list_changed) keeps the current state, and so the routes, until the new probe settles.
         """
         first = first_state(tools, self.settings.children.protocol_mode)
+        if first.state == LEGACY:  # the kept manifest is a small repo file: read it now so the first routes carry meanings
+            first = self.protocol_probe.legacy_state(server_id, "ok")
         if not (again and server_id in self.protocol_states):
             self.protocol_states[server_id] = first
         try:

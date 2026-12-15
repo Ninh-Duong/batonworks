@@ -117,6 +117,39 @@ class ServerProtocolTest(unittest.IsolatedAsyncioTestCase):
         await self.connect(strict, FakeChild(bcp=False))
         self.assertEqual(self.exposed(strict), {})
 
+    async def test_a_cache_sync_tool_is_named_in_hub_terms_and_listed_as_a_cache_refresh(self) -> None:
+        manifest = copy.deepcopy(MANIFEST)
+        manifest["tools"]["read_item"]["cache"] = {"missing_error": "cache_missing", "sync_tool": "extra"}
+        manifest["tools"]["extra"] = {"kind": "cache_sync", "writes": "local_cache"}
+        child = FakeChild(manifest=manifest)
+        child.tools["extra"] = Tool(name="extra", input_schema={"type": "object"}, annotations={"readOnlyHint": False})
+        runtime = self.runtime()
+        await self.connect(runtime, child)
+        self.assertEqual(self.exposed(runtime)["child__read"].meta[TOOL_META_KEY]["cache"]["sync_tool"], "child__extra")
+        self.assertEqual(runtime._call_facts["child__read"].meaning["cache"]["sync_tool"], "child__extra")
+        self.assertEqual(runtime.cache_refresh_tools(["child"]), ["child__extra"])
+        self.assertEqual(runtime.cache_refresh_tools(["other"]), [])
+
+    async def test_a_cache_sync_tool_that_is_not_routed_drops_the_cache_declaration(self) -> None:
+        manifest = copy.deepcopy(MANIFEST)
+        manifest["tools"]["read_item"]["cache"] = {"missing_error": "cache_missing", "sync_tool": "unrouted"}
+        manifest["tools"]["unrouted"] = {"kind": "cache_sync", "writes": "local_cache"}
+        child = FakeChild(manifest=manifest)
+        child.tools["unrouted"] = Tool(name="unrouted", input_schema={"type": "object"}, annotations={"readOnlyHint": False})
+        runtime = self.runtime()
+        await self.connect(runtime, child)
+        self.assertNotIn("cache", self.exposed(runtime)["child__read"].meta[TOOL_META_KEY])
+
+    async def test_a_legacy_child_with_a_kept_manifest_carries_meanings_from_its_first_routes(self) -> None:
+        runtime = self.runtime()
+        (self.root / "contracts" / "child").mkdir(parents=True)
+        (self.root / "contracts" / "child" / "manifest.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
+        runtime.protocol_probe.contracts_root = self.root / "contracts"
+        runtime.child_connected("child", FakeChild(bcp=False), dict(FakeChild(bcp=False).tools))
+        self.assertEqual(self.exposed(runtime)["child__read"].meta[TOOL_META_KEY]["kind"], "read")
+        self.assertEqual(runtime.protocol_status()["child"]["state"], "legacy")
+        await asyncio.gather(*list(runtime._background))
+
     async def test_hub_status_reports_the_protocol_state(self) -> None:
         runtime = self.runtime()
         await self.connect(runtime, FakeChild())

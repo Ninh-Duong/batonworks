@@ -53,8 +53,10 @@ class HubClient(Protocol):
     async def plan(
         self, task: str, *, families: Sequence[str], steps: Sequence[str] = (), env: str | None = None,
         project: str | None = None, writes: Sequence[str] = (), since: str | None = None, until: str | None = None,
+        refresh_caches: bool = False,
     ) -> str:
-        """Declare the work: the child tool families it needs, and the scope. Returns the hub plan ID."""
+        """Declare the work: the child tool families it needs, and the scope. Returns the hub plan ID. `refresh_caches`
+        adds to `writes` every tool of those families that only refreshes a local cache (`writes: local_cache`)."""
         ...
 
     async def list_tools(self) -> list[Tool]:

@@ -59,14 +59,15 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P4 - Remove child names from code (AC-5, AC-2)
 
-- [ ] T040 [T] `tests/repo/test_no_child_names.py` (new): no child tool name or `<prefix>__` literal appears in `src/batonworks/hub/planning/`, `core/tool_meta.py`, `hub/server.py` or `agents/`.
-- [ ] T041 [T] `tests/hub/test_scope_rules.py` (new): each scope checker (`bind`, `window`, `limit`, `nonempty`, `enum`, `path_gate`, `requires_prior`) passes and fails with today's messages.
-- [ ] T042 `core/tool_meta.py`: `tool_meaning`, `is_cache_refresh`, `is_freshness` and `is_probe` replace `CACHE_SYNC_TOOLS`, `CONTINUE_REFRESH_TOOLS` and `PROBE_TOOLS`. `hub/server.py` (probe timeout) and `hub/planning/policy.py` (continue refresh) use them.
-- [ ] T043 `hub/planning/workflow_scope.py`: one table-driven `check_scope` over `meaning.scope`; the entity-based exceptions for `project` and `issue_key`.
-- [ ] T044 `hub/planning/workflow.py`, `workflow_runtime.py`, `workflow_definition.py`: receipts, evidence, auto sync and unlocked paths read from the meaning (the `legacy_parser` path for callers).
-- [ ] T045 `agents/rules.py`, `agents/readers.py`: server IDs and the sync tool come from the tool meta; update `tests/agents/*`.
-- [ ] T046 `scripts/health_check.py`: H3 asserts scope, auto sync and write refusal on a fake child that the Hub code does not know. The existing workflow and playbook tests must pass unchanged.
-- [ ] T047 G1 · T048 G1b · T049 G2 · T050 G3 commit `refactor(hub): read tool meaning from manifests, not names`.
+- [x] T040 [T] `tests/repo/test_no_child_names.py` (new): no child tool name or `<prefix>__` literal appears in `src/batonworks/hub/planning/`, `core/tool_meta.py`, `hub/server.py` or `agents/`.
+- [x] T041 [T] `tests/hub/test_scope_rules.py` (new): each scope checker (`bind`, `window`, `limit`, `nonempty`, `enum`, `path_gate`, `requires_prior`) passes and fails with today's messages.
+- [x] T042 `core/tool_meta.py`: `tool_meaning`, `is_cache_refresh`, `is_freshness` and `is_probe` replace `CACHE_SYNC_TOOLS`, `CONTINUE_REFRESH_TOOLS` and `PROBE_TOOLS`. `hub/server.py` (probe timeout) and `hub/planning/policy.py` (continue refresh) use them.
+- [x] T043 `hub/planning/workflow_scope.py`: one table-driven `check_scope` over `meaning.scope`; the entity-based exceptions for `project` and `issue_key`.
+- [x] T044 `hub/planning/workflow.py`, `workflow_runtime.py`, `workflow_definition.py`: receipts, evidence, auto sync and unlocked paths read from the meaning (the `legacy_parser` path for callers).
+- [x] T045 `agents/rules.py`, `agents/readers.py`: server IDs and the sync tool come from the tool meta; update `tests/agents/*`.
+- [x] T046 `scripts/health_check.py`: H3 asserts scope, auto sync and write refusal on a fake child that the Hub code does not know. The existing workflow and playbook tests must pass unchanged.
+  - Done as built: H3 checks an unknown BCP child's declared cache sync (named in Hub terms, refused unless planned). Scope and auto sync run only inside a playbook workflow, and playbooks are repo files, so they are checked offline through the meaning in `tests/hub/test_scope_rules.py` and the workflow tests (`tests/helpers/workflow.py` builds their meanings from the kept manifests).
+- [x] T047 G1 · T048 G1b · T049 G2 · T050 G3 commit `refactor(hub): read tool meaning from manifests, not names`.
 
 ## Phase P5 - Envelope and output tool (AC-6)
 

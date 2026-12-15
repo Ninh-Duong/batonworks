@@ -1,7 +1,8 @@
-"""Reading a tool's MCP annotations and naming a tool call. Leaf module: no batonworks imports."""
+"""Reading a tool's MCP annotations and declared meaning, and naming a tool call. Leaf module: no batonworks imports."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 # The `_meta` key of an exposed tool that carries what the child's manifest declares for it (docs/child-protocol.md).
@@ -18,26 +19,38 @@ def is_read_only_tool(tool: Any) -> bool:
     return getattr(annotations, "read_only_hint", None) is True
 
 
-# Tools that only refresh a documented encrypted local cache while a read run goes on. A run the user asked for may use
-# them without asking. Not here: bulk syncs, freshness probes, exports, and every tool that posts anywhere.
-CACHE_SYNC_TOOLS = frozenset({
-    "jira__sync_ticket", "pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes",
-    "pr__get_pr_file_context", "pr__get_pr_comments", "pr__get_pr_comment",
-})
-# What a continued plan may add to its writes: the cache syncs and the freshness probe, which an agent never gets.
-CONTINUE_REFRESH_TOOLS = CACHE_SYNC_TOOLS | {"pr__get_pr_sync_status"}
-# A connection check or a discovery listing says only whether a child answers; it gets the short probe timeout
-# (`children.probeTimeoutSeconds`) so a child that does not answer is reported in seconds.
-PROBE_TOOLS = frozenset({
-    "jira__check_connection", "pr__check_bitbucket_connection", "source__check_connection", "sql__check_connection",
-    "logs__list_openobserve_organizations",
-})
+def tool_meaning(tool: Any) -> dict[str, Any]:
+    """What the child's manifest declares for an exposed tool (a Tool or its dict form), or {} when nothing is declared."""
+    meta = tool.get("_meta") if isinstance(tool, dict) else getattr(tool, "meta", None)
+    meaning = meta.get(TOOL_META_KEY) if isinstance(meta, dict) else None
+    return meaning if isinstance(meaning, dict) else {}
+
+
+def is_cache_refresh(meaning: Mapping[str, Any]) -> bool:
+    """True for a tool that only refreshes a documented local cache (`writes: local_cache`). A run the user asked for may
+    use it without asking. Not one: bulk syncs and exports (`local_files`), and every tool that writes elsewhere."""
+    return meaning.get("writes") == "local_cache"
+
+
+def is_freshness(meaning: Mapping[str, Any]) -> bool:
+    """True for a freshness probe (`freshness: true`): a continued plan may add it, an agent never gets it."""
+    return meaning.get("freshness") is True
+
+
+def is_probe(meaning: Mapping[str, Any]) -> bool:
+    """A connection check or a discovery listing says only whether a child answers; it gets the short probe timeout
+    (`children.probeTimeoutSeconds`) so a child that does not answer is reported in seconds."""
+    return meaning.get("kind") == "check" or meaning.get("probe") is True
+
+
+def entity_arguments(meaning: Mapping[str, Any]) -> dict[str, str]:
+    """Entity -> the argument that carries it, from the meaning's `entities` (argument -> entity)."""
+    return {entity: argument for argument, entity in (meaning.get("entities") or {}).items()}
 
 
 def may_read_in_a_run(tool: Any) -> bool:
-    """True for a read-only tool and for a cache-sync tool: what an agent of a read run may be offered."""
-    name = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
-    return is_read_only_tool(tool) or name in CACHE_SYNC_TOOLS
+    """True for a read-only tool and for a cache-refresh tool: what an agent of a read run may be offered."""
+    return is_read_only_tool(tool) or is_cache_refresh(tool_meaning(tool))
 
 
 def forces_a_sync(arguments: dict[str, Any] | None) -> bool:

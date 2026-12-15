@@ -18,10 +18,9 @@ from mcp.types import Tool
 from batonworks.agents.roster import load_roster
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
-from batonworks.core.config import KB_ROOT, PIPELINES_ROOT, HubConfig, ServerConfig, ToolRoute
+from batonworks.core.config import CONTRACTS_ROOT, KB_ROOT, PIPELINES_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.core.projects import ProjectConfig
 from batonworks.core.settings import Settings
-from batonworks.core.tool_meta import CACHE_SYNC_TOOLS
 from batonworks.flow.engine import FlowEngine
 from batonworks.flow.flow_tools import FlowTools
 from batonworks.flow.pipelines import load_pipelines
@@ -100,6 +99,10 @@ class ReviewPullRequestEndToEnd(unittest.IsolatedAsyncioTestCase):
                   ToolRoute("jira", "jira-child", "read_ticket", "jira__read_ticket"))
         self.projects = {"orders": ProjectConfig("orders", ("dev",), "dev")}
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), projects=self.projects, kb_root=KB_ROOT)
+        (root / "contracts" / "pr-child").mkdir(parents=True)  # the PR child's kept manifest says which tools refresh its cache
+        (root / "contracts" / "pr-child" / "manifest.json").write_text(
+            (CONTRACTS_ROOT / "mcp-pr-companion" / "manifest.json").read_text(encoding="utf-8"), encoding="utf-8")
+        self.runtime.protocol_probe.contracts_root = root / "contracts"
         self.pr, self.jira = RecordingChild(DIFF), RecordingChild("AB-123: cap the refund at the paid amount")
         self.runtime.child_connected("pr-child", self.pr, {
             "list_synced_prs": tool("list_synced_prs", read_only=True), "get_pr_file_changes": tool("get_pr_file_changes", read_only=False),
@@ -180,7 +183,7 @@ class ReviewPullRequestEndToEnd(unittest.IsolatedAsyncioTestCase):
         plans = self.events("hub.plan.created")
         self.assertIn(["pr__get_pr_context_pack", "pr__get_pr_file_changes"], [plan["writes"] for plan in plans])  # the PR reader's own
         for plan in plans:
-            self.assertTrue(set(plan["writes"]) <= CACHE_SYNC_TOOLS, plan["writes"])
+            self.assertTrue(set(plan["writes"]) <= set(self.runtime.cache_refresh_tools(["pr-child", "jira-child"])), plan["writes"])
         self.assertNotIn("pr__post_comment", {tool for plan in self.events("hub.plan.created") for tool in plan["writes"]})
         self.assertEqual(self.events("tool.call.denied"), [])
 

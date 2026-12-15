@@ -41,7 +41,6 @@ REVIEW_SELECTION = SOURCE_ROLES | {"related_issue_keys", "changed_paths"}
 INPUTS = frozenset({"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until", "related_issue_keys", "changed_paths"}) | SOURCE_ROLES
 REQUIREMENTS = INPUTS | {"window", "log_target", "source_selection"}
 TERMINALS = frozenset({"ready", "blocked", "finished", "superseded"})
-SOURCE_EVIDENCE_TOOLS = frozenset({"source__read", "source__read_symbol", "source__outline", "source__callers", "source__trace"})
 
 
 @dataclass(frozen=True)

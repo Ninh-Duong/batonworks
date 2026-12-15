@@ -36,8 +36,11 @@ class HubSession:
     async def plan(
         self, task: str, *, families: Sequence[str], steps: Sequence[str] = (), env: str | None = None,
         project: str | None = None, writes: Sequence[str] = (), since: str | None = None, until: str | None = None,
+        refresh_caches: bool = False,
     ) -> str:
         servers = self._servers_for(families)
+        if refresh_caches:
+            writes = [*writes, *self._runtime.cache_refresh_tools(servers)]
         arguments: dict[str, Any] = {
             "task": task, "servers": servers, "steps": list(steps) or [f"{self._identity.agent}: read what the task needs"],
         }

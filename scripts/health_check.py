@@ -41,6 +41,7 @@ from mcp.types import CallToolResult
 from batonworks.core.audit import LOG_DIR_ENV
 from batonworks.core.config import HUB_ROOT, PRIVATE_DIR_ENV
 from batonworks.core.process_tree import kill_tree
+from batonworks.core.tool_meta import TOOL_META_KEY
 from batonworks.hub.bridge import hub_http_client
 from batonworks.hub.service_config import CONNECTION_ENV
 
@@ -146,7 +147,7 @@ def write_hub_config(private: Path, port: int) -> Path:
         _route("alpha", "read_item", "alpha__read"), _route("alpha", "echo_unicode", "alpha__echo"),
         _route("crashy", "read_item", "crashy__read"), _route("hang", "echo_unicode", "hang__echo"),
         _route("changer", "echo_unicode", "changer__echo"), _route("changer", "added_tool", "changer__added"),
-        _route("bcp", "read_item", "bcp__read"), _route("badbcp", "read_item", "badbcp__read"),
+        _route("bcp", "read_item", "bcp__read"), _route("bcp", "echo_unicode", "bcp__sync"), _route("badbcp", "read_item", "badbcp__read"),
     ]
     hub = private / "hub.json"
     hub.write_text(json.dumps({
@@ -260,7 +261,7 @@ async def h2_child_states(session: HubSession) -> str:
     tools = {tool.name: tool for tool in (await session.client.list_tools()).tools}
     expect("alpha__read" in tools and "hang__echo" not in tools, "a hung child's tools are exposed")
     expect("badbcp__read" not in tools, "a rejected child's tool is exposed")
-    meaning = (tools["bcp__read"].meta or {}).get("batonworks/tool", {}) if "bcp__read" in tools else {}
+    meaning = (tools["bcp__read"].meta or {}).get(TOOL_META_KEY, {}) if "bcp__read" in tools else {}
     expect(meaning.get("kind") == "read", "a compliant child's tool lacks its meaning")
     return "legacy, compliant and rejected children routed by state; the hung child is not"
 
@@ -273,7 +274,19 @@ async def h3_plan_and_policy(session: HubSession) -> str:
     expect(refused.is_error and text_of(refused).startswith("Policy:"), "an undeclared write was not refused")
     allowed = await session.call("alpha__echo", {"text": fresh("w"), "hub_plan_id": await session.plan(["alpha"], ["alpha__echo"])})
     expect(not allowed.is_error, f"a declared write failed: {text_of(allowed)[:120]}")
-    return "read ok, undeclared write refused, declared write ok"
+    await _declared_sync_on_an_unknown_child(session)
+    return "read ok, undeclared write refused, declared write ok; an unknown child's declared sync gated the same way"
+
+
+async def _declared_sync_on_an_unknown_child(session: HubSession) -> None:
+    """A BCP child the Hub code never names: its manifest alone makes `bcp__sync` the cache sync of `bcp__read`."""
+    tools = {tool.name: tool for tool in (await session.client.list_tools()).tools}
+    meaning = (tools["bcp__read"].meta or {}).get(TOOL_META_KEY, {})
+    expect(meaning.get("cache", {}).get("sync_tool") == "bcp__sync", f"bcp__read meaning: {meaning}")
+    refused = await session.call("bcp__sync", {"text": fresh("s"), "hub_plan_id": await session.plan(["bcp"])})
+    expect(refused.is_error and text_of(refused).startswith("Policy:"), "an undeclared cache sync was not refused")
+    allowed = await session.call("bcp__sync", {"text": fresh("s"), "hub_plan_id": await session.plan(["bcp"], ["bcp__sync"])})
+    expect(not allowed.is_error, f"a declared cache sync failed: {text_of(allowed)[:120]}")
 
 
 async def h4_batch_on_slow_child(session: HubSession) -> str:

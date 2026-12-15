@@ -119,6 +119,11 @@ def restore_window(raw: Any) -> tuple[datetime, datetime] | None:
     return datetime.fromisoformat(raw[0]), datetime.fromisoformat(raw[1])
 
 
+def tool_meanings(catalog: Any) -> dict[str, dict[str, Any]]:
+    """Exposed tool name -> its declared meaning (a PlanCatalog's facts), for a plan's workflow."""
+    return {name: dict(facts.meaning) for name, facts in catalog.tools.items() if facts.meaning}
+
+
 def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Workflow | None:
     if not isinstance(raw, dict) or playbook is None or not playbook.workflow:
         return None
@@ -128,7 +133,7 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
     settings = catalog.policy_settings
     workflow = Workflow(
         playbook.workflow, context, settings.workflow_max_receipts, settings.workflow_max_limit,
-        settings.workflow_input_max_chars, catalog.max_window_hours,
+        settings.workflow_input_max_chars, catalog.max_window_hours, meanings=tool_meanings(catalog),
         stage=str(raw.get("stage") or ""),
         outcome=raw.get("outcome") if isinstance(raw.get("outcome"), str) else None,
         refusals=int(raw.get("refusals") or 0),

@@ -65,6 +65,21 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 | `unlocks` | this tool's evidence allows later reads of that entity (for example `file_path`) |
 | `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |
 | `limits` | `{max_items}`: the child's own cap |
+| `legacy_parser` | `callers_tree`: until the child returns envelope evidence, the Hub reads `path:start-end` nodes of its text tree as unlocked paths |
+
+**How the Hub reads it.** The policy, the playbook workflows and the agents never test a tool's name; they test its meaning:
+
+| Rule | Meaning that triggers it |
+|---|---|
+| a reader of a run may use it besides read-only tools; a continued plan may add it | `writes: local_cache` (a continued plan also accepts `freshness: true`) |
+| short probe timeout | `kind: check` or `probe: true` |
+| a ticket read (receipts, related-ticket coverage) | `kind: read` with `ticket` evidence |
+| source evidence for a confirmed project | `kind: read` with `file` evidence and the `project` entity |
+| an attachment must be listed by the ticket's read | `scope.requires_prior: issue_key` with `asset` evidence |
+| a related ticket's sync needs its read first | `kind: cache_sync` with the `issue_key` entity |
+| not evidence for a `supported` finish | `kind: list` |
+| the revision of a pull request (a change blocks the run) | the `pr_url` entity |
+| a cache miss is synced once and read again | `cache.missing_error` and `cache.sync_tool`, in a stage with `auto_sync_missing` |
 
 **Vocabularies** (fixed; the schema refuses anything else):
 

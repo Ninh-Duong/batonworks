@@ -33,6 +33,7 @@ from typing import Any, NamedTuple
 
 from ...core.textnorm import parse_window
 from .plan_store import (
+    tool_meanings,
     DEFAULT_PLAN_TTL_SECONDS,
     read_snapshot_entries,
     restore_execution,
@@ -49,7 +50,7 @@ from mcp.types import Tool
 from .playbooks import Playbook
 from ...core.client_profiles import SessionExecution
 from ...core.projects import LogTarget, ProjectConfig, SqlTarget
-from ...core.tool_meta import CONTINUE_REFRESH_TOOLS, cache_key
+from ...core.tool_meta import cache_key, is_cache_refresh, is_freshness
 # Re-exported: server.py and the tests use policy.PLAN_ID_ARG and policy.with_plan_id.
 from ..schema_rewrite import PLAN_ID_ARG as PLAN_ID_ARG, with_plan_id as with_plan_id
 from ...core.settings import PolicySettings
@@ -95,6 +96,8 @@ class CallFacts(NamedTuple):
     server_id: str
     read_only: bool
     accepts_env: bool
+    # What the child's manifest declares for the tool, with `server` and the exposed name of its `cache.sync_tool`.
+    meaning: Mapping[str, Any] = {}
 
 
 @dataclass(frozen=True)
@@ -248,7 +251,7 @@ class PlanBook:
         plan = parse_plan(arguments, catalog, f"plan-{secrets.token_hex(16)}")
         plan.execution = execution
         if arguments.get("continue_from") is not None:
-            self._continue(plan, arguments["continue_from"])
+            self._continue(plan, arguments["continue_from"], catalog)
         plan.clock = self.clock
         plan.repeat_after = self.repeat_after_seconds
         self._plans[plan.plan_id] = plan
@@ -317,7 +320,7 @@ class PlanBook:
             workflow=workflow, execution=restore_execution(entry.get("execution")),
         )
 
-    def _continue(self, plan: Plan, previous_id: Any) -> None:
+    def _continue(self, plan: Plan, previous_id: Any, catalog: PlanCatalog) -> None:
         previous = self.get(previous_id)
         if previous is None or previous.workflow is None or plan.workflow is None:
             raise PolicyRefused("Continuation needs a known workflow plan; restart or eviction cannot be resumed.")
@@ -335,7 +338,7 @@ class PlanBook:
         if not previous.writes <= plan.writes:
             raise PolicyRefused("Continuation may only add cache-refresh write permissions.")
         added = plan.writes - previous.writes
-        if not added or added - CONTINUE_REFRESH_TOOLS:
+        if not added or not all(_refreshes(catalog, name) for name in added):
             raise PolicyRefused("Continuation must add only explicitly permitted cache-refresh tools.")
         plan.workflow = copy.copy(old)
         plan.workflow.lock = asyncio.Lock()
@@ -388,7 +391,7 @@ def _attach_workflow(plan: Plan, arguments: Mapping[str, Any], catalog: PlanCata
         raise PolicyRefused(str(exc)) from None
     plan.workflow = Workflow(
         plan.playbook.workflow, context, settings.workflow_max_receipts, settings.workflow_max_limit,
-        settings.workflow_input_max_chars, catalog.max_window_hours,
+        settings.workflow_input_max_chars, catalog.max_window_hours, meanings=tool_meanings(catalog),
     )
     provide_workflow_input(plan, {}, catalog)
 
@@ -605,12 +608,19 @@ def _limit_number(limit: Any) -> float | None:
 _TARGET_ARGS = (("organization", "organization"), ("stream", "stream"), ("field", "rcid_field"))
 
 
+def _refreshes(catalog: PlanCatalog, name: str) -> bool:
+    """A cache refresh or the freshness probe: what a continued plan may add to its writes."""
+    meaning = catalog.tools[name].meaning if name in catalog.tools else {}
+    return is_cache_refresh(meaning) or is_freshness(meaning)
+
+
 def _check_target(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) -> Violation | None:
     """The plan's log targets and source project, when it has them, are the only ones a call may name."""
     expected = {}
     if plan.target is not None:
         expected = {arg: getattr(plan.target, attr) for arg, attr in _TARGET_ARGS}
-    if facts.name.startswith("source__") and plan.workflow is not None and plan.workflow.definition.multi_source:
+    multi_source = plan.workflow is not None and plan.workflow.definition.multi_source
+    if multi_source and "project" in (facts.meaning.get("entities") or {}).values():
         if arguments.get("project") not in source_projects(plan.workflow.context):
             return Violation("target", "Use only the selected source aliases of this review.")
     elif plan.project is not None:

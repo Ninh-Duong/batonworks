@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 import tempfile
 import unittest
@@ -58,6 +59,11 @@ class LimitCase(unittest.IsolatedAsyncioTestCase):
                             children=ChildrenSettings(max_concurrent_calls=self.limit, probe_timeout_seconds=self.probe))
         self.audit = MagicMock()
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, settings)
+        kept = root / "contracts" / "sql-child"  # its manifest declares check_connection a check: the probe timeout applies
+        kept.mkdir(parents=True)
+        (kept / "manifest.json").write_text(json.dumps({"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "data",
+                                                        "tools": {"check_connection": {"kind": "check"}}}), encoding="utf-8")
+        self.runtime.protocol_probe.contracts_root = root / "contracts"
         self.logs, self.sql = GatedClient(), GatedClient()
         self.runtime.child_connected("logs-child", self.logs, {"work": read_only("work")})
         self.runtime.child_connected("sql-child", self.sql, {"check_connection": read_only("check_connection")})

@@ -39,7 +39,7 @@
       }
     },
     "source__trace": {
-      "kind": "search",
+      "kind": "read",
       "capability": "code.trace",
       "evidence": [
         "file"
@@ -152,7 +152,7 @@
       }
     },
     "source__callers": {
-      "kind": "search",
+      "kind": "read",
       "capability": "code.callers",
       "evidence": [
         "file"

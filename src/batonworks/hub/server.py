@@ -62,8 +62,7 @@ from .results.cache import ResultCache
 from .schema_rewrite import validate_args
 from ..core.settings import Settings
 from ..core.progress import Heartbeat, ProgressSender, forwarded_meta, progress_sender, progress_token
-from ..core.child_protocol import ToolMeaning
-from ..core.tool_meta import PROBE_TOOLS, TOOL_META_KEY, is_read_only_tool
+from ..core.tool_meta import TOOL_META_KEY, is_cache_refresh, is_probe, is_read_only_tool
 from .instructions import server_instructions
 from ..core.rule_files import child_contract
 from .planning.hub_plan import PlanningMixin
@@ -241,14 +240,37 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
                 continue
             routes[route.exposed_name] = route
             parts.append((route.server_id, route.tool_name, fingerprint(child_tool)))
-            child_tools.append(_public_tool(route, child_tool, self.tool_meaning(route.server_id, route.tool_name)))
+            meaning = self._exposed_meaning(route)
+            child_tools.append(_public_tool(route, child_tool, meaning))
             if is_read_only_tool(child_tool):
                 read_only.add(route.exposed_name)
             facts[route.exposed_name] = CallFacts(
                 route.exposed_name, route.server_id, route.exposed_name in read_only, policy.tool_accepts_env(child_tool),
+                meaning or {},
             )
         self.routes, self.public_tools, self._read_only, self._call_facts = routes, [*hub_tools, *child_tools], read_only, facts
         return self._exposed_signature() if self.settings.protocol.tool_exposure == "planned" else _tools_signature(parts)
+
+    def _exposed_meaning(self, route: ToolRoute) -> dict[str, Any] | None:
+        """The tool's declared meaning in Hub names: its `server`, and its `cache.sync_tool` as the exposed name of that
+        tool (dropped when the sync tool is not routed). None when the child's manifest does not describe the tool."""
+        meaning = self.tool_meaning(route.server_id, route.tool_name)
+        if meaning is None:
+            return None
+        exposed = {**meaning.as_meta(), "server": route.server_id}
+        sync_tool = meaning.cache_sync_tool
+        if sync_tool is not None:
+            name = next((r.exposed_name for r in self.config.routes if (r.server_id, r.tool_name) == (route.server_id, sync_tool)), None)
+            if name is None:
+                exposed.pop("cache", None)
+            else:
+                exposed["cache"] = {**exposed["cache"], "sync_tool": name}
+        return exposed
+
+    def cache_refresh_tools(self, server_ids: Any) -> list[str]:
+        """The routed tools of these children that only refresh a local cache (`writes: local_cache`)."""
+        return sorted(name for name, facts in self._call_facts.items()
+                      if facts.server_id in set(server_ids) and is_cache_refresh(facts.meaning))
 
     def _route_block(self, route: ToolRoute) -> str | None:
         return self._protocol_block(route.server_id, route.tool_name) or self._blocked_tool_reason(route.server_id, route.tool_name)
@@ -586,7 +608,9 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
     def _call_timeout(self, route: ToolRoute) -> float:
         """The child's call timeout; a connection check or a discovery listing gets the shorter probe timeout."""
         timeout = self.config.servers[route.server_id].timeout_seconds
-        return min(timeout, self.settings.children.probe_timeout_seconds) if route.exposed_name in PROBE_TOOLS else timeout
+        facts = self._call_facts.get(route.exposed_name)
+        probe = facts is not None and is_probe(facts.meaning)
+        return min(timeout, self.settings.children.probe_timeout_seconds) if probe else timeout
 
     @asynccontextmanager
     async def _child_slot(self, route: ToolRoute, call: ChildCallState) -> AsyncIterator[None]:
@@ -663,7 +687,7 @@ def _hub_status_tool() -> Tool:
     )
 
 
-def _public_tool(route: ToolRoute, child_tool: Tool, meaning: ToolMeaning | None = None) -> Tool:
+def _public_tool(route: ToolRoute, child_tool: Tool, meaning: dict[str, Any] | None = None) -> Tool:
     """Expose a child tool under its Hub name, forwarding its schemas and annotations unchanged.
 
     A tool the child's manifest describes carries that meaning in `_meta` (TOOL_META_KEY), so clients and flow agents
@@ -682,7 +706,7 @@ def _public_tool(route: ToolRoute, child_tool: Tool, meaning: ToolMeaning | None
         if value is not None:
             fields[field] = value
     if meaning is not None:
-        fields["meta"] = {TOOL_META_KEY: {**meaning.as_meta(), "server": route.server_id}}
+        fields["meta"] = {TOOL_META_KEY: meaning}
     return Tool(**fields)
 
 

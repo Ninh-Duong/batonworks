@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ...core.textnorm import parse_iso
-from ...core.tool_meta import forces_a_sync
+from ...core.tool_meta import entity_arguments, forces_a_sync
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
 
@@ -92,77 +92,65 @@ def changed_paths(context: dict[str, Any]) -> set[str]:
     return set(context.get("changed_paths", "").split(",")) - {""}
 
 
-def check_scope(tool: str, arguments: dict[str, Any], context: dict[str, Any], max_limit: int,
+# Arguments that, when a call names them, must equal the plan's value of the same name.
+PLAN_VALUES = ("project", "env", "rcid", "issue_key", "pr_url", "organization", "stream", "field", "service")
+
+
+def check_scope(meaning: dict[str, Any], arguments: dict[str, Any], context: dict[str, Any], max_limit: int,
                 paths: set[str], projects: set[str] | None = None, issues: set[str] | None = None) -> None:
-    for key in ("project", "env", "rcid", "issue_key", "pr_url", "organization", "stream", "field", "service"):
-        if key == "project" and tool.startswith("source__") and projects is not None:
-            continue
-        if key == "issue_key" and tool.startswith("jira__") and issues is not None:
+    """Check a call against the plan's scope and the tool's declared `scope` (docs/child-protocol.md), in a fixed order."""
+    entities = set((meaning.get("entities") or {}).values())
+    allowed = {"project": projects, "issue_key": issues}
+    for key in PLAN_VALUES:
+        if allowed.get(key) is not None and key in entities:
             continue
         if key in arguments and key in context and arguments[key] != context[key]:
             raise WorkflowError(f"Pass exactly the plan's {key}.")
     if forces_a_sync(arguments):
         raise WorkflowError("Forced refresh requires a separate explicit request and custom scoped plan.")
-    if tool.startswith("source__"):
-        check_source(tool, arguments, context, paths, projects)
-    if tool.startswith("pr__") and tool != "pr__list_synced_prs":
-        require_bound(arguments, context, ("pr_url",))
-    if tool.startswith("jira__"):
-        if issues is None:
-            require_bound(arguments, context, ("issue_key",))
-        elif arguments.get("issue_key") not in issues:
-            raise WorkflowError("Read only the explicitly confirmed related tickets.")
-    if tool == "logs__list_ai_context_snapshots":
-        require_bound(arguments, context, ("env",))
-    if tool in {"logs__find_openobserve_logs_by_rcid", "logs__get_openobserve_service_logs"}:
-        check_logs(tool, arguments, context, max_limit)
-    if tool == "logs__list_openobserve_services":
-        require_bound(arguments, context, ("env", "organization", "stream"))
-        check_window(arguments, context)
-    if tool == "logs__read_ai_context" and not all(isinstance(arguments.get(k), str) and arguments[k] for k in ("snapshot", "file")):
-        raise WorkflowError("Cache reads require snapshot and file from listed evidence.")
+    scope, names = meaning.get("scope") or {}, entity_arguments(meaning)
+    for entity in scope.get("bind", ()):
+        check_bound(names.get(entity, entity), entity, arguments, context, allowed.get(entity))
+    for entity in scope.get("bind_if_planned", ()):
+        if entity in context:
+            check_bound(names.get(entity, entity), entity, arguments, context, None)
+    for name in scope.get("nonempty", ()):
+        if not isinstance(arguments.get(name), str) or not arguments[name].strip():
+            raise WorkflowError(f"Provide a non-empty {name} from the plan or the listed evidence.")
+    for name, values in (scope.get("enum") or {}).items():
+        if arguments.get(name) not in values:
+            raise WorkflowError(f"Pass {name} as one of: {', '.join(map(str, values))}.")
+    if scope.get("path_gate"):
+        check_path(arguments.get(scope["path_gate"]), context, paths, projects)
+    if scope.get("window"):
+        check_window(arguments, context, scope["window"]["from"], scope["window"]["to"])
+    if scope.get("limit"):
+        check_limit(arguments.get(scope["limit"]), max_limit)
 
 
-def require_bound(arguments: dict[str, Any], context: dict[str, Any], keys: tuple[str, ...]) -> None:
-    for key in keys:
-        if key not in context or arguments.get(key) != context[key]:
-            raise WorkflowError(f"Supply the bound {key}; ask for missing context first.")
+def check_bound(name: str, entity: str, arguments: dict[str, Any], context: dict[str, Any], allowed: set[str] | None) -> None:
+    """The argument carrying `entity` equals the plan's value, or is in the plan's confirmed set when it has one."""
+    if allowed is None:
+        if entity not in context or arguments.get(name) != context[entity]:
+            raise WorkflowError(f"Supply the bound {entity}; ask for missing context first.")
+    elif arguments.get(name) not in allowed:
+        raise WorkflowError("Use only a confirmed source project alias." if entity == "project"
+                            else "Read only the explicitly confirmed related tickets.")
 
 
-def check_source(tool: str, arguments: dict[str, Any], context: dict[str, Any], paths: set[str],
-                 projects: set[str] | None = None) -> None:
-    if projects is None:
-        require_bound(arguments, context, ("project",))
-    elif arguments.get("project") not in projects:
-        raise WorkflowError("Use only a confirmed source project alias.")
-    if tool in {"source__search", "source__find_entry"}:
-        if not isinstance(arguments.get("query"), str) or not arguments["query"].strip():
-            raise WorkflowError("Provide a bounded source search query.")
-    if tool == "source__search" and "glob" in context:
-        require_bound(arguments, context, ("glob",))
-    if tool in {"source__read", "source__outline"}:
-        path = arguments.get("path")
-        user_paths = ({context.get("path")} if projects is None else set()) | changed_paths(context)
-        if not isinstance(path, str) or not safe_path(path) or path not in paths | user_paths:
-            raise WorkflowError("Read only a searched, caller-discovered, or bound source path.")
+def check_path(path: Any, context: dict[str, Any], paths: set[str], projects: set[str] | None) -> None:
+    user_paths = ({context.get("path")} if projects is None else set()) | changed_paths(context)
+    if not isinstance(path, str) or not safe_path(path) or path not in paths | user_paths:
+        raise WorkflowError("Read only a searched, caller-discovered, or bound source path.")
 
 
-def check_logs(tool: str, arguments: dict[str, Any], context: dict[str, Any], max_limit: int) -> None:
-    require_bound(arguments, context, ("env", "organization", "stream"))
-    if tool == "logs__find_openobserve_logs_by_rcid":
-        require_bound(arguments, context, ("rcid", "field"))
-    else:
-        require_bound(arguments, context, ("service",))
-        if arguments.get("level") not in {"Error", "Warning"}:
-            raise WorkflowError("Read Error or related Warning rows before other levels.")
-    check_window(arguments, context)
-    limit = arguments.get("limit")
+def check_limit(limit: Any, max_limit: int) -> None:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= max_limit:
-        raise WorkflowError(f"Pass an explicit log limit between 1 and {max_limit}.")
+        raise WorkflowError(f"Pass an explicit limit between 1 and {max_limit}.")
 
 
-def check_window(arguments: dict[str, Any], context: dict[str, Any]) -> None:
-    actual = (absolute(arguments.get("from")), absolute(arguments.get("to")))
+def check_window(arguments: dict[str, Any], context: dict[str, Any], start: str = "from", end: str = "to") -> None:
+    actual = (absolute(arguments.get(start)), absolute(arguments.get(end)))
     expected = (absolute(context.get("since")), absolute(context.get("until")))
     if actual != expected:
         raise WorkflowError("Use exactly the plan's absolute from/to window.")
@@ -181,8 +169,8 @@ def _extract_paths(data: dict[str, Any], max_items: int, max_chars: int) -> tupl
     return tuple(dict.fromkeys(p for p in raw if isinstance(p, str) and len(p) <= max_chars and safe_path(p)))[:max_items]
 
 
-# A line of the `source__callers` text tree ends a node with `path:start-end`. Only that tool's tree unlocks reads
-# (SRC-R01); a `source__trace` tree has the same shape and unlocks nothing, so the caller picks the tool.
+# A line of a `legacy_parser: callers_tree` text tree ends a node with `path:start-end`. Only a tool that declares that
+# parser unlocks reads from its tree (SRC-R01); a trace tree has the same shape and unlocks nothing.
 _TREE_PATH = re.compile(r"\s(\S+):\d+-\d+(?=\s|$)", re.M)
 
 

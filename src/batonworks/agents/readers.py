@@ -16,7 +16,7 @@ from typing import Any
 
 from ..core.hub_client import HubClient, HubError
 from ..core.settings import FlowSettings, JobSettings
-from ..core.tool_meta import CACHE_SYNC_TOOLS, forces_a_sync, may_read_in_a_run
+from ..core.tool_meta import forces_a_sync, may_read_in_a_run, tool_meaning
 from ..llm.harness import Exchange
 from ..llm.loop import LoopError, StopLoop, minimize_model_content, run_model_loop, validate_tool_call
 from ..llm.providers import ModelProvider, ModelToolCall
@@ -27,8 +27,7 @@ PLAN_TASK_CHARS = 1500  # the hub refuses a plan task of more than 2000 characte
 _ERROR_NOTE = "Error: {error}. No result was produced; adjust the call or answer with the evidence you have."
 _TOOL_ERROR = "The tool returned an error result:\n{text}"
 _FORCED = "a full re-download needs the user's approval, so it is not allowed in a run; use the cached data or say what is missing"
-SYNC_TICKET = "jira__sync_ticket"
-_CACHE_WRITTEN = f"The ticket cache was written: {SYNC_TICKET} ran during this run."
+_CACHE_WRITTEN = "A local cache was written: {tool} ran during this run."
 _SERVER = re.compile(r"^\[[^\]]* via ([^\]\s]+)\]")  # how the hub starts a child tool's description
 _REQUEST_ID = re.compile(r"request_id=([\w:.-]*\w)")  # the hub's "Child MCP call failed. See Hub log request_id=<n>."
 
@@ -69,10 +68,9 @@ async def run_reader(
     redactor: Callable[[str], str] | None = None,
 ) -> ReaderOutcome:
     """Plan, read with the model's tool calls, and answer. `take_call` returns "calls" or "time" when the run budget is spent."""
-    syncs = sorted(name for name in CACHE_SYNC_TOOLS if name.startswith(tuple(f"{family}__" for family in spec.tool_families)))
     try:
         await hub.plan(task.text[:PLAN_TASK_CHARS], families=spec.tool_families, env=task.env, project=task.project, since=task.since,
-                       until=task.until, writes=syncs)
+                       until=task.until, refresh_caches=True)
         tools = [tool for tool in await hub.list_tools() if may_read_in_a_run(tool)]
     except HubError as error:
         return ReaderOutcome("", None, (), 0, failed=str(error)[:300])
@@ -121,6 +119,10 @@ class _State:
         if sentence not in self.notes:
             self.notes.append(sentence)
 
+    def is_cache_sync(self, name: str) -> bool:
+        """A tool whose child declares it a cache sync: running it writes the local cache."""
+        return any(tool.name == name and tool_meaning(tool).get("kind") == "cache_sync" for tool in self.tools)
+
     def description_of(self, name: str) -> str | None:
         return next((getattr(tool, "description", None) for tool in self.tools if tool.name == name), None)
 
@@ -142,8 +144,8 @@ class _State:
         if result.is_error:
             self.note(_failure_note(call.name, self.description_of(call.name), text))
             return Exchange(call.call_id, "", _TOOL_ERROR.format(text=text)), None
-        if call.name == SYNC_TICKET:
-            self.note(_CACHE_WRITTEN)
+        if self.is_cache_sync(call.name):
+            self.note(_CACHE_WRITTEN.format(tool=call.name))
         source_id = f"{self.spec.name}-{uuid.uuid4().hex[:8]}" if counted else ""
         if source_id:
             await self.record(ReaderEvidence(source_id, call.name, text))

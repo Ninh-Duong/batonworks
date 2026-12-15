@@ -8,9 +8,10 @@ from datetime import datetime
 from time import monotonic
 from typing import Any
 
-from .workflow_definition import WorkflowDefinition, SOURCE_ROLES, REVIEW_SELECTION, SOURCE_EVIDENCE_TOOLS, node_tier
+from .workflow_definition import WorkflowDefinition, SOURCE_ROLES, REVIEW_SELECTION, node_tier
 from .workflow_scope import WorkflowBusy, WorkflowError, absolute, check_scope, fill_context, missing_inputs, source_projects, related_issues
 from ...core.settings import JobSettings, PolicySettings
+from ...core.tool_meta import entity_arguments
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,8 @@ class Workflow:
     outcome: str | None = None
     refusals: int = 0
     revision: str | None = None
+    # Exposed tool name -> what its child declares (docs/child-protocol.md); every rule below reads this, never a name.
+    meanings: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.stage = self.stage or self.entry()
@@ -88,12 +91,30 @@ class Workflow:
             "limitations": self.limitations(),
         }
 
+    def meaning(self, tool: str) -> dict[str, Any]:
+        return self.meanings.get(tool, {})
+
+    def carries(self, tool: str, entity: str) -> bool:
+        """True when the tool takes an argument that names `entity` (a project, a ticket, a pull request...)."""
+        return entity in (self.meaning(tool).get("entities") or {}).values()
+
+    def _reads(self, tool: str, evidence: str) -> bool:
+        meaning = self.meaning(tool)
+        return meaning.get("kind") == "read" and evidence in meaning.get("evidence", ())
+
+    def ticket_read(self, tool: str) -> bool:
+        return self._reads(tool, "ticket")
+
+    def source_read(self, tool: str) -> bool:
+        return self._reads(tool, "file") and self.carries(tool, "project")
+
     def limitations(self) -> list[str]:
         notes = []
-        if any(r.tool == "source__search" for r in self.receipts.values()):
-            notes.append("Source search scans a bounded set of files and may be truncated; do not infer an exact repository-wide count.")
+        if any(self.meaning(r.tool).get("kind") == "search" and "file" in self.meaning(r.tool).get("evidence", ())
+               for r in self.receipts.values()):
+            notes.append("File search scans a bounded set of files and may be truncated; do not infer an exact repository-wide count.")
         if self.definition.multi_ticket:
-            read = {r.issue_key for r in self.receipts.values() if r.tool == "jira__read_ticket" and r.outcome == "succeeded"}
+            read = {r.issue_key for r in self.receipts.values() if self.ticket_read(r.tool) and r.outcome == "succeeded"}
             missing = related_issues(self.context) - read
             if missing:
                 notes.append("Selected related ticket evidence is not available: " + ", ".join(sorted(missing)))
@@ -124,7 +145,7 @@ class Workflow:
                 raise WorkflowError("This workflow does not support changed-path selection.")
             confirmed = (
                 any(d["decision"] in {"sources_confirmed", "impact_analyzed", "risks_confirmed"} for d in self.decisions)
-                or any(r.tool.startswith("source__") for r in self.receipts.values())
+                or any(self.carries(r.tool, "project") for r in self.receipts.values())
             )
             tickets_locked = (
                 confirmed or any(d["decision"] == "related_reviewed" for d in self.decisions)
@@ -143,44 +164,46 @@ class Workflow:
             raise WorkflowError("Use hub__workflow status: provide missing context or use this stage's allowed tools.")
         if len(self.receipts) >= self.max_receipts:
             raise WorkflowError("Workflow call budget exhausted; finish with the available evidence.")
-        paths = {path for ref in self.receipts.values() if ref.tool.startswith("source__") and ref.outcome == "succeeded"
+        paths = {path for ref in self.receipts.values() if self.carries(ref.tool, "project") and ref.outcome == "succeeded"
                  and ref.project == arguments.get("project") for path in ref.paths}
         projects = source_projects(self.context) if self.definition.multi_source else None
         issues = related_issues(self.context) if self.definition.multi_ticket and self.node().get("ticket_scope") == "related" else None
-        check_scope(tool, arguments, self.context, self.max_limit, paths, projects, issues)
+        check_scope(self.meaning(tool), arguments, self.context, self.max_limit, paths, projects, issues)
         for key, value in self.node().get("arguments", {}).get(tool, {}).items():
             if arguments.get(key) != value:
                 raise WorkflowError(f"Pass this stage's required {key}.")
         self._check_ticket(tool, arguments)
         predecessor = self.node().get("after", {}).get(tool)
-        if predecessor and not any(r.tool == predecessor and r.outcome == "succeeded"
-                                   and (tool != "pr__get_pr_file_context" or r.file_id == str(arguments.get("file_id")))
+        same_file = self.carries(tool, "file_id") and bool(predecessor) and self.carries(predecessor, "file_id")
+        file_id = str(arguments.get(entity_arguments(self.meaning(tool)).get("file_id", "file_id")))
+        if predecessor and not any(r.tool == predecessor and r.outcome == "succeeded" and (not same_file or r.file_id == file_id)
                                    for r in self.receipts.values()):
             raise WorkflowError("Read the prerequisite evidence first; dependent calls cannot share a batch.")
 
     def _check_ticket(self, tool: str, arguments: dict[str, Any]) -> None:
         issue = arguments.get("issue_key")
-        reads = [r for r in self.receipts.values() if r.tool == "jira__read_ticket" and r.issue_key == issue]
-        if tool == "jira__read_asset":
+        reads = [r for r in self.receipts.values() if self.ticket_read(r.tool) and r.issue_key == issue]
+        meaning = self.meaning(tool)
+        if (meaning.get("scope") or {}).get("requires_prior") == "issue_key" and "asset" in meaning.get("evidence", ()):
             successful = [r for r in reads if r.outcome == "succeeded"]
             assets = set(successful[-1].assets) if successful else set()
             if str(arguments.get("filename", "")).removeprefix("assets/") not in assets:
                 raise WorkflowError("Read only an attachment listed by this ticket's successful evidence.")
-        if tool == "jira__sync_ticket" and self.node().get("ticket_scope") == "related":
+        if meaning.get("kind") == "cache_sync" and self.carries(tool, "issue_key") and self.node().get("ticket_scope") == "related":
             if not any(r.outcome == "succeeded" or r.error_kind == "cache_missing" for r in reads):
                 raise WorkflowError("Read this selected related ticket before requesting its cache refresh.")
 
     def record(self, tool: str, outcome: str, duration_ms: int, result_id: str | None = None,
                observations: dict[str, Any] | None = None) -> Receipt:
         data = observations or {}
-        project = data.get("project") or (self.context.get("project") if tool.startswith("source__") and not self.definition.multi_source else None)
-        issue = data.get("issue_key") or (self.context.get("issue_key") if tool.startswith("jira__") else None)
+        project = data.get("project") or (self.context.get("project") if self.carries(tool, "project") and not self.definition.multi_source else None)
+        issue = data.get("issue_key") or (self.context.get("issue_key") if self.carries(tool, "issue_key") else None)
         receipt = Receipt(f"wf-{secrets.token_hex(12)}", tool, self.stage, outcome, duration_ms, result_id, project=project, issue_key=issue,
                           **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets") if key in data})
         self.receipts[receipt.receipt_id] = receipt
         if receipt.error_kind == "access":
             self.stage = "blocked"
-        if tool.startswith("pr__") and receipt.revision and outcome == "succeeded":
+        if self.carries(tool, "pr_url") and receipt.revision and outcome == "succeeded":
             if self.revision is not None and self.revision != receipt.revision:
                 self.stage = "blocked"
             else:
@@ -206,11 +229,11 @@ class Workflow:
         elif not receipts or any(r.stage != self.stage for r in receipts):
             raise WorkflowError("Report references must be from the current stage.")
         if self.node().get("source_coverage") and decision != "access_blocked":
-            read = {r.project for r in self.receipts.values() if r.tool in SOURCE_EVIDENCE_TOOLS and r.outcome == "succeeded"}
+            read = {r.project for r in self.receipts.values() if self.source_read(r.tool) and r.outcome == "succeeded"}
             if source_projects(self.context) - read:
                 raise WorkflowError("Read evidence from every confirmed source or finish insufficient with limitations.")
         if self.node().get("ticket_coverage") and decision != "access_blocked":
-            attempted = {r.issue_key for r in self.receipts.values() if r.tool == "jira__read_ticket" and r.stage == self.stage}
+            attempted = {r.issue_key for r in self.receipts.values() if self.ticket_read(r.tool) and r.stage == self.stage}
             if related_issues(self.context) - attempted:
                 raise WorkflowError("Attempt each confirmed related ticket or finish insufficient with limitations.")
         target = self._next_stage(decision, receipts, needs_source)
@@ -241,14 +264,14 @@ class Workflow:
             raise WorkflowError("Finish outcome must be supported, insufficient or blocked.")
         if self.stage == "blocked" and outcome != "blocked":
             raise WorkflowError("Blocked workflows must finish blocked.")
-        evidence = any(r.tool not in {"logs__list_ai_context_snapshots", "pr__list_synced_prs"} for r in receipts)
+        evidence = any(self.meaning(r.tool).get("kind") != "list" for r in receipts)
         if outcome == "supported" and (self.stage != "ready" or not evidence or any(r.outcome != "succeeded" for r in receipts)):
             raise WorkflowError("Supported requires ready stage and successful evidence references.")
         if outcome == "supported" and self.definition.multi_source:
-            if source_projects(self.context) - {r.project for r in receipts if r.tool in SOURCE_EVIDENCE_TOOLS}:
+            if source_projects(self.context) - {r.project for r in receipts if self.source_read(r.tool)}:
                 raise WorkflowError("Supported source review must reference reads from every confirmed source.")
         if outcome == "supported" and self.definition.multi_ticket:
-            read = {r.issue_key for r in receipts if r.tool == "jira__read_ticket" and r.outcome == "succeeded"}
+            read = {r.issue_key for r in receipts if self.ticket_read(r.tool) and r.outcome == "succeeded"}
             if related_issues(self.context) - read:
                 raise WorkflowError("Supported review must reference successful reads of every confirmed related ticket.")
         self.outcome, self.stage, self.stopped = outcome, "finished", monotonic()

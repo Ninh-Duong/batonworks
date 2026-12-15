@@ -97,6 +97,20 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(allowed.is_error)
         self.assertEqual(self.jira.calls, [("sync", {})])
 
+    async def test_refresh_caches_declares_the_familys_cache_refreshes_only(self) -> None:
+        kept = Path(self.audit_path).parent / "contracts" / "jira-child"
+        kept.mkdir(parents=True)
+        (kept / "manifest.json").write_text(json.dumps({"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "tickets",
+                                                        "tools": {"read": {"kind": "read"},
+                                                                  "sync": {"kind": "cache_sync", "writes": "local_cache"}}}))
+        self.runtime.protocol_probe.contracts_root = kept.parent
+        self.runtime.child_connected("jira-child", self.jira, dict(self.runtime._discovered["jira-child"]))
+        async with self.sessions.open("run_1", "ticket") as hub:
+            await hub.plan("read the ticket", families=["jira"], steps=["jira__read"], refresh_caches=True)
+            allowed = await hub.call("jira__sync", {})
+        self.assertFalse(allowed.is_error)
+        self.assertEqual(self.runtime.cache_refresh_tools(["logs-child"]), [])
+
     async def test_the_knowledge_base_is_open_to_every_plan(self) -> None:
         async with self.sessions.open("run_1", "runtime") as hub:
             await hub.plan("read the logs", families=["logs"], steps=["logs__query"])

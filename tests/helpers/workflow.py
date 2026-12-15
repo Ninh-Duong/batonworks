@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
-from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
+from batonworks.core.config import CONTRACTS_ROOT, HUB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.planning.playbooks import load_playbooks
 from batonworks.core.projects import LogTarget, ProjectConfig
 from batonworks.hub.server import HubRuntime
@@ -32,6 +32,34 @@ class FakeWorkflowClient:
         return self.result or CallToolResult(content=[TextContent(type="text", text="evidence")], is_error=self.failure)
 
 
+def exposed_meanings() -> dict[str, dict]:
+    """Exposed tool name -> its kept-manifest meaning in Hub names, as the Hub gives a plan's workflow."""
+    hub = json.loads((HUB_ROOT / "config" / "hub.example.json").read_text(encoding="utf-8"))
+    exposed = {(t["server"], t["name"]): t["exposeAs"] for f in hub["features"].values() for t in f["tools"]}
+    meanings = {}
+    for server_id in hub["servers"]:
+        manifest = json.loads((CONTRACTS_ROOT / server_id / "manifest.json").read_text(encoding="utf-8"))
+        for name, meaning in manifest["tools"].items():
+            if "cache" in meaning:
+                meaning = {**meaning, "cache": {**meaning["cache"], "sync_tool": exposed[server_id, meaning["cache"]["sync_tool"]]}}
+            meanings[exposed[server_id, name]] = {**meaning, "server": server_id}
+    return meanings
+
+
+def keep_fixture_manifests(contracts: Path) -> None:
+    """The default children's kept manifests, keyed by this fixture's tool names (the exposed name after `__`)."""
+    by_server: dict[str, dict] = {}
+    for name, meaning in exposed_meanings().items():
+        tool = {key: value for key, value in meaning.items() if key != "server"}
+        if "cache" in tool:
+            tool["cache"] = {**tool["cache"], "sync_tool": tool["cache"]["sync_tool"].split("__")[1]}
+        by_server.setdefault(meaning["server"], {})[name.split("__")[1]] = tool
+    for server_id, tools in by_server.items():
+        (contracts / server_id).mkdir(parents=True, exist_ok=True)
+        (contracts / server_id / "manifest.json").write_text(json.dumps(
+            {"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "fixture", "tools": tools}), encoding="utf-8")
+
+
 def runtime_fixture(root: Path, mode: str = "enforce"):
     playbooks = load_playbooks()
     ids = {"logs": "mcp-server-logs", "source": "mcp-read-source", "jira": "mcp-jira-sync", "pr": "mcp-pr-companion", "sql": "mcp-sqlserver"}
@@ -43,6 +71,8 @@ def runtime_fixture(root: Path, mode: str = "enforce"):
     project = ProjectConfig("orders", ("dev", "prod"), "dev", logs={"dev": LogTarget("org", "stream", "request_id")})
     runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), audit, settings,
                          projects={"orders": project}, playbooks=playbooks)
+    keep_fixture_manifests(root / "contracts")
+    runtime.protocol_probe.contracts_root = root / "contracts"
     client = FakeWorkflowClient()
     for sid in servers:
         tools = {}
