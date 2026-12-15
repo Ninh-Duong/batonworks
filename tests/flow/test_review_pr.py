@@ -15,10 +15,11 @@ from typing import Any
 
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect, fixture_manifest
 from batonworks.agents.roster import load_roster
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
-from batonworks.core.config import CONTRACTS_ROOT, KB_ROOT, PIPELINES_ROOT, HubConfig, ServerConfig, ToolRoute
+from batonworks.core.config import KB_ROOT, PIPELINES_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.core.projects import ProjectConfig
 from batonworks.core.settings import Settings
 from batonworks.flow.engine import FlowEngine
@@ -99,15 +100,12 @@ class ReviewPullRequestEndToEnd(unittest.IsolatedAsyncioTestCase):
                   ToolRoute("jira", "jira-child", "read_ticket", "jira__read_ticket"))
         self.projects = {"orders": ProjectConfig("orders", ("dev",), "dev")}
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), projects=self.projects, kb_root=KB_ROOT)
-        (root / "contracts" / "pr-child").mkdir(parents=True)  # the PR child's kept manifest says which tools refresh its cache
-        (root / "contracts" / "pr-child" / "manifest.json").write_text(
-            (CONTRACTS_ROOT / "mcp-pr-companion" / "manifest.json").read_text(encoding="utf-8"), encoding="utf-8")
-        self.runtime.protocol_probe.contracts_root = root / "contracts"
         self.pr, self.jira = RecordingChild(DIFF), RecordingChild("AB-123: cap the refund at the paid amount")
-        self.runtime.child_connected("pr-child", self.pr, {
+        connect(self.runtime, "pr-child", self.pr, {
             "list_synced_prs": tool("list_synced_prs", read_only=True), "get_pr_file_changes": tool("get_pr_file_changes", read_only=False),
-            "get_pr_context_pack": tool("get_pr_context_pack", read_only=False), "post_comment": tool("post_comment", read_only=False)})
-        self.runtime.child_connected("jira-child", self.jira, {"read_ticket": tool("read_ticket", read_only=True)})
+            "get_pr_context_pack": tool("get_pr_context_pack", read_only=False), "post_comment": tool("post_comment", read_only=False)},
+            fixture_manifest("mcp-pr-companion"))  # the PR child's manifest says which tools refresh its cache
+        connect(self.runtime, "jira-child", self.jira, {"read_ticket": tool("read_ticket", read_only=True)})
         self.store = JobStore(root / "jobs.sqlite3", protector=FakeProtector(), clock=Clock())
         self.addCleanup(self.store.close)
         self.order: list[str] = []

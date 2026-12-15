@@ -12,7 +12,7 @@ from mcp.types import Tool
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
-from batonworks.core.settings import PolicySettings, Settings
+from batonworks.core.settings import ChildrenSettings, PolicySettings, Settings
 
 ALPHA = "alpha-server"
 COUNT = Tool(name="count", inputSchema={"type": "object"}, annotations={"readOnlyHint": True})
@@ -28,7 +28,7 @@ class ChildLifecycleTest(unittest.TestCase):
         self.addCleanup(self.audit.close)
         child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
         config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
-        self.runtime = HubRuntime(config, self.audit, Settings(policy=PolicySettings(mode="off")))
+        self.runtime = HubRuntime(config, self.audit, Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy")))
         self.addCleanup(self.runtime.events.close)
         self.session = SimpleNamespace(name="fake-session")
 
@@ -76,7 +76,7 @@ class ChildHotToggleTest(unittest.IsolatedAsyncioTestCase):
                 child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
                 enabled_cfg = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
                 disabled_cfg = HubConfig(root / "hub.json", {}, (), unavailable={ALPHA: "disabled"})
-                runtime = HubRuntime(enabled_cfg, audit, Settings(policy=PolicySettings(mode="off")))
+                runtime = HubRuntime(enabled_cfg, audit, Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy")))
                 runtime.child_log_dir = root / "children"
 
                 fake_client = SimpleNamespace(
@@ -130,7 +130,7 @@ class ReloadWindowTest(unittest.IsolatedAsyncioTestCase):
             try:
                 child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
                 config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
-                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off")))
+                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy")))
                 runtime.child_log_dir = root / "children"
                 runtime.child_connected(ALPHA, SimpleNamespace(), {"count": COUNT})
                 hold = asyncio.Event()
@@ -163,7 +163,7 @@ class ReloadWindowTest(unittest.IsolatedAsyncioTestCase):
                 child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
                 config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
                 disabled = HubConfig(root / "hub.json", {}, ())
-                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off")))
+                runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy")))
                 runtime.child_log_dir = root / "children"
                 runtime.child_connected(ALPHA, SimpleNamespace(), {"count": COUNT})
                 # The reload's own state between swapping the config and rebuilding the routes.

@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.results.full_results import FullResultStore
 from batonworks.hub.server import FULL_RESULT_TOOL, HubRuntime
@@ -190,7 +191,7 @@ class FullResultPlanRuleTest(unittest.IsolatedAsyncioTestCase):
         self.audit = MagicMock()
         settings = Settings(policy=PolicySettings(mode=self.mode, confirm_playbook="off"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, settings)
-        self.runtime.child_connected("logs-child", _EchoClient(), {
+        connect(self.runtime, "logs-child", _EchoClient(), {
             "query": Tool(name="query", input_schema={"type": "object"}, annotations={"readOnlyHint": True}),
         })
         self.runtime.full_results = FullResultStore(max_entries=10, ttl_seconds=60.0)

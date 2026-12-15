@@ -19,6 +19,7 @@ from batonworks.hub.children.child_logs import CappedLog
 from batonworks.hub.children.children import CONNECTED, Backoff, ChildSupervisor, open_stdio_client
 from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
+from batonworks.core.settings import ChildrenSettings, Settings
 
 FAKE_CHILD = HUB_ROOT / "tests" / "fake_stdio_child.py"
 FAST = Backoff(initial=0.05, maximum=0.2)
@@ -95,7 +96,7 @@ class SupervisedChildTest(unittest.IsolatedAsyncioTestCase):
             self.tmp / "hub.json", {server.server_id: server for server in servers},
             tuple(route(server.server_id) for server in servers),
         )
-        runtime = HubRuntime(config, self.audit)
+        runtime = HubRuntime(config, self.audit, Settings(children=ChildrenSettings(protocol_mode="legacy")))  # an outside server: no BCP
         runtime.child_backoff = backoff
         runtime.child_log_dir = self.tmp / "children"
         if opener is not None:

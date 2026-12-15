@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.settings import KbSettings, PolicySettings, Settings
 from batonworks.hub.kb import READ_TOOL, SEARCH_TOOL, KnowledgeBase
@@ -208,7 +209,7 @@ class KbThroughTheHubTest(KbFixture):
         settings = Settings(policy=PolicySettings(mode="enforce", confirm_playbook="off"))
         self.make_kb()  # writes the fixture files under self.root
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, settings, kb_root=self.root)
-        self.runtime.child_connected("logs-child", _EchoClient(), {
+        connect(self.runtime, "logs-child", _EchoClient(), {
             "query": Tool(name="query", input_schema={"type": "object"}, annotations={"readOnlyHint": True}),
         })
 

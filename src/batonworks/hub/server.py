@@ -137,7 +137,7 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
         audit_path = getattr(audit, "path", None)
         self.child_log_dir: Path = (audit_path.parent if isinstance(audit_path, Path) else default_log_dir()) / "children"
         self.supervisors: dict[str, ChildSupervisor] = {}
-        self.config_sources = ConfigSources(audit, settings.children.config_status_timeout_seconds)
+        self.config_sources = ConfigSources(audit)
         self._setup_protocol()
         self._discovered: dict[str, dict[str, Tool]] = {}
         self._child_slots: dict[str, asyncio.Semaphore] = {}  # per child: calls running at once (children.maxConcurrentCalls)
@@ -327,12 +327,12 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
     def config_incomplete(self) -> dict[str, list[str]]:
         """Children that started with required settings still empty: key paths only, never values.
 
-        A group the child reports as set through `config_status` (for example from its own local files) is left out.
+        A group the child reports as set through `baton_health` (for example from its own local files) is left out.
         """
         return gaps_after_reports(self.config.incomplete, self.config.incomplete_groups, self.config_sources.reports())
 
     def config_source_reports(self) -> dict[str, dict[str, str]]:
-        """Each connected child's `config_status` report: group ids and source words only."""
+        """Each connected child's `baton_health` report: group ids and source words only."""
         return self.config_sources.reports()
 
     def child_states(self) -> dict[str, str]:

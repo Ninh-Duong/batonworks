@@ -1,4 +1,4 @@
-"""config_sources: a child's own `config_status` report clears required-settings gaps it covers."""
+"""config_sources: the groups of a child's own `baton_health` report clear required-settings gaps they cover."""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -16,7 +16,8 @@ from batonworks.core import child_requirements as req
 from batonworks.hub import hub_settings
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerSwitch
-from batonworks.hub.children.config_sources import CONFIG_STATUS_TOOL, ConfigSources, gaps_after_reports
+from batonworks.core.settings import ChildrenSettings, Settings
+from batonworks.hub.children.config_sources import ConfigSources, gaps_after_reports
 from batonworks.hub.admin.api import DashboardHandlers
 from batonworks.hub.admin.settings_api import SettingsHandlers, settings_payload
 from batonworks.hub.server import HubRuntime
@@ -25,22 +26,20 @@ LOGIN = req.MissingGroup("mssql_login", ("mssql.server", "mssql.password"))
 UNNAMED = req.MissingGroup(None, ("x.one",))
 
 
-def text_result(payload: object, *, is_error: bool = False) -> CallToolResult:
-    return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], is_error=is_error)
+MANIFEST = {"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "data", "tools": {"run": {"kind": "read"}}}
+TOOLS = {name: Tool(name=name, input_schema={"type": "object"}, annotations={"readOnlyHint": True})
+         for name in ("run", "baton_describe", "baton_health", "baton_fetch")}
 
 
-class ConfigSourcesFakeClient:
-    def __init__(self, result: object = None, *, delay: float = 0.0, error: Exception | None = None) -> None:
-        self.result, self.delay, self.error = result, delay, error
-        self.calls: list[tuple[str, dict]] = []
+class BcpChild:
+    """A compliant child whose `baton_health` reports these groups."""
 
-    async def call_tool(self, name: str, arguments: dict) -> object:
-        self.calls.append((name, arguments))
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        if self.error is not None:
-            raise self.error
-        return self.result
+    def __init__(self, groups: dict[str, str]) -> None:
+        self.health = {"schema": "batonworks.health/v1", "status": "ok", "groups": groups, "upstream": "skipped"}
+
+    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        payload = {"baton_describe": MANIFEST, "baton_health": self.health}[name]
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], structured_content=payload)
 
 
 class AuditCase(unittest.IsolatedAsyncioTestCase):
@@ -58,56 +57,14 @@ class AuditCase(unittest.IsolatedAsyncioTestCase):
         return [event for event in map(json.loads, lines) if event.get("event") == "child_config_status"]
 
 
-class ProbeTest(AuditCase):
-    async def probe(self, client: ConfigSourcesFakeClient, tools: object = (CONFIG_STATUS_TOOL,), timeout: float = 1.0) -> ConfigSources:
-        sources = ConfigSources(self.audit, timeout)
-        await sources.probe("child", client, tools)
-        return sources
-
-    async def test_a_text_report_is_stored_and_audited_by_names_only(self) -> None:
-        client = ConfigSourcesFakeClient(text_result({"groups": {"mssql_login": "local"}}))
-        sources = await self.probe(client)
-        self.assertEqual(client.calls, [(CONFIG_STATUS_TOOL, {})])
+class RecordTest(AuditCase):
+    def test_a_report_is_stored_and_audited_by_names_only_and_forget_drops_it(self) -> None:
+        sources = ConfigSources(self.audit)
+        sources.record("child", {"mssql_login": "local"})
         self.assertEqual(sources.report("child"), {"mssql_login": "local"})
-        self.assertEqual(self.events()[0]["groups"], {"mssql_login": "local"})
-        self.assertTrue(self.events()[0]["ok"])
-
-    async def test_structured_content_wins_over_text(self) -> None:
-        result = CallToolResult(content=[TextContent(type="text", text="not json")],
-                                structured_content={"groups": {"bitbucket": "env"}})
-        self.assertEqual((await self.probe(ConfigSourcesFakeClient(result))).reports(), {"child": {"bitbucket": "env"}})
-
-    async def test_a_child_without_the_tool_is_not_called(self) -> None:
-        client = ConfigSourcesFakeClient(text_result({"groups": {"a": "local"}}))
-        sources = await self.probe(client, tools=("other_tool",))
-        self.assertEqual((client.calls, sources.reports(), self.events()), ([], {}, []))
-
-    async def test_failures_keep_no_report_and_name_the_error_type(self) -> None:
-        cases = {
-            "timeout": ConfigSourcesFakeClient(text_result({"groups": {}}), delay=0.5),
-            "RuntimeError": ConfigSourcesFakeClient(error=RuntimeError("boom secret")),
-            "invalid_result": ConfigSourcesFakeClient(text_result({"groups": {"a": "local"}}, is_error=True)),
-        }
-        for error_type, client in cases.items():
-            sources = await self.probe(client, timeout=0.05)
-            self.assertEqual(sources.reports(), {}, error_type)
-        self.assertEqual([event["error_type"] for event in self.events()], list(cases))
-        self.assertNotIn("boom secret", (Path(self.tmp.name) / "audit.jsonl").read_text(encoding="utf-8"))
-
-    async def test_bad_shapes_are_refused(self) -> None:
-        for payload in ([], {"groups": []}, {"groups": {"a": "somewhere"}}, {"groups": {"Bad-Id": "local"}}):
-            self.assertEqual((await self.probe(ConfigSourcesFakeClient(text_result(payload)))).reports(), {}, payload)
-        no_text = CallToolResult(content=[])
-        self.assertEqual((await self.probe(ConfigSourcesFakeClient(no_text))).reports(), {})
-        broken = CallToolResult(content=[TextContent(type="text", text="{")])
-        self.assertEqual((await self.probe(ConfigSourcesFakeClient(broken))).reports(), {})
-
-    async def test_a_reconnect_replaces_the_previous_report(self) -> None:
-        sources = await self.probe(ConfigSourcesFakeClient(text_result({"groups": {"a": "local"}})))
-        await sources.probe("child", ConfigSourcesFakeClient(text_result({"groups": {"a": "unset"}})), (CONFIG_STATUS_TOOL,))
-        self.assertEqual(sources.report("child"), {"a": "unset"})
-        await sources.probe("child", ConfigSourcesFakeClient(), ())
-        self.assertEqual(sources.report("child"), {})
+        self.assertEqual([(e["groups"], e["ok"]) for e in self.events()], [({"mssql_login": "local"}, True)])
+        sources.forget("child")
+        self.assertEqual(sources.reports(), {})
 
 
 class GapsTest(unittest.TestCase):
@@ -127,21 +84,22 @@ class RuntimeTest(AuditCase):
     def runtime(self) -> HubRuntime:
         config = HubConfig(Path(self.tmp.name) / "hub.json", {}, (), incomplete={"sql": LOGIN.keys},
                            incomplete_groups={"sql": (LOGIN,)})
-        return HubRuntime(config, self.audit)
+        return HubRuntime(config, self.audit, Settings(children=ChildrenSettings(protocol_mode="legacy")))
 
-    async def test_a_connected_child_report_clears_its_gap(self) -> None:
+    async def test_a_compliant_child_health_report_clears_its_gap_until_it_reconnects_without_one(self) -> None:
         runtime = self.runtime()
         self.assertEqual(runtime.config_incomplete(), {"sql": list(LOGIN.keys)})
-        client = ConfigSourcesFakeClient(text_result({"groups": {"mssql_login": "local"}}))
         runtime._starting = True  # only the probe matters here, not route registration
-        runtime.child_connected("sql", client, {CONFIG_STATUS_TOOL: SimpleNamespace()})
+        runtime.child_connected("sql", BcpChild({"mssql_login": "local"}), dict(TOOLS))
         await asyncio.gather(*runtime._background)
         self.assertEqual(runtime.config_incomplete(), {})
         self.assertEqual(runtime.config_source_reports(), {"sql": {"mssql_login": "local"}})
+        runtime.child_connected("sql", BcpChild({}), {"run": TOOLS["run"]})  # back as an outside server: no report
+        self.assertEqual(runtime.config_incomplete(), {"sql": list(LOGIN.keys)})
 
     def test_without_an_event_loop_the_file_gaps_stay(self) -> None:
         runtime = self.runtime()
-        runtime._start_protocol("sql", ConfigSourcesFakeClient(), {CONFIG_STATUS_TOOL: SimpleNamespace()})
+        runtime._start_protocol("sql", BcpChild({"mssql_login": "local"}), dict(TOOLS))
         self.assertEqual(runtime.config_incomplete(), {"sql": list(LOGIN.keys)})
 
 

@@ -101,7 +101,7 @@ uv run python scripts/health_check.py --live <id>  # one real configured child, 
 | Case | What it proves |
 |---|---|
 | H1 | The Hub serves while a child hangs on initialize; the other children connect. |
-| H2 | Child states and protocol states (`legacy`, `compliant`, `rejected`; the template child is `compliant`): only connected, accepted children's tools are routed, and a compliant child's tool carries its meaning in `_meta`. |
+| H2 | Child states and protocol states (`legacy` for the plain fake children, which run as outside servers under `children.protocolMode` `legacy`; `compliant`; `rejected`; the template child is `compliant`): only connected, accepted children's tools are routed, and a compliant child's tool carries its meaning in `_meta`. |
 | H3 | A plan and a read succeed; an undeclared write is refused with `Policy:`; a declared write runs. |
 | H4 | A batch of 8 reads on one slow child takes about two waves of its slowest call: parallel, and the per-child cap (`children.maxConcurrentCalls`) holds. |
 | H5 | No stall: while one call is slow and another hangs, `hub__status` answers in under 500 ms (median of three), another call runs, and the hung call ends at the child's `timeoutSeconds`. |

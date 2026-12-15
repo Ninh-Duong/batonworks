@@ -15,7 +15,7 @@ from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.events import HubEvents
 from batonworks.hub.server import HubRuntime
-from batonworks.core.settings import ProtocolSettings, Settings
+from batonworks.core.settings import ChildrenSettings, ProtocolSettings, Settings
 
 DEBOUNCE_SECONDS = 0.01
 READ = ToolRoute("feature", "child", "read", "child__read")
@@ -56,7 +56,7 @@ class BurstAuditTest(unittest.IsolatedAsyncioTestCase):
         audit = AuditLog(root / "audit.jsonl")
         self.addCleanup(audit.close)
         child = ServerConfig("child", "python", (), root, {}, (), timeout_seconds=60.0)
-        settings = Settings(protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
+        settings = Settings(children=ChildrenSettings(protocol_mode="legacy"), protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
         runtime = HubRuntime(HubConfig(root / "hub.json", {"child": child}, (READ, EXTRA)), audit, settings)
         self.addCleanup(runtime.events.close)
         runtime.events.prime(runtime._register_routes())

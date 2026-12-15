@@ -11,6 +11,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.settings import PolicySettings, Settings
@@ -66,7 +67,7 @@ class FullResultsFetchTest(unittest.IsolatedAsyncioTestCase):
         runtime = HubRuntime(config, self.audit, Settings(policy=PolicySettings(mode="off")))
         runtime._starting = False
         runtime.full_results = FullResultStore(16, 600.0)
-        runtime.child_connected("child", child, dict(child.tools))
+        connect(runtime, "child", child, dict(child.tools))
         await asyncio.gather(*list(runtime._background))
         return runtime
 

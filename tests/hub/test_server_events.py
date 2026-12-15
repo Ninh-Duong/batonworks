@@ -17,7 +17,7 @@ from mcp.types import Tool, ToolListChangedNotification
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
-from batonworks.core.settings import ProtocolSettings, Settings
+from batonworks.core.settings import ChildrenSettings, ProtocolSettings, Settings
 
 READ = ToolRoute("feature", "child", "read", "child__read")
 EXTRA = ToolRoute("feature", "child", "extra", "child__extra")
@@ -35,7 +35,7 @@ class ToolChangeAnnouncementTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.audit.close)
         child = ServerConfig("child", "python", (), self.root, {}, (), timeout_seconds=60.0)
         config = HubConfig(self.root / "hub.json", {"child": child}, (READ, EXTRA))
-        settings = Settings(protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
+        settings = Settings(children=ChildrenSettings(protocol_mode="legacy"), protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
         self.runtime = HubRuntime(config, self.audit, settings)
         self.client = object()
 
@@ -121,7 +121,7 @@ class ChildSentChangeTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.audit.close)
         child = ServerConfig("child", "python", (), self.root, {}, (), timeout_seconds=60.0)
         config = HubConfig(self.root / "hub.json", {"child": child}, (READ, EXTRA))
-        settings = Settings(protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
+        settings = Settings(children=ChildrenSettings(protocol_mode="legacy"), protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS))
         self.runtime = HubRuntime(config, self.audit, settings)
         self.runtime.child_log_dir = self.root / "children"
         self.fake = EventsFakeChild()

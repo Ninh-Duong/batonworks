@@ -170,15 +170,18 @@ def _extract_paths(data: dict[str, Any], max_items: int, max_chars: int) -> tupl
     return tuple(dict.fromkeys(p for p in raw if isinstance(p, str) and len(p) <= max_chars and safe_path(p)))[:max_items]
 
 
-# A line of a `legacy_parser: callers_tree` text tree ends a node with `path:start-end`. Only a tool that declares that
-# parser unlocks reads from its tree (SRC-R01); a trace tree has the same shape and unlocks nothing.
-_TREE_PATH = re.compile(r"\s(\S+):\d+-\d+(?=\s|$)", re.M)
+# A `file` evidence ref is `<project>:<path>`, with an optional `:<line>` or `:<start>-<end>` (docs/child-protocol.md).
+_FILE_REF = re.compile(r"[^:]+:(.+?)(?::\d+(?:-\d+)?)?")
 
 
-def tree_paths(result: Any, max_items: int, max_chars: int) -> tuple[str, ...]:
-    text = "\n".join(getattr(block, "text", "") for block in getattr(result, "content", ()) or ())
-    found = (p for p in _TREE_PATH.findall(text) if len(p) <= max_chars and safe_path(p))
-    return tuple(dict.fromkeys(found))[:max_items]
+def evidence_paths(result: Any, max_items: int, max_chars: int) -> tuple[str, ...]:
+    """The paths of the `file` evidence in a result's envelope. Only a tool that declares `unlocks: file_path` calls
+    this (SRC-R01): a trace names files too, and unlocks nothing."""
+    envelope = getattr(result, "structured_content", None)
+    items = envelope.get("evidence") if is_envelope(envelope) else None
+    refs = (item.get("ref") for item in items or () if isinstance(item, dict) and item.get("type") == "file")
+    found = (m[1] for ref in refs if isinstance(ref, str) and (m := _FILE_REF.fullmatch(ref)))
+    return tuple(dict.fromkeys(p for p in found if len(p) <= max_chars and safe_path(p)))[:max_items]
 
 
 def result_observations(result: Any, max_items: int, max_chars: int) -> dict[str, Any]:

@@ -254,8 +254,13 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         await self.report(pid, "source_found", ref)
         self.data(path="api/orders.py", content="...")
         self.receipt(await self.tool(pid, "source__read", project="orders", path="api/orders.py"))
-        self.client.result = CallToolResult(content=[TextContent(
-            type="text", text="symbol: Repo.save\n\nRepo.save  lib/repo.py:9-12\n└─ L4 Orders.Create  api/orders.py:3-8\n")])
+        files = [{"id": "F1", "type": "file", "ref": "orders:lib/repo.py:9-12"}, {"id": "F2", "type": "file", "ref": "orders:other.py:1-2"}]
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Repo.save  lib/repo.py:9-12\n")],
+                                            structured_content={"schema": "batonworks.result/v1", "status": "ok", "evidence": files[1:]})
+        self.receipt(await self.tool(pid, "source__trace", project="orders", symbol="Repo.save"))
+        self.assertTrue((await self.tool(pid, "source__read", project="orders", path="other.py")).is_error, "a trace unlocks nothing")
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Repo.save  lib/repo.py:9-12\n")],
+                                            structured_content={"schema": "batonworks.result/v1", "status": "ok", "evidence": files[:1]})
         self.receipt(await self.tool(pid, "source__callers", project="orders", symbol="Repo.save"))
         self.data(path="lib/repo.py", content="...")
         self.receipt(await self.tool(pid, "source__read", project="orders", path="lib/repo.py"))

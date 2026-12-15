@@ -14,6 +14,7 @@ from typing import Any
 
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect
 from batonworks.agents.roster import load_roster
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
@@ -98,8 +99,8 @@ class AnalyzeTicketEndToEnd(unittest.IsolatedAsyncioTestCase):
                                   kb_root=root / "kb")
         self.jira, self.source = RecordingChild("AB-123: cap retries at 3 (acceptance: at most 3)"), RecordingChild("core.py:10 retry loop")
         read_only = {"readOnlyHint": True}
-        self.runtime.child_connected("jira-child", self.jira, {"read_ticket": Tool(name="read_ticket", input_schema={"type": "object"}, annotations=read_only)})
-        self.runtime.child_connected("source-child", self.source, {"search": Tool(name="search", input_schema={"type": "object"}, annotations=read_only)})
+        connect(self.runtime, "jira-child", self.jira, {"read_ticket": Tool(name="read_ticket", input_schema={"type": "object"}, annotations=read_only)})
+        connect(self.runtime, "source-child", self.source, {"search": Tool(name="search", input_schema={"type": "object"}, annotations=read_only)})
         self.store = JobStore(root / "jobs.sqlite3", protector=FakeProtector(), clock=Clock())
         self.addCleanup(self.store.close)
         self.models = {

@@ -9,6 +9,7 @@ from pathlib import Path
 from mcp import Client
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
@@ -37,8 +38,8 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
                   ToolRoute("jira", "jira-child", "sync", "jira__sync"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), kb_root=root / "kb")
         self.logs, self.jira = RecordingChild("log rows"), RecordingChild("ticket text")
-        self.runtime.child_connected("logs-child", self.logs, {"query": _read_only("query")})
-        self.runtime.child_connected("jira-child", self.jira, {
+        connect(self.runtime, "logs-child", self.logs, {"query": _read_only("query")})
+        connect(self.runtime, "jira-child", self.jira, {
             "read": _read_only("read"),
             "sync": Tool(name="sync", input_schema={"type": "object"}, annotations={"readOnlyHint": False}),
         })
@@ -98,13 +99,9 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.jira.calls, [("sync", {})])
 
     async def test_refresh_caches_declares_the_familys_cache_refreshes_only(self) -> None:
-        kept = Path(self.audit_path).parent / "contracts" / "jira-child"
-        kept.mkdir(parents=True)
-        (kept / "manifest.json").write_text(json.dumps({"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "tickets",
-                                                        "tools": {"read": {"kind": "read"},
-                                                                  "sync": {"kind": "cache_sync", "writes": "local_cache"}}}))
-        self.runtime.protocol_probe.contracts_root = kept.parent
-        self.runtime.child_connected("jira-child", self.jira, dict(self.runtime._discovered["jira-child"]))
+        manifest = {"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "tickets",
+                    "tools": {"read": {"kind": "read"}, "sync": {"kind": "cache_sync", "writes": "local_cache"}}}
+        connect(self.runtime, "jira-child", self.jira, dict(self.runtime._discovered["jira-child"]), manifest)
         async with self.sessions.open("run_1", "ticket") as hub:
             await hub.plan("read the ticket", families=["jira"], steps=["jira__read"], refresh_caches=True)
             allowed = await hub.call("jira__sync", {})

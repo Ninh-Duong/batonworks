@@ -32,7 +32,7 @@ from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.http import create_http_app
 from batonworks.flow.flow_tools import FlowTools
 from batonworks.hub.server import HubRuntime, create_mcp_server
-from batonworks.core.settings import PolicySettings, ProtocolSettings, Settings
+from batonworks.core.settings import ChildrenSettings, PolicySettings, ProtocolSettings, Settings
 
 BASELINE_DIR = HUB_ROOT / "tests" / "contract_baseline"
 ALPHA = "alpha-server"
@@ -71,7 +71,8 @@ def _build_runtime(root: Path) -> tuple[HubRuntime, AuditLog]:
     audit = AuditLog(root / "audit.jsonl")
     child = ServerConfig(ALPHA, "python", (), root, {}, (), timeout_seconds=60.0)
     config = HubConfig(root / "hub.json", {ALPHA: child}, (ROUTE,))
-    settings = Settings(policy=PolicySettings(mode="off"), protocol=ProtocolSettings(list_changed_debounce_seconds=0.01))
+    settings = Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy"),  # an outside server
+                        protocol=ProtocolSettings(list_changed_debounce_seconds=0.01))
     runtime = HubRuntime(config, audit, settings)
     runtime.enable_core_condenser()
     runtime.child_log_dir = root / "children"

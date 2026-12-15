@@ -11,6 +11,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
@@ -64,7 +65,7 @@ class ProgressRelayTest(unittest.IsolatedAsyncioTestCase):
         self.ctx = SimpleNamespace(request_id=7, session=self.session)
 
     def connect(self, child: _ProgressChild) -> None:
-        self.runtime.child_connected("child", child, {"read": TOOL})
+        connect(self.runtime, "child", child, {"read": TOOL})
 
     def params(self, meta: dict[str, Any] | None) -> CallToolRequestParams:
         raw: dict[str, Any] = {"name": "child__read", "arguments": {}}

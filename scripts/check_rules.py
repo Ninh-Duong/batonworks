@@ -5,8 +5,7 @@
 - a rule ID named in a playbook, a skill or a report standard exists;
 - no rule sentence of eight words or more is copied into a playbook, a skill or a report standard;
 - playbook and skill prose does not state a number that a child or a setting owns;
-- the common block of `docs/client-rules.md` equals `rules/common.md` (`--write` refreshes it);
-- every default child's legacy `contracts/<server-id>/manifest.json` validates and describes exactly its allowlisted tools (spec 016).
+- the common block of `docs/client-rules.md` equals `rules/common.md` (`--write` refreshes it).
 
 Exit code 1 and one line per problem; the last line is `rules_check=PASS` or `rules_check=FAIL`. `scripts/package_qc.py` runs it.
 """
@@ -17,7 +16,6 @@ import re
 import sys
 from pathlib import Path
 
-from batonworks.core.child_protocol import validate_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 # The ID prefix of each child's rules; a new child adds its own here (rules/README.md).
@@ -173,38 +171,9 @@ def check_layout(root: Path) -> list[str]:
     return problems
 
 
-def _manifest_problems(where: str, payload: object, allowed: set[str]) -> list[str]:
-    if validate_payload("describe", payload):
-        return [f"{where} is invalid: run it through docs/child-protocol.md"]
-    tools = payload["tools"]
-    problems = [f"{where} does not describe {name}" for name in sorted(allowed - set(tools))]
-    problems += [f"{where} describes {name}, which is not allowlisted" for name in sorted(set(tools) - allowed)]
-    return problems + [f"{where}: {name} syncs with {meaning['cache']['sync_tool']}, which it does not describe"
-                       for name, meaning in tools.items() if meaning.get("cache", {}).get("sync_tool", name) not in tools]
-
-
-def check_manifests(root: Path) -> list[str]:
-    """Every default child's legacy manifest is valid and matches its allowlist in `config/hub.example.json`."""
-    config = root / "config" / "hub.example.json"
-    data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
-    tools = [tool for feature in data.get("features", {}).values() for tool in feature.get("tools", [])]
-    problems: list[str] = []
-    for server_id in data.get("servers", {}):
-        where, path = f"contracts/{server_id}/manifest.json", root / "contracts" / server_id / "manifest.json"
-        if not path.is_file():
-            problems.append(f"{where} is missing")
-            continue
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            payload = None
-        problems += _manifest_problems(where, payload, {tool["name"] for tool in tools if tool.get("server") == server_id})
-    return problems
-
-
 def all_problems(root: Path = ROOT) -> list[str]:
     rules, problems = load_rules(root)
-    return [*problems, *check_layout(root), *check_manifests(root), *check_references(root, rules), *check_copies(root, rules), *check_numbers(root),
+    return [*problems, *check_layout(root), *check_references(root, rules), *check_copies(root, rules), *check_numbers(root),
             *check_common_block(root)]
 
 

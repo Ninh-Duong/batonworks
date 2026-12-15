@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.results.full_results import FullResultStore
@@ -37,8 +38,8 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
         }
         config = HubConfig(root / "hub.json", servers, (ZETA, BETA, ALPHA))
         self.runtime = HubRuntime(config, self.audit, Settings())
-        self.runtime.child_connected("alpha-server", object(), {"zeta": _tool("zeta"), "alpha": _tool("alpha")})
-        self.runtime.child_connected("beta-server", object(), {"beta": _tool("beta")})
+        connect(self.runtime, "alpha-server", object(), {"zeta": _tool("zeta"), "alpha": _tool("alpha")})
+        connect(self.runtime, "beta-server", object(), {"beta": _tool("beta")})
 
     def names(self, tools: list[Tool]) -> list[str]:
         return [tool.name for tool in tools]
@@ -83,8 +84,8 @@ class ToolListOrderTest(unittest.IsolatedAsyncioTestCase):
             policy=PolicySettings(mode="enforce", confirm_playbook="off", confirm_execution="off"),
         )
         runtime = HubRuntime(self.runtime.config, self.audit, settings)
-        runtime.child_connected("alpha-server", object(), {"zeta": _tool("zeta"), "alpha": _tool("alpha")})
-        runtime.child_connected("beta-server", object(), {"beta": _tool("beta")})
+        connect(runtime, "alpha-server", object(), {"zeta": _tool("zeta"), "alpha": _tool("alpha")})
+        connect(runtime, "beta-server", object(), {"beta": _tool("beta")})
         self.addCleanup(runtime.events.close)
 
         before = [t.name for t in (await runtime.list_tools(SimpleNamespace(request_id=1), None)).tools]

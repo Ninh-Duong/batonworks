@@ -93,18 +93,15 @@ class CheckRulesTest(unittest.TestCase):
         self.rules.write_common_block(self.root)
         self.assertEqual(self.problems(), [])
 
-    def test_a_child_folder_without_its_four_files_or_its_prefix_fails(self) -> None:
+    def test_a_child_folder_without_its_files_or_its_prefix_fails(self) -> None:
         self.write("config/hub.example.json", '{"servers": {"mcp-server-logs": {}, "mcp-new": {}}}')
         self.assertProblem("contracts/mcp-server-logs/skills.md is missing")
-        self.assertProblem("contracts/mcp-server-logs/manifest.json is missing")
         self.assertProblem("mcp-new has no ID prefix")
         self.assertProblem("contracts/mcp-new/rules.md is missing")
         self.write("config/hub.example.json", '{"servers": {"mcp-server-logs": {}}, "features": {"logs": {"tools": '
                                               '[{"server": "mcp-server-logs", "name": "query_logs"}]}}}')
         self.write("contracts/mcp-server-logs/skills.md", "# Skills\n")
         self.write("contracts/mcp-server-logs/setup.md", "# Setup\n")
-        self.write("contracts/mcp-server-logs/manifest.json", '{"schema": "batonworks.describe/v1", "protocol": "1.0", '
-                                                              '"domain": "logs", "tools": {"query_logs": {"kind": "search"}}}')
         self.assertEqual(self.problems(), [])
 
 

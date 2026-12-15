@@ -17,6 +17,7 @@ from typing import Any
 
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect
 from batonworks.app.flow_wiring import build_flow
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import KB_ROOT, HubConfig, ServerConfig, ToolRoute
@@ -96,9 +97,9 @@ class JobCase(unittest.IsolatedAsyncioTestCase):
         self.logs, self.source, self.jira = RecordingChild("500 on /orders at 10:01"), RecordingChild("core.py:10 retry loop"), RecordingChild("EX-9: cap retries")
         read_only = {"readOnlyHint": True}
         schema = {"type": "object"}
-        self.runtime.child_connected("logs-child", self.logs, {"search_openobserve_logs": Tool(name="search_openobserve_logs", input_schema=schema, annotations=read_only)})
-        self.runtime.child_connected("source-child", self.source, {"search": Tool(name="search", input_schema=schema, annotations=read_only)})
-        self.runtime.child_connected("jira-child", self.jira, {"read_ticket": Tool(name="read_ticket", input_schema=schema, annotations=read_only)})
+        connect(self.runtime, "logs-child", self.logs, {"search_openobserve_logs": Tool(name="search_openobserve_logs", input_schema=schema, annotations=read_only)})
+        connect(self.runtime, "source-child", self.source, {"search": Tool(name="search", input_schema=schema, annotations=read_only)})
+        connect(self.runtime, "jira-child", self.jira, {"read_ticket": Tool(name="read_ticket", input_schema=schema, annotations=read_only)})
         self.store = JobStore(root / "jobs.sqlite3", protector=FakeProtector(), clock=Clock())
         self.addCleanup(self.store.close)
         self.release = asyncio.Event()

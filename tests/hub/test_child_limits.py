@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
 import tempfile
 import unittest
@@ -12,6 +11,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.settings import ChildrenSettings, PolicySettings, Settings
 from batonworks.hub.server import HubRuntime
@@ -59,14 +59,11 @@ class LimitCase(unittest.IsolatedAsyncioTestCase):
                             children=ChildrenSettings(max_concurrent_calls=self.limit, probe_timeout_seconds=self.probe))
         self.audit = MagicMock()
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, settings)
-        kept = root / "contracts" / "sql-child"  # its manifest declares check_connection a check: the probe timeout applies
-        kept.mkdir(parents=True)
-        (kept / "manifest.json").write_text(json.dumps({"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "data",
-                                                        "tools": {"check_connection": {"kind": "check"}}}), encoding="utf-8")
-        self.runtime.protocol_probe.contracts_root = root / "contracts"
         self.logs, self.sql = GatedClient(), GatedClient()
-        self.runtime.child_connected("logs-child", self.logs, {"work": read_only("work")})
-        self.runtime.child_connected("sql-child", self.sql, {"check_connection": read_only("check_connection")})
+        connect(self.runtime, "logs-child", self.logs, {"work": read_only("work")})
+        manifest = {"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "data",  # a check: the probe timeout applies
+                    "tools": {"check_connection": {"kind": "check"}}}
+        connect(self.runtime, "sql-child", self.sql, {"check_connection": read_only("check_connection")}, manifest)
 
     def work(self, n: int) -> asyncio.Task:
         return asyncio.create_task(self.runtime.call_child_tool("logs__work", {"n": n}, request_id=f"r{n}"))

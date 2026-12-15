@@ -12,6 +12,7 @@ from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.agents.roster import AgentSpec
 from batonworks.agents.test_agent import (
     MAX_FILES, MAX_TOTAL_CHARS, TestAgentFailed, TestFiles, TestTask, build_test_request, run_test_agent,
@@ -197,7 +198,7 @@ class DeniedCallAuditTest(unittest.IsolatedAsyncioTestCase):
         runtime = HubRuntime(HubConfig(root / "hub.json", servers, (ToolRoute("source", "source-child", "read", "source__read"),)),
                              audit, Settings(), kb_root=root / "kb")
         child = _Child()
-        runtime.child_connected("source-child", child, {"read": Tool(name="read", input_schema={"type": "object"},
+        connect(runtime, "source-child", child, {"read": Tool(name="read", input_schema={"type": "object"},
                                                                      annotations={"readOnlyHint": True})})
         provider = Provider(ModelTurn("", (ModelToolCall("c1", "source__read", {"path": "src/orders.py"}),)), ModelTurn(answer(FILE)))
         async with HubSessions(runtime, create_mcp_server(runtime)).open("run_7", "test") as hub:

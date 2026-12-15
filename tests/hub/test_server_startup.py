@@ -38,7 +38,7 @@ class StartupWaitTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.audit.close)
         child = ServerConfig("slow", "python", (), root, {}, (), timeout_seconds=60.0)
         config = HubConfig(root / "hub.json", {"slow": child}, (SLOW_ROUTE,))
-        settings = Settings(children=ChildrenSettings(startup_wait_seconds=STARTUP_WAIT_SECONDS))
+        settings = Settings(children=ChildrenSettings(startup_wait_seconds=STARTUP_WAIT_SECONDS, protocol_mode="legacy"))
         self.runtime = HubRuntime(config, self.audit, settings)
         self.runtime.child_log_dir = root / "children"
         self.runtime.child_opener = self.opener

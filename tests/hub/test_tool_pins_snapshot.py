@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from mcp.types import Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
@@ -98,8 +99,8 @@ class SaveOrderTest(unittest.IsolatedAsyncioTestCase):
         gate = threading.Event()
         store = _FirstWriteGatedStore(root / "tool_pins.json", gate)
         runtime.pins = store
-        runtime.child_connected("child", object(), {"alpha": TOOL_A})
-        runtime.child_connected("child", object(), {"alpha": TOOL_A, "beta": TOOL_B})
+        connect(runtime, "child", object(), {"alpha": TOOL_A})
+        connect(runtime, "child", object(), {"alpha": TOOL_A, "beta": TOOL_B})
         await asyncio.sleep(0.2)  # the second save must wait behind the first one, which is held at the gate
         self.assertEqual(store.written, [])
         gate.set()
@@ -126,7 +127,7 @@ class SaveErrorTest(unittest.IsolatedAsyncioTestCase):
         secret_text = "disk full, marker abc123"
         with self.assertLogs("batonworks.hub.server", level="WARNING") as logs, \
                 _failing_replace(OSError(secret_text)):
-            runtime.child_connected("child", object(), {"alpha": TOOL_A})
+            connect(runtime, "child", object(), {"alpha": TOOL_A})
             for _ in range(100):
                 if logs.records:
                     break

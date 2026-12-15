@@ -1,4 +1,4 @@
-"""The Batonworks Child Protocol probe (spec 016, FR-010 to FR-014, FR-020): first state, describe, fallbacks, audit."""
+"""The Batonworks Child Protocol probe (spec 016, FR-010 to FR-014, FR-020): first state, describe, rejections, audit."""
 from __future__ import annotations
 
 import asyncio
@@ -56,7 +56,6 @@ class ProbeTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.contracts = self.root / "contracts"
         self.audit = AuditLog(self.root / "audit.jsonl")
 
     def tearDown(self) -> None:
@@ -68,14 +67,8 @@ class ProbeTest(unittest.IsolatedAsyncioTestCase):
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
         return [event for event in map(json.loads, lines) if event["event"].startswith(prefix)]
 
-    def keep_legacy(self, server_id: str, payload: object) -> None:
-        (self.contracts / server_id).mkdir(parents=True)
-        (self.contracts / server_id / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
-
-    async def probe(self, child: object, mode: str = "legacy", tools: dict | None = None, timeout: float = 1.0):
-        probe = ProtocolProbe(self.audit, timeout, self.contracts, mode)
-        listed = (TOOLS if isinstance(child, FakeChild) else PLAIN) if tools is None else tools
-        return await probe.probe("child", child, listed, first_state(listed, mode))
+    async def probe(self, child: object, tools: dict | None = None, timeout: float = 1.0):
+        return await ProtocolProbe(self.audit, timeout).probe("child", child, TOOLS if tools is None else tools)
 
     async def test_a_marker_and_a_valid_manifest_make_the_child_compliant(self) -> None:
         child = FakeChild()
@@ -87,23 +80,14 @@ class ProbeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(child.calls, [("baton_describe", {}), ("baton_health", {"check": "config"})])
         self.assertEqual([e["event"] for e in self.events()], ["child.protocol.accepted"])
 
-    async def test_no_marker_is_legacy_or_rejected_by_mode_and_nothing_is_called(self) -> None:
-        legacy, groups = await self.probe(object())
-        self.assertEqual((legacy.state, legacy.manifest, groups), (LEGACY, None, None))
-        rejected, _ = await self.probe(object(), mode="strict")
-        self.assertEqual((rejected.state, rejected.reason), (REJECTED, "not_bcp"))
-        self.assertEqual([e["event"] for e in self.events()], ["child.protocol.accepted", "child.protocol.rejected"])
-
-    async def test_a_legacy_child_gets_its_kept_manifest(self) -> None:
-        self.keep_legacy("child", MANIFEST)
-        state, _ = await self.probe(object())
-        self.assertEqual((state.state, state.manifest.domain), (LEGACY, "items"))
-        self.assertTrue(self.events()[0]["manifest"])
-
-    async def test_an_invalid_kept_manifest_leaves_the_child_legacy_without_one(self) -> None:
-        self.keep_legacy("child", {"schema": "wrong"})
-        state, _ = await self.probe(object())
-        self.assertEqual((state.state, state.reason, state.manifest), (LEGACY, "invalid_legacy_manifest", None))
+    def test_a_state_settled_at_connect_is_audited_without_a_manifest(self) -> None:
+        probe = ProtocolProbe(self.audit, 1.0)
+        probe.audit_first("child", first_state(PLAIN, "strict"), 1)
+        probe.audit_first("outside", first_state(PLAIN, "legacy"), 1)
+        events = self.events()
+        self.assertEqual([(e["event"], e.get("reason"), e.get("state")) for e in events],
+                         [("child.protocol.rejected", "not_bcp", None), ("child.protocol.accepted", None, "legacy")])
+        self.assertFalse(events[1]["manifest"])
 
     async def test_an_invalid_manifest_is_rejected_and_audits_paths_not_values(self) -> None:
         bad = copy.deepcopy(MANIFEST)
@@ -114,12 +98,9 @@ class ProbeTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("token-sk-abcdef", audit_text)
         self.assertIn("tools/read_item/kind", audit_text)
 
-    async def test_a_describe_timeout_falls_back_to_the_kept_manifest_or_rejects(self) -> None:
+    async def test_a_describe_timeout_is_rejected(self) -> None:
         state, _ = await self.probe(FakeChild(delay=5), timeout=0.05)
         self.assertEqual((state.state, state.reason), (REJECTED, "describe_failed"))
-        self.keep_legacy("child", MANIFEST)
-        state, _ = await self.probe(FakeChild(delay=5), timeout=0.05)
-        self.assertEqual((state.state, state.reason), (LEGACY, "describe_failed"))
 
     async def test_a_manifest_tool_the_child_does_not_list_is_rejected(self) -> None:
         tools = {name: tool for name, tool in TOOLS.items() if name != "read_item"}

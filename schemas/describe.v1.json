@@ -40,7 +40,6 @@
           "properties": {"missing_error": {"$ref": "#/$defs/errorKind"}, "sync_tool": {"type": "string"}},
           "additionalProperties": false
         },
-        "legacy_parser": {"enum": ["callers_tree"]},
         "limits": {"type": "object", "properties": {"max_items": {"type": "integer", "minimum": 1}}}
       },
       "allOf": [

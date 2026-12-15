@@ -11,6 +11,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
@@ -50,7 +51,7 @@ class ArgumentCheckTest(unittest.IsolatedAsyncioTestCase):
             protocol=ProtocolSettings(validate_arguments=mode), policy=PolicySettings(mode="off"),
         )
         runtime = HubRuntime(config, self.audit, settings)
-        runtime.child_connected("child", self.child, {"read": TOOL})
+        connect(runtime, "child", self.child, {"read": TOOL})
         return runtime
 
     def invalid_events(self) -> list[dict[str, Any]]:

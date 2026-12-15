@@ -13,8 +13,7 @@ from typing import Any
 from mcp.types import Tool
 
 from ...core.child_protocol import RESERVED_TOOLS, ToolMeaning
-from ...core.config import CONTRACTS_ROOT
-from .protocol_probe import COMPLIANT, LEGACY, PENDING, REJECTED, ProtocolProbe, ProtocolState, first_state
+from .protocol_probe import COMPLIANT, PENDING, REJECTED, ProtocolProbe, ProtocolState, first_state
 
 MANIFEST_PIN_TOOL = "baton_describe:manifest"
 
@@ -25,7 +24,7 @@ class ProtocolMixin:
     def _setup_protocol(self) -> None:
         children = self.settings.children
         self.protocol_states: dict[str, ProtocolState] = {}
-        self.protocol_probe = ProtocolProbe(self.audit, children.describe_timeout_seconds, CONTRACTS_ROOT, children.protocol_mode)
+        self.protocol_probe = ProtocolProbe(self.audit, children.describe_timeout_seconds)
 
     def _start_protocol(self, server_id: str, client: Any, tools: dict[str, Tool], *, again: bool = False) -> None:
         """Set the state known at connect and probe the rest in the background, off the tool-call path.
@@ -33,20 +32,21 @@ class ProtocolMixin:
         `again` (after tools/list_changed) keeps the current state, and so the routes, until the new probe settles.
         """
         first = first_state(tools, self.settings.children.protocol_mode)
-        if first.state == LEGACY:  # the kept manifest is a small repo file: read it now so the first routes carry meanings
-            first = self.protocol_probe.legacy_state(server_id, "ok")
+        if first.state != PENDING:  # settled now: nothing to ask a child without `baton_describe`
+            self.config_sources.forget(server_id)
+            self.protocol_probe.audit_first(server_id, first, len(tools))
+            self.protocol_states[server_id] = first
+            return
         if not (again and server_id in self.protocol_states):
             self.protocol_states[server_id] = first
         try:
             asyncio.get_running_loop()
         except RuntimeError:  # no loop (sync tests): the first state stays
             return
-        if first.state != PENDING:  # a child without the marker reports its settings through `config_status`
-            self._keep_background(asyncio.ensure_future(self.config_sources.probe(server_id, client, tools)))
-        self._keep_background(asyncio.ensure_future(self._probe_protocol(server_id, client, tools, first)))
+        self._keep_background(asyncio.ensure_future(self._probe_protocol(server_id, client, tools)))
 
-    async def _probe_protocol(self, server_id: str, client: Any, tools: dict[str, Tool], first: ProtocolState) -> None:
-        state, groups = await self.protocol_probe.probe(server_id, client, tools, first)
+    async def _probe_protocol(self, server_id: str, client: Any, tools: dict[str, Tool]) -> None:
+        state, groups = await self.protocol_probe.probe(server_id, client, tools)
         if self.clients.get(server_id) is not client:
             return  # the child reconnected meanwhile; the newer probe decides
         self._settle_protocol(server_id, state, groups)
@@ -78,7 +78,7 @@ class ProtocolMixin:
         return None
 
     def tool_meaning(self, server_id: str, tool_name: str) -> ToolMeaning | None:
-        """What the child's manifest (or its kept legacy manifest) declares for one of its tools."""
+        """What the child's manifest declares for one of its tools."""
         state = self.protocol_states.get(server_id)
         return state.manifest.tools.get(tool_name) if state is not None and state.manifest is not None else None
 

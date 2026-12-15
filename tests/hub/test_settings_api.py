@@ -67,7 +67,7 @@ class SettingsApiFakeStore:
 
 
 class UncheckedStateTest(unittest.TestCase):
-    """A child that never reports through `config_status` cannot be checked by the Hub (its values live in its own files)."""
+    """A child that never reports through `baton_health` cannot be checked by the Hub (its values live in its own files)."""
 
     GAP = MissingGroup("login", ("jira.api_token",))
 

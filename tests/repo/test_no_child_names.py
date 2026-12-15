@@ -28,6 +28,11 @@ class NoChildNamesTest(unittest.TestCase):
         found = [path.name for path in sorted((SRC / "agents").glob("*.py")) if SERVERS.search(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [])
 
+    def test_no_legacy_parser_or_kept_manifest_is_left(self) -> None:
+        sources = [*SRC.rglob("*.py"), *(HUB_ROOT / "schemas").glob("*.json")]
+        self.assertEqual([p.name for p in sources if "legacy_parser" in p.read_text(encoding="utf-8")], [])
+        self.assertEqual(sorted((HUB_ROOT / "contracts").glob("*/manifest.json")), [])
+
     def test_the_patterns_match_what_they_are_meant_to_catch(self) -> None:
         self.assertTrue(NAME.search('if tool == "jira__read_ticket":'))
         self.assertTrue(NAME.search('name.startswith("source__")'))

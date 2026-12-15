@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from mcp.types import CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute, is_sensitive_key
 from batonworks.hub.server import HubRuntime
@@ -45,7 +46,7 @@ class _RuntimeCase(unittest.IsolatedAsyncioTestCase):
     def connect(self, client: SlowClient) -> None:
         tool = Tool(name="read", input_schema={"type": "object"}, annotations={"readOnlyHint": True})
         # Outside `connect`, publishing a child rebuilds its routes as after a reconnect.
-        self.runtime.child_connected("child", client, {"read": tool})
+        connect(self.runtime, "child", client, {"read": tool})
 
     def events(self) -> list[dict]:
         lines = (self.root / "audit.jsonl").read_text(encoding="utf-8").splitlines()
@@ -102,7 +103,7 @@ class OutboundResultRedactionTest(unittest.IsolatedAsyncioTestCase):
                 runtime = HubRuntime(cfg, audit, Settings(security=SecuritySettings(redact_results=True)))
                 audit.add_secrets(child.secret_values)
                 tool = Tool(name="read", input_schema={"type": "object"}, annotations={"readOnlyHint": True})
-                runtime.child_connected("child", _LeakyClient(), {"read": tool})
+                connect(runtime, "child", _LeakyClient(), {"read": tool})
 
                 redacted = await runtime.call_child_tool("child__read", {}, request_id="r-red")
                 self.assertNotIn("child-secret-9999", redacted.content[0].text)
@@ -110,7 +111,7 @@ class OutboundResultRedactionTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("token_count=3", redacted.content[0].text)
 
                 unredacted_rt = HubRuntime(cfg, audit, Settings(security=SecuritySettings(redact_results=False)))
-                unredacted_rt.child_connected("child", _LeakyClient(), {"read": tool})
+                connect(unredacted_rt, "child", _LeakyClient(), {"read": tool})
                 raw = await unredacted_rt.call_child_tool("child__read", {}, request_id="r-raw")
                 self.assertIn("child-secret-9999", raw.content[0].text)
             finally:

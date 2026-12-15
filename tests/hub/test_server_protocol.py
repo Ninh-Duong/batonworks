@@ -43,8 +43,10 @@ class FakeChild:
     def __init__(self, bcp: bool = True, manifest: Any = MANIFEST, gate: asyncio.Event | None = None) -> None:
         self.tools = dict(TOOLS) if bcp else {name: tool for name, tool in TOOLS.items() if not name.startswith("baton_")}
         self.manifest, self.gate = manifest, gate
+        self.calls: list[str] = []
 
     async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        self.calls.append(name)
         if self.gate is not None:
             await self.gate.wait()
         payload = {"baton_describe": self.manifest, "baton_health": HEALTH}.get(name, {"ok": True})
@@ -61,7 +63,7 @@ class ServerProtocolTest(unittest.IsolatedAsyncioTestCase):
         child = ServerConfig("child", "python", (), self.root, {}, (), timeout_seconds=60.0)
         self.config = HubConfig(self.root / "hub.json", {"child": child}, ROUTES)
 
-    def runtime(self, *, mode: str = "legacy", pins: bool = False, pin_mode: str = "warn") -> HubRuntime:
+    def runtime(self, *, mode: str = "strict", pins: bool = False, pin_mode: str = "warn") -> HubRuntime:
         settings = Settings(children=ChildrenSettings(protocol_mode=mode), policy=PolicySettings(mode="off"),
                             security=SecuritySettings(tool_pin_mode=pin_mode))
         runtime = HubRuntime(self.config, self.audit, settings, pin_path=self.root / "pins.json" if pins else None)
@@ -108,15 +110,6 @@ class ServerProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.protocol_status()["child"], {"state": "rejected", "reason": "invalid_manifest"})
         self.assertEqual(self.events("child.protocol.rejected")[0]["reason"], "invalid_manifest")
 
-    async def test_a_child_without_the_marker_is_legacy_and_routed_as_before(self) -> None:
-        runtime = self.runtime()
-        await self.connect(runtime, FakeChild(bcp=False))
-        self.assertEqual(sorted(self.exposed(runtime)), ["child__extra", "child__read"])
-        self.assertNotIn(TOOL_META_KEY, self.exposed(runtime)["child__read"].meta or {})
-        strict = self.runtime(mode="strict")
-        await self.connect(strict, FakeChild(bcp=False))
-        self.assertEqual(self.exposed(strict), {})
-
     async def test_a_cache_sync_tool_is_named_in_hub_terms_and_listed_as_a_cache_refresh(self) -> None:
         manifest = copy.deepcopy(MANIFEST)
         manifest["tools"]["read_item"]["cache"] = {"missing_error": "cache_missing", "sync_tool": "extra"}
@@ -140,15 +133,23 @@ class ServerProtocolTest(unittest.IsolatedAsyncioTestCase):
         await self.connect(runtime, child)
         self.assertNotIn("cache", self.exposed(runtime)["child__read"].meta[TOOL_META_KEY])
 
-    async def test_a_legacy_child_with_a_kept_manifest_carries_meanings_from_its_first_routes(self) -> None:
-        runtime = self.runtime()
-        (self.root / "contracts" / "child").mkdir(parents=True)
+    async def test_by_default_a_child_without_baton_describe_is_rejected_and_nothing_is_read_or_called(self) -> None:
+        runtime, child = self.runtime(mode="strict"), FakeChild(bcp=False)
+        (self.root / "contracts" / "child").mkdir(parents=True)  # a leftover kept manifest is never read
         (self.root / "contracts" / "child" / "manifest.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
-        runtime.protocol_probe.contracts_root = self.root / "contracts"
-        runtime.child_connected("child", FakeChild(bcp=False), dict(FakeChild(bcp=False).tools))
-        self.assertEqual(self.exposed(runtime)["child__read"].meta[TOOL_META_KEY]["kind"], "read")
+        runtime.child_connected("child", child, dict(child.tools))
+        self.assertEqual(runtime.protocol_status()["child"], {"state": "rejected", "reason": "not_bcp"})
+        self.assertEqual(self.exposed(runtime), {})
+        self.assertEqual(child.calls, [])
+        self.assertEqual(self.events("child.protocol.rejected")[0]["reason"], "not_bcp")
+        self.assertEqual(Settings().children.protocol_mode, "strict")
+
+    async def test_in_legacy_mode_an_outside_server_is_routed_without_meanings(self) -> None:
+        runtime, child = self.runtime(mode="legacy"), FakeChild(bcp=False)
+        runtime.child_connected("child", child, dict(child.tools))
         self.assertEqual(runtime.protocol_status()["child"]["state"], "legacy")
-        await asyncio.gather(*list(runtime._background))
+        self.assertNotIn(TOOL_META_KEY, self.exposed(runtime)["child__read"].meta or {})
+        self.assertEqual(child.calls, [])
 
     async def test_hub_status_reports_the_protocol_state(self) -> None:
         runtime = self.runtime()

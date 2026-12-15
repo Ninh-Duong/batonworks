@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.hub_client import InternalSession, internal_scope
 from batonworks.core.settings import PolicySettings, Settings
@@ -49,8 +50,8 @@ class InternalSessionPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.audit = MagicMock()
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, ROUTES), self.audit, settings, kb_root=root / "kb")
         self.logs, self.jira = _Child(), _Child()
-        self.runtime.child_connected("logs-child", self.logs, {"query": _read_only("query")})
-        self.runtime.child_connected("jira-child", self.jira, {"read": _read_only("read")})
+        connect(self.runtime, "logs-child", self.logs, {"query": _read_only("query")})
+        connect(self.runtime, "jira-child", self.jira, {"read": _read_only("read")})
         self.session = self.runtime.open_internal_session("run_1", "test")
         self.addCleanup(self.runtime.close_internal_session, self.session)
 

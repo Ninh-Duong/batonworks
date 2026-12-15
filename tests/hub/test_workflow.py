@@ -7,7 +7,7 @@ from batonworks.core.config import ConfigError
 from batonworks.hub.planning.playbooks import load_playbooks
 from batonworks.hub.planning.workflow import Workflow, WorkflowError
 from batonworks.hub.planning.workflow_definition import parse_definition, compile_definition, node_tier
-from batonworks.hub.planning.workflow_scope import fill_context, absolute, result_observations, error_kind, tree_paths
+from batonworks.hub.planning.workflow_scope import fill_context, absolute, result_observations, error_kind, evidence_paths
 from mcp.types import CallToolResult, TextContent
 from scripts.call_report import workflow_report
 from tests.helpers.workflow import exposed_meanings
@@ -133,15 +133,15 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         observed = result_observations(CallToolResult(content=[], structured_content=partial), 20, 2000)
         self.assertEqual([observed["paths"], observed["complete"]], [("lib.py",), False], "the envelope's data and status")
 
-    def test_a_callers_tree_yields_its_node_paths(self):
-        tree = ("project: wec-be | branch: origin/release/ss | commit: e866bf2a815c\n"
-                "legend: read a node with source__read_symbol('path:line')\n\n"
-                "Tag.Tag  src/Repo/Tag.cs:13-17\n"
-                "├─ L58 Svc.Make  src/Svc/Make.cs:136-147  [impl IMake]\n"
-                "└─ L9 Bad.Up  ../outside.cs:1-2\n")
-        result = CallToolResult(content=[TextContent(type="text", text=tree)])
-        self.assertEqual(tree_paths(result, 20, 2000), ("src/Repo/Tag.cs", "src/Svc/Make.cs"))
-        self.assertEqual(tree_paths(result, 1, 2000), ("src/Repo/Tag.cs",))
+    def test_file_evidence_yields_its_paths(self):
+        evidence = [{"id": "F1", "type": "file", "ref": "wec-be:src/Repo/Tag.cs:13-17"},
+                    {"id": "F2", "type": "file", "ref": "wec-be:src/Svc/Make.cs"},
+                    {"id": "F3", "type": "file", "ref": "wec-be:../outside.cs:1-2"},
+                    {"id": "T1", "type": "ticket", "ref": "jira:ABC-1"}]
+        result = CallToolResult(content=[], structured_content={"schema": "batonworks.result/v1", "status": "ok", "evidence": evidence})
+        self.assertEqual(evidence_paths(result, 20, 2000), ("src/Repo/Tag.cs", "src/Svc/Make.cs"))
+        self.assertEqual(evidence_paths(result, 1, 2000), ("src/Repo/Tag.cs",))
+        self.assertEqual(evidence_paths(CallToolResult(content=[TextContent(type="text", text="a.py:1-2")]), 20, 2000), ())
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="No access")], is_error=True)), "access")
         self.assertEqual(error_kind(CallToolResult(content=[TextContent(type="text", text="Ticket not cached")], is_error=True)), "cache_missing")
         jira_missing = "❌ WC-782 has no synced 'ticket.md'. Call jira_sync_ticket first."

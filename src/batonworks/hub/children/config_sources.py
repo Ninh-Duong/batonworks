@@ -1,33 +1,26 @@
-"""Where each child's required settings come from, as the child itself reports through `config_status`.
+"""Where each child's required settings come from, as the child itself reports through `baton_health`.
 
 The Hub's own check reads only `config/private/mcps/<id>.json`, but a child may keep its accounts in its own
-local files. After a child connects, the Hub asks its `config_status` tool once (no input, no network on the
-child's side) for `{"groups": {"<group-id>": "env|hub|local|default|unset"}}`. A group the child reports as
-set no longer counts as a gap. The tool is never routed to agents; only this module calls it.
+local files. The protocol probe asks a BCP child's `baton_health` (`check: "config"`) once after it connects, and
+hands its `groups` (`{"<group-id>": "env|hub|local|default|unset"}`) to `record`. A group the child reports as
+set no longer counts as a gap.
 
-Any failure (no tool, an error result, a timeout, another shape) keeps the gaps read from the Hub file, so an
-error never hides a real gap. Only group ids and source words are stored or logged, never values.
+A failed probe, or a child without `baton_health`, keeps the gaps read from the Hub file, so an error never hides a
+real gap. Only group ids and source words are stored or logged, never values.
 """
 from __future__ import annotations
 
-import asyncio
-import logging
 from collections.abc import Mapping
-from typing import Any
 
-from ...core.audit import AuditLog, describe_exception
-from ...core.child_protocol import result_payload
-from ...core.child_requirements import MissingGroup, parse_source_report, remaining_keys
-
-CONFIG_STATUS_TOOL = "config_status"
+from ...core.audit import AuditLog
+from ...core.child_requirements import MissingGroup, remaining_keys
 
 
 class ConfigSources:
     """The latest source report per child, replaced at each connect."""
 
-    def __init__(self, audit: AuditLog, timeout_seconds: float) -> None:
+    def __init__(self, audit: AuditLog) -> None:
         self.audit = audit
-        self.timeout_seconds = timeout_seconds
         self._reports: dict[str, dict[str, str]] = {}
 
     def report(self, server_id: str) -> dict[str, str]:
@@ -36,29 +29,12 @@ class ConfigSources:
     def reports(self) -> dict[str, dict[str, str]]:
         return {server_id: dict(report) for server_id, report in self._reports.items()}
 
-    async def probe(self, server_id: str, client: Any, tool_names: Any) -> None:
-        """Ask a freshly connected child where its settings come from. Never raises."""
+    def forget(self, server_id: str) -> None:
+        """Drop a child's report when it connects without `baton_health`, so an old report never hides a gap."""
         self._reports.pop(server_id, None)
-        if CONFIG_STATUS_TOOL not in tool_names:
-            return
-        try:
-            result = await asyncio.wait_for(client.call_tool(CONFIG_STATUS_TOOL, {}), self.timeout_seconds)
-        except Exception as exc:  # the child may be gone, slow, or broken: keep the file-only gaps
-            error_type, _message = describe_exception(exc)
-            if isinstance(exc, TimeoutError):
-                error_type = "timeout"
-            self.audit.write("child_config_status", level=logging.WARNING, server_id=server_id, ok=False,
-                             error_type=error_type)
-            return
-        report = parse_source_report(result_payload(result))
-        if report is None:
-            self.audit.write("child_config_status", level=logging.WARNING, server_id=server_id, ok=False,
-                             error_type="invalid_result")
-            return
-        self.record(server_id, report)
 
     def record(self, server_id: str, report: dict[str, str]) -> None:
-        """Keep a child's source report (from `config_status`, or from `baton_health` for a BCP child)."""
+        """Keep a child's source report, from its `baton_health` groups."""
         self._reports[server_id] = dict(report)
         self.audit.write("child_config_status", server_id=server_id, ok=True, groups=report)
 

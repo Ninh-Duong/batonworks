@@ -15,7 +15,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 from . import policy
 from ...core.child_protocol import envelope_summary, normalize_result
 from .workflow import WorkflowError
-from .workflow_scope import WorkflowBusy, result_observations, error_kind, tree_paths
+from .workflow_scope import WorkflowBusy, result_observations, error_kind, evidence_paths
 from ..batch import parse_calls, BatchRefused
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_succeeded
@@ -280,8 +280,8 @@ class WorkflowRuntimeMixin:
 
 
 def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], result: Any, has_paths: bool) -> dict[str, Any]:
-    """The receipt fields a call's declared entities name (a project, a ticket, a file id), and the paths a
-    `legacy_parser: callers_tree` tool unlocks when its result carries no structured paths."""
+    """The receipt fields a call's declared entities name (a project, a ticket, a file id), and the paths an
+    `unlocks: file_path` tool's `file` evidence unlocks when its result carries no structured paths."""
     meaning, limit = workflow.meaning(name), workflow.max_input_chars
     observed: dict[str, Any] = {}
     for argument, entity in (meaning.get("entities") or {}).items():
@@ -290,8 +290,8 @@ def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], re
             observed[entity] = value[:limit]
         elif entity == "file_id" and argument in arguments:
             observed[entity] = str(value)[:limit]
-    if meaning.get("legacy_parser") == "callers_tree" and result is not None and not has_paths:
-        observed["paths"] = tree_paths(result, workflow.max_receipts, limit)
+    if meaning.get("unlocks") == "file_path" and result is not None and not has_paths:
+        observed["paths"] = evidence_paths(result, workflow.max_receipts, limit)
     return observed
 
 

@@ -152,11 +152,6 @@ class GroupIdTest(unittest.TestCase):
                              ("mssql.server", "mssql.password", "x.one"), source)
         self.assertEqual(req.remaining_keys(gaps), ("mssql.server", "mssql.password", "x.one"))
 
-    def test_parse_source_report(self) -> None:
-        self.assertEqual(req.parse_source_report({"groups": {"a_b": "local"}}), {"a_b": "local"})
-        for bad in (None, {}, {"groups": {"a": "nowhere"}}, {"groups": {"A": "env"}}, {"groups": {1: "env"}}):
-            self.assertIsNone(req.parse_source_report(bad), bad)
-
 
 if __name__ == "__main__":
     unittest.main()

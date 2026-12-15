@@ -102,7 +102,7 @@ class HubConfig:
     unavailable: dict[str, str] = field(default_factory=dict)
     # Required key paths still empty for a child that did start (names only, never values).
     incomplete: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    # The same gaps per requirement group, so a child's own `config_status` report can clear a group.
+    # The same gaps per requirement group, so a child's own `baton_health` report can clear a group.
     incomplete_groups: dict[str, tuple[MissingGroup, ...]] = field(default_factory=dict)
 
 
@@ -203,7 +203,7 @@ class ServerSwitch:
     missing: tuple[str, ...] = ()
     requirements: str = NONE
     config_file_exists: bool = False
-    # `missing` per requirement group, so a child's own `config_status` report can clear a group.
+    # `missing` per requirement group, so a child's own `baton_health` report can clear a group.
     missing_groups: tuple[MissingGroup, ...] = ()
 
 
@@ -397,7 +397,7 @@ def _load_server(server_id: str, item: dict[str, Any], context: _LoadContext) ->
         raise ConfigError(f"server {server_id} has unfilled {SECRET_PLACEHOLDER} values in its configFile")
     gaps = missing_groups(read_requirements(_child_repo_dir(server_id, local)).groups, local)
     if gaps:
-        # Starts anyway: the child may read these from its own files (its `config_status` says so later).
+        # Starts anyway: the child may read these from its own files (its `baton_health` says so later).
         context.incomplete[server_id] = remaining_keys(gaps)
         context.incomplete_groups[server_id] = gaps
     transport = local.get("transport")

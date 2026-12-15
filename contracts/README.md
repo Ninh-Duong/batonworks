@@ -7,7 +7,6 @@ One folder per child MCP, `contracts/<server-id>/`, with four files:
 | `rules.md` | the agent | What it MUST and NEVER does with this child, one line per rule with an ID (`LOGS-R01`). The Hub sends it. |
 | `skills.md` | the agent | The child's tools and how to use them well; no new MUST or NEVER. The Hub sends it after `rules.md`. |
 | `setup.md` | the person | Configuration, build, the child's own caching contract, the smoke check and diagnostics. Never sent to an agent. |
-| `manifest.json` | the Hub | Legacy mode only: the [BCP manifest](../docs/child-protocol.md) for a child that does not yet answer `baton_describe` itself. A child's own `baton_describe` wins over it. `scripts/check_rules.py` checks that it validates and describes exactly the child's allowlisted tools. |
 
 The Hub serves `rules.md` then `skills.md` as the child's MCP prompt and with every `hub__plan` that uses the child, alongside the list of that child's allowlisted Hub tools, so write them for an agent that is about to call those tools. The rules that apply to every child are in [rules/common.md](../rules/common.md); [rules/README.md](../rules/README.md) explains the levels and the ID format. Use repo-relative paths and env/config key names only, never values.
 

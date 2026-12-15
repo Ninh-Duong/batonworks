@@ -113,9 +113,9 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P12 - Remove legacy mode (AC-3, AC-10)
 
-- [ ] T120 [T] `tests/hub/test_protocol_probe.py`: in `strict` mode a child without a marker is `rejected`; no legacy file is read. `tests/repo/test_no_child_names.py` also covers `legacy_parser`.
-- [ ] T121 Delete `contracts/*/manifest.json`, the `legacy_parser` path and the `config_status` probe in `hub/children/config_sources.py` (the groups come from `baton_health`). The `children.protocolMode` default becomes `strict`.
-- [ ] T122 Child repositories: drop the `config_status` alias (one commit each, with their checks).
-- [ ] T123 Docs: `docs/adding-a-child-mcp.md`, `docs/child-mcp-compatibility.md`, `docs/client-rules.md` (only if agent behavior changed), `AGENTS.md`, `docs/architecture.md`, `docs/settings.md`; update `tests/contract_baseline`.
-- [ ] T124 G1 · T125 G1b (offline, plus `--live` for all five) · T126 G2 · T127 G3 commit `feat(protocol): require BCP v1 for every child`.
+- [x] T120 [T] `tests/hub/test_protocol_probe.py`: in `strict` mode a child without a marker is `rejected`; no legacy file is read. `tests/repo/test_no_child_names.py` also covers `legacy_parser`.
+- [x] T121 Delete `contracts/*/manifest.json`, the `legacy_parser` path and the `config_status` probe in `hub/children/config_sources.py` (the groups come from `baton_health`). The `children.protocolMode` default becomes `strict`.
+- [x] T122 Child repositories: drop the `config_status` alias (one commit each, with their checks).
+- [x] T123 Docs: `docs/adding-a-child-mcp.md`, `docs/child-mcp-compatibility.md`, `docs/client-rules.md` (only if agent behavior changed), `AGENTS.md`, `docs/architecture.md`, `docs/settings.md`; update `tests/contract_baseline`.
+- [x] T124 G1 · T125 G1b (offline, plus `--live` for all five) · T126 G2 · T127 G3 commit `feat(protocol): require BCP v1 for every child`.
 - [ ] T128 Final report to the maintainer; ask about the version (AGENTS.md) and about pushing.

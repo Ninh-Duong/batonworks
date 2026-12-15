@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 
+from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.instructions import INSTRUCTIONS_SUMMARY
@@ -31,7 +32,7 @@ class InstructionsTest(unittest.TestCase):
         names = [f"read_something_{i:02d}" if long_names else f"tool{i}" for i in range(tool_count)]
         routes = tuple(ToolRoute("feature", "child", name, f"child__{name}") for name in names)
         runtime = HubRuntime(HubConfig(self.root / "hub.json", {"child": child}, routes), self.audit, Settings())
-        runtime.child_connected("child", object(), {name: _tool(name) for name in names})
+        connect(runtime, "child", object(), {name: _tool(name) for name in names})
         return runtime
 
     def test_instructions_start_with_the_summary_and_list_the_tools(self) -> None:

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolResult, TextContent
 
+from tests.helpers.bcp import connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
 
@@ -41,7 +42,7 @@ class HubResultCacheTest(unittest.IsolatedAsyncioTestCase):
         self.runtime = HubRuntime(config, self.audit)
         self.client = ResultCacheFakeClient()
         # SYNC declares a TTL but is not read-only, so it must never be cached.
-        self.runtime.child_connected("child", self.client, {
+        connect(self.runtime, "child", self.client, {
             "read_ticket": tool("read_ticket", True), "sync_ticket": tool("sync_ticket", False),
             "list_synced": tool("list_synced", True),
         })

@@ -160,7 +160,8 @@ def write_hub_config(private: Path, port: int) -> Path:
         "version": 1, "servers": servers,
         "settings": {
             "http": {"port": port}, "policy": {"confirmPlaybook": "off"},
-            "children": {"startupWaitSeconds": STARTUP_WAIT_SECONDS, "maxConcurrentCalls": MAX_CONCURRENT_CALLS},
+            # `legacy`: the plain fake children stand in for outside servers; a non-BCP child is rejected by default.
+            "children": {"startupWaitSeconds": STARTUP_WAIT_SECONDS, "maxConcurrentCalls": MAX_CONCURRENT_CALLS, "protocolMode": "legacy"},
         },
         "features": {"health": {"enabled": True, "tools": tools}},
     }), encoding="utf-8")

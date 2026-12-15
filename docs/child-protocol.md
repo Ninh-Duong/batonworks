@@ -12,14 +12,14 @@ A child follows BCP when its `tools/list` includes `baton_describe` (with `baton
 
 A child may also advertise `{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}` in `initialize`. It is optional and informative only: the MCP 2026-07-28 discover handshake does not carry `experimental` capabilities to the client, so the Hub never depends on it.
 
-After each connect and each `notifications/tools/list_changed`, the Hub calls `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state:
+After each connect and each `notifications/tools/list_changed`, the Hub calls a child's `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state:
 
 | State | When | Routed |
 |---|---|---|
 | `pending` | it lists `baton_describe` and the probe is still running | no (calls are refused until it settles) |
 | `compliant` | its manifest and health answer are valid and match its tools | the allowlisted tools its manifest describes, each with its meaning in `_meta["batonworks/tool"]` |
-| `legacy` | it does not list `baton_describe` (or its probe failed) and `children.protocolMode` is `legacy` | as before BCP, with the kept manifest `contracts/<id>/manifest.json` when one exists |
-| `rejected` | its probe failed with no kept manifest, or it is not BCP under `strict` | no |
+| `rejected` | its probe failed, or it does not list `baton_describe` (`children.protocolMode` `strict`, the default) | no |
+| `legacy` | it does not list `baton_describe` and `children.protocolMode` is `legacy`: an outside server the user opted into | its allowlisted tools, without meanings (annotations only) |
 
 `hub__status`, `GET /dashboard/api/status` (field `protocol`) and the audit log (`child.protocol.*`, [security-and-logging.md](security-and-logging.md)) show the state and its reason code.
 
@@ -64,10 +64,9 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 | `entities` | which argument carries which scope key |
 | `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `bind_if_planned` (entities bound only when the plan names them), `requires_prior` (a successful read with the same entity first) |
 | `evidence` | evidence types the result may carry |
-| `unlocks` | this tool's evidence allows later reads of that entity (for example `file_path`) |
+| `unlocks` | this tool's evidence allows later reads of that entity: with `file_path`, each `file` evidence `ref` of its result unlocks its path |
 | `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |
 | `limits` | `{max_items}`: the child's own cap |
-| `legacy_parser` | `callers_tree`: until the child returns envelope evidence, the Hub reads `path:start-end` nodes of its text tree as unlocked paths |
 
 **How the Hub reads it.** The policy, the playbook workflows and the agents never test a tool's name; they test its meaning:
 
@@ -112,12 +111,13 @@ Every domain tool, and `baton_fetch`, returns the envelope as `structuredContent
 - `status`: `ok`, `empty`, `partial` (truncated, or some sources failed) or `error`. With `error`, set `error: {kind, message}` and the MCP `isError` flag.
 - `page.total: null` means the total is unknown; the result is a sample (COMMON-R15).
 - Evidence `id`s are unique within one result; the Hub prefixes them with the server ID when it records them.
+- A `file` evidence `ref` is `<project>:<path>`, optionally followed by `:<line>` or `:<start>-<end>`; the path is relative to the project root.
 
 **How the Hub uses it.** The Hub reads every child result as an envelope: a valid native one as it is, any other result wrapped from `isError` and its text (`status` `ok`, `empty`, `partial` when the text says it was cut, with `page.total: null`, or `error` with an `error.kind` read from the text, `upstream` when none fits).
 
 - Each child result a client gets carries a summary in `_meta["batonworks/result"]`: `status`, `error_kind`, the evidence IDs and `page`, never `data`. Condensing changes only the text blocks, so `structuredContent` and the summary stay whole.
 - A workflow receipt keeps the same `status` and evidence IDs; an `error.kind` of `no_access` or `not_configured` blocks the workflow, `cache_missing` may be synced (`cache`).
-- When a compliant child's result has `page.ref` and `page.next_cursor`, the summary gains a `result_id` that starts with `f-`, and the text ends with a line naming it. `hub__get_full_result` with that ID calls the child's `baton_fetch` (`ref`, `cursor`) under the child's slot, timeout, redaction and audit, and answers `data`, the evidence IDs, `page` and, when there is more, `next_result_id`. An expired ref answers the child's `not_found`. A legacy child gets no `f-` ID; its condensed results are stored by the Hub as before.
+- When a compliant child's result has `page.ref` and `page.next_cursor`, the summary gains a `result_id` that starts with `f-`, and the text ends with a line naming it. `hub__get_full_result` with that ID calls the child's `baton_fetch` (`ref`, `cursor`) under the child's slot, timeout, redaction and audit, and answers `data`, the evidence IDs, `page` and, when there is more, `next_result_id`. An expired ref answers the child's `not_found`. A legacy (outside) server gets no `f-` ID; its condensed results are stored by the Hub.
 
 ## 5. Process, transport and behavior
 

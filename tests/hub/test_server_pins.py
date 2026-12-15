@@ -19,7 +19,7 @@ from batonworks.core import config as hub_config
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime, tool_pins_path
-from batonworks.core.settings import PolicySettings, SecuritySettings, Settings
+from batonworks.core.settings import ChildrenSettings, PolicySettings, SecuritySettings, Settings
 
 READ = ToolRoute("feature", "child", "read", "child__read")
 CLEAN = Tool(name="read", description="Reads a value.", input_schema={"type": "object"})
@@ -46,7 +46,7 @@ class PinTest(unittest.IsolatedAsyncioTestCase):
 
     def runtime(self, security: SecuritySettings | None = None, pin_path: Path | None = None) -> HubRuntime:
         settings = Settings(
-            security=security or SecuritySettings(), policy=PolicySettings(mode="off"),
+            security=security or SecuritySettings(), policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy"),
         )
         return HubRuntime(self.config, self.audit, settings, pin_path=self.pin_file if pin_path is None else pin_path)
 
@@ -151,7 +151,7 @@ class StartupPinTest(unittest.IsolatedAsyncioTestCase):
         pin_file.write_text(json.dumps(pinned), encoding="utf-8")
         child = ServerConfig("child", "python", (), root, {}, (), timeout_seconds=60.0)
         config = HubConfig(root / "hub.json", {"child": child}, (READ,))
-        runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off")), pin_path=pin_file)
+        runtime = HubRuntime(config, audit, Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy")), pin_path=pin_file)
         runtime.child_log_dir = root / "children"
         runtime.child_opener = _opener_listing(CHANGED)
         stack = AsyncExitStack()

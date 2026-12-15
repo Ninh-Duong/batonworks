@@ -5,7 +5,7 @@ The file names dotted key paths only, never values: `{"version": 1, "groups": [{
 satisfied when one of its alternatives has a filled value for every key. A missing value is reported by
 key name, so no secret ever leaves the Hub through this module.
 
-A group may carry an `id`. A child that offers the `config_status` tool reports, per group id, where its
+A group may carry an `id`. A child's `baton_health` reports, per group id, where its
 values come from (`env`, `hub`, `local`, `default`, or `unset`); a group the child reports as set counts as
 satisfied even when the Hub file leaves it empty, because the child reads it from its own local files.
 
@@ -32,8 +32,7 @@ INVALID = "invalid"
 _KEY_PATH_RE = re.compile(r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$")
 _GROUP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-# The sources a child's `config_status` may report for a group, and those that mean "the values are set".
-SOURCES = frozenset({"env", "hub", "local", "default", "unset"})
+# The sources of a child's `baton_health` groups that mean "the values are set".
 SET_SOURCES = frozenset({"env", "hub", "local", "default"})
 
 
@@ -126,19 +125,6 @@ def remaining_keys(gaps: tuple[MissingGroup, ...], sources: Mapping[str, str] | 
             continue
         missing.extend(key for key in gap.keys if key not in missing)
     return tuple(missing)
-
-
-def parse_source_report(payload: Any) -> dict[str, str] | None:
-    """A child's `config_status` result `{"groups": {"<id>": "<source>"}}`, or None when it has another shape."""
-    groups = payload.get("groups") if isinstance(payload, dict) else None
-    if not isinstance(groups, dict):
-        return None
-    report = {}
-    for group_id, source in groups.items():
-        if not isinstance(group_id, str) or not _GROUP_ID_RE.fullmatch(group_id) or source not in SOURCES:
-            return None
-        report[group_id] = source
-    return report
 
 
 def lookup(values: dict[str, Any], dotted: str) -> Any:

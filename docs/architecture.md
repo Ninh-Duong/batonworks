@@ -75,7 +75,7 @@ Inside `core`, the leaf modules `jsonio`, `textnorm`, `clients`, `tool_meta`, `p
 |  | `hub/results/runtime.py` | `ResultsMixin` for `hub__get_full_result` and condensed results on `HubRuntime` |
 |  | `hub/children/children.py` | One `ChildSupervisor` task per child: launch (with the environment from `child_environment` in `core/config.py`), handshake, tool listing, reconnect with backoff |
 |  | `hub/children/child_logs.py` | Size-capped child stderr logs (`logs/children/<server-id>.log`) drained by a thread |
-|  | `hub/children/config_sources.py` | Asks each connected child's `config_status` tool where its required settings come from, and drops the gaps it reports as set (group IDs and source words only) |
+|  | `hub/children/config_sources.py` | Keeps where each child's required settings come from, as its `baton_health` groups report, and drops the gaps it reports as set (group IDs and source words only) |
 |  | `hub/results/cache.py` | In-memory TTL cache for read-only tool results, single-flight, size-bounded |
 |  | `hub/http.py` | Authenticated Streamable HTTP app: client/admin bearer checks, Host/Origin checks, `/health` |
 |  | `hub/bridge.py` | The stdio bridge (`batonworks-bridge`) to the shared service, with its optional presence stream. It loads the leaf modules, not `server`, so the bridge stays small |

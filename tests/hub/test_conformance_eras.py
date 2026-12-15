@@ -28,7 +28,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, ListToolsResult, Te
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime, create_mcp_server
-from batonworks.core.settings import PolicySettings, ProtocolSettings, Settings
+from batonworks.core.settings import ChildrenSettings, PolicySettings, ProtocolSettings, Settings
 
 ALPHA = "alpha-server"
 BETA = "beta-server"
@@ -110,7 +110,7 @@ class HubWithFakeChildren(unittest.IsolatedAsyncioTestCase):
         }
         config = HubConfig(root / "hub.json", servers, (LOOKUP, EXTRA, COUNT, ECHO, FAIL))
         settings = Settings(
-            policy=PolicySettings(mode="off"),
+            policy=PolicySettings(mode="off"), children=ChildrenSettings(protocol_mode="legacy"),  # an outside server: no BCP
             protocol=ProtocolSettings(list_changed_debounce_seconds=DEBOUNCE_SECONDS),
         )
         self.runtime = HubRuntime(config, self.audit, settings)

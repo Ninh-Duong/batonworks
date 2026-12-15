@@ -80,8 +80,6 @@ class ChildrenSettings:
     reconnect_max_seconds: float = 60.0
     # Longest the Hub waits for children at start; a child that has not answered by then joins later.
     startup_wait_seconds: float = 10.0
-    # Longest the Hub waits for a child's `config_status` answer after it connects.
-    config_status_timeout_seconds: float = 5.0
     # Calls one child serves at once, for every client and for batch items. A call over the limit waits for a slot, and the
     # child's own timeout starts only when it gets one. Keep it below `batch.maxCalls`, or a batch is never held back.
     max_concurrent_calls: int = 4
@@ -89,8 +87,8 @@ class ChildrenSettings:
     probe_timeout_seconds: float = 15.0
     # Longest the Hub waits for each of a BCP child's `baton_describe` and `baton_health` answers after it connects.
     describe_timeout_seconds: float = 5.0
-    # `legacy`: a child without the BCP marker still connects (with its kept manifest, if any); `strict`: it is rejected.
-    protocol_mode: str = "legacy"
+    # `strict`: a child without `baton_describe` is rejected; `legacy`: it still connects, routed without meanings (an outside server).
+    protocol_mode: str = "strict"
 
 
 @dataclass(frozen=True)
@@ -268,7 +266,7 @@ _MINIMUMS = {
     ("policy", "repeat_after_seconds"): 0,
 }
 _MAXIMUMS = {
-    ("http", "port"): 65535, ("bitnet", "port"): 65535, ("children", "config_status_timeout_seconds"): 60,
+    ("http", "port"): 65535, ("bitnet", "port"): 65535,
     ("children", "describe_timeout_seconds"): 60,
     ("kb", "search_limit"): 20, ("kb", "read_lines"): 400,
 }

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
+from tests.helpers.bcp import connect
 from batonworks.core.clients import session_key
 from batonworks.core.client_profiles import load_client_profiles
 from batonworks.hub.planning import confirm as plan_confirm, policy
@@ -193,12 +194,12 @@ class RuntimeGateTest(unittest.IsolatedAsyncioTestCase):
         self.audit = MagicMock()
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, ROUTES), self.audit, settings)
         self.logs, self.jira = RecordingClient(), RecordingClient()
-        self.runtime.child_connected("logs-child", self.logs, {
+        connect(self.runtime, "logs-child", self.logs, {
             "query": Tool(name="query", input_schema=ENV_SCHEMA, annotations={"readOnlyHint": True}),
             "export": Tool(name="export", input_schema={"type": "object"}),
             "check": Tool(name="check", input_schema={"type": "object"}, annotations={"readOnlyHint": True}),
         })
-        self.runtime.child_connected("jira-child", self.jira, {
+        connect(self.runtime, "jira-child", self.jira, {
             "read": Tool(name="read", input_schema={"type": "object"}, annotations={"readOnlyHint": True}),
         })
 

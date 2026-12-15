@@ -36,7 +36,7 @@ def settings_payload(settings: hub_settings.HubSettings, reports: SourceReports 
 def _server_payload(item: ServerSwitch, report: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Names and states only: the missing key paths, never the values behind them.
 
-    A group the child reports as set through `config_status` (for example from its own local files) is not missing.
+    A group the child reports as set through `baton_health` (for example from its own local files) is not missing.
     `state` is "unchecked" for an enabled child that has gaps in the Hub's file but no report: it keeps its values
     in its own files, which the Hub cannot read, so the gaps may not be real.
     """
@@ -81,7 +81,7 @@ class SettingsHandlers:
         self.reload_server = reload_server
 
     def use_source_reports(self, source_reports: Callable[[], SourceReports]) -> None:
-        """Where the running Hub keeps its children's `config_status` reports (set by DashboardHandlers)."""
+        """Where the running Hub keeps its children's `baton_health` reports (set by DashboardHandlers)."""
         if self.source_reports is None:
             self.source_reports = source_reports
 

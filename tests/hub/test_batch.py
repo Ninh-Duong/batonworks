@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
+from tests.helpers.bcp import connect
 from batonworks.hub import batch
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
@@ -71,8 +72,8 @@ class BatchRuntimeTest(unittest.IsolatedAsyncioTestCase):
         # The usage policy has its own tests; these exercise the batch itself.
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, ROUTES), self.audit, Settings(policy=PolicySettings(mode="off")))
         self.logs, self.jira = SlowClient(), SlowClient()
-        self.runtime.child_connected("logs-child", self.logs, {"query": tool("query", True), "export": tool("export", False)})
-        self.runtime.child_connected("jira-child", self.jira, {"read": tool("read", True)})
+        connect(self.runtime, "logs-child", self.logs, {"query": tool("query", True), "export": tool("export", False)})
+        connect(self.runtime, "jira-child", self.jira, {"read": tool("read", True)})
 
     async def call(self, arguments: dict) -> CallToolResult:
         params = CallToolRequestParams(name="hub__batch", arguments=arguments)

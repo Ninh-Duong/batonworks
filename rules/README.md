@@ -26,7 +26,7 @@ A limit, a default or a timeout is written where it is owned: the frontmatter of
 
 ## Adding a child
 
-Create `contracts/<server-id>/` with `rules.md`, `skills.md`, `setup.md` and, in legacy mode, `manifest.json`, choose an ID prefix in `scripts/check_rules.py`, and list the child's tools in `skills.md`. `uv run python scripts/check_rules.py` says what is missing.
+Create `contracts/<server-id>/` with `rules.md`, `skills.md` and `setup.md` (the child's own `baton_describe` gives the Hub its manifest), choose an ID prefix in `scripts/check_rules.py`, and list the child's tools in `skills.md`. `uv run python scripts/check_rules.py` says what is missing.
 
 ## The check
 
