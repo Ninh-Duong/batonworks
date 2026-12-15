@@ -109,7 +109,7 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P11 - `../mcp-sqlserver` (C#) (AC-9)
 
-- [ ] T110–T116: same steps as P7; `config_status` stays as an alias.
+- [x] T110–T116: same steps as P7; `config_status` stays as an alias. *Notes:* child commit `b422fd5` (with ADR 0005), 351 tests, `check_child` PASS on a fresh build published to a temp folder. `--live mcp-sqlserver` waits for the next service restart: the running shared service holds `publish/McpSqlServer.exe`, so `prepare` cannot replace it now, and this run stops only processes it started.
 
 ## Phase P12 - Remove legacy mode (AC-3, AC-10)
 
