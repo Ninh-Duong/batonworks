@@ -2,11 +2,13 @@
 
     uv run python scripts/health_check.py              every case, offline, in under a minute
     uv run python scripts/health_check.py --case H5    only the cases named (repeatable)
+    uv run python scripts/health_check.py --live <id>  one real configured child, checked by scripts/check_child.py
 
 The Hub runs as the shared service (`batonworks-service`) in its own process, with a temporary private folder and log
 folder, so it never touches `config/private/`, `logs/` or the user's connection file. Its children are fake stdio
 children (`tests/fake_stdio_child.py`): a normal one, one that hangs on initialize, one that crashes mid-call, one
-that changes its tools, and two that follow the child protocol (a valid and an invalid manifest). Every case runs under a hard deadline and prints PASS or FAIL with its duration; the exit code
+that changes its tools, two that follow the child protocol (a valid and an invalid manifest), and the template child
+(`templates/child-mcp/server.py`), which must come up compliant. Every case runs under a hard deadline and prints PASS or FAIL with its duration; the exit code
 is non-zero when any case fails. The service token is read in this process and never printed.
 
 The cases (spec 016, FR-060): H1 start with a hung child, H2 child states, H3 plan and policy, H4 batch on a slow child,
@@ -47,7 +49,8 @@ from batonworks.hub.bridge import hub_http_client
 from batonworks.hub.service_config import CONNECTION_ENV
 
 FAKE_CHILD = HUB_ROOT / "tests" / "fake_stdio_child.py"
-STARTUP_WAIT_SECONDS = 3.0
+TEMPLATE_CHILD = HUB_ROOT / "templates" / "child-mcp" / "server.py"
+STARTUP_WAIT_SECONDS = 6.0
 BOOT_DEADLINE_SECONDS = 45.0  # Python start, preflight-free service start and the startup wait, on a busy machine
 CHILD_TIMEOUT_SECONDS = 3.0  # the normal child's call timeout, so a hung call ends quickly in H5
 MAX_CONCURRENT_CALLS = 4
@@ -118,11 +121,11 @@ def expect(condition: bool, reason: str) -> None:
 
 # ---------------------------------------------------------------- the Hub under test
 
-def _child(private: Path, server_id: str, env: dict[str, str], **extra: Any) -> dict[str, Any]:
+def _child(private: Path, server_id: str, env: dict[str, str], script: Path = FAKE_CHILD, **extra: Any) -> dict[str, Any]:
     """A fake stdio child's config file, written to the temporary private folder."""
     path = private / f"{server_id}.json"
     path.write_text(json.dumps({
-        "transport": "stdio", "command": sys.executable, "args": [str(FAKE_CHILD)], "cwd": str(HUB_ROOT),
+        "transport": "stdio", "command": sys.executable, "args": [str(script)], "cwd": str(HUB_ROOT),
         "env": env, **extra,
     }), encoding="utf-8")
     return {"enabled": True, "configFile": str(path)}
@@ -143,12 +146,14 @@ def write_hub_config(private: Path, port: int) -> Path:
         "changer": _child(private, "changer", {"FAKE_CHILD_TOOL_CHANGE": "1"}),
         "bcp": _child(private, "bcp", {"FAKE_CHILD_BCP": "valid"}),
         "badbcp": _child(private, "badbcp", {"FAKE_CHILD_BCP": "invalid"}),
+        "template": _child(private, "template", {}, script=TEMPLATE_CHILD),
     }
     tools = [
         _route("alpha", "read_item", "alpha__read"), _route("alpha", "echo_unicode", "alpha__echo"),
         _route("crashy", "read_item", "crashy__read"), _route("hang", "echo_unicode", "hang__echo"),
         _route("changer", "echo_unicode", "changer__echo"), _route("changer", "added_tool", "changer__added"),
         _route("bcp", "read_item", "bcp__read"), _route("bcp", "echo_unicode", "bcp__sync"), _route("badbcp", "read_item", "badbcp__read"),
+        _route("template", "list_items", "template__list"),
     ]
     hub = private / "hub.json"
     hub.write_text(json.dumps({
@@ -253,18 +258,20 @@ async def h2_child_states(session: HubSession) -> str:
     children = status.get("children", {})
     expect(children.get("hang") in ("connecting", "reconnecting"), f"hang is {children.get('hang')}")
     deadline = time.monotonic() + 8
-    while (protocol := status.get("protocol", {})).get("bcp", {}).get("state") in (None, "pending"):
+    while any((protocol := status.get("protocol", {})).get(sid, {}).get("state") in (None, "pending") for sid in ("bcp", "template")):
         expect(time.monotonic() < deadline, "the protocol probe of a BCP child never settled")
         await asyncio.sleep(0.2)
         status = await session.status()
-    states = {sid: protocol.get(sid, {}).get("state") for sid in ("alpha", "bcp", "badbcp")}
-    expect(states == {"alpha": "legacy", "bcp": "compliant", "badbcp": "rejected"}, f"protocol states: {states}")
+    states = {sid: protocol.get(sid, {}).get("state") for sid in ("alpha", "bcp", "badbcp", "template")}
+    expected = {"alpha": "legacy", "bcp": "compliant", "badbcp": "rejected", "template": "compliant"}
+    expect(states == expected, f"protocol states: {states}")
     tools = {tool.name: tool for tool in (await session.client.list_tools()).tools}
     expect("alpha__read" in tools and "hang__echo" not in tools, "a hung child's tools are exposed")
     expect("badbcp__read" not in tools, "a rejected child's tool is exposed")
     meaning = (tools["bcp__read"].meta or {}).get(TOOL_META_KEY, {}) if "bcp__read" in tools else {}
     expect(meaning.get("kind") == "read", "a compliant child's tool lacks its meaning")
-    return "legacy, compliant and rejected children routed by state; the hung child is not"
+    expect("template__list" in tools, "the template child's tool is not routed")
+    return "legacy, compliant (fake and template) and rejected children routed by state; the hung child is not"
 
 
 async def h3_plan_and_policy(session: HubSession) -> str:
@@ -455,7 +462,11 @@ async def run_offline(cases: tuple[Case, ...]) -> list[CaseResult]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--case", action="append", help="run only this case (H1 to H10); repeatable")
+    parser.add_argument("--live", metavar="SERVER_ID", help="check one real configured child for BCP instead (scripts/check_child.py)")
     args = parser.parse_args(argv)
+    if args.live:
+        from check_child import main as check_child_main
+        return check_child_main([args.live])
     started = time.monotonic()
     results = asyncio.run(run_offline(select_cases(args.case)))
     for line in format_table(results):

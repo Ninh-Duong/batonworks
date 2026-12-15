@@ -7,13 +7,29 @@ from unittest.mock import AsyncMock, call, patch
 
 from mcp.types import CallToolResult, TextContent
 
-from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _has_organizations, _has_project_aliases, _hub_report,
+from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _hub_report,
                            _is_connected, _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
 
 
 class SmokeChecksTest(unittest.TestCase):
     def setUp(self) -> None:
         self.check = _has_organizations
+
+    def test_a_child_not_in_checks_is_checked_by_its_declared_check_tool(self) -> None:
+        def tool(name, server, kind, required=()):
+            meta = {"batonworks/tool": {"server": server, "kind": kind}}
+            return SimpleNamespace(name=name, meta=meta, inputSchema={"required": list(required)})
+
+        listed = [tool("new__ping", "new-child", "check"), tool("new__read", "new-child", "read"),
+                  tool("new__env_ping", "new-child", "check", ["env"]), tool("jira__extra", "mcp-jira-sync", "check")]
+        with patch.dict(CHECKS, clear=False):
+            add_declared_checks(listed)
+            self.assertEqual(CHECKS["new-child"], (("new__ping", "new__ping", {}, _envelope_ok),))
+            self.assertEqual(CHECKS["mcp-jira-sync"][0][1], "jira__check_connection")
+        self.assertNotIn("new-child", CHECKS)
+        ok = CallToolResult(content=[], _meta={"batonworks/result": {"status": "ok"}})
+        self.assertTrue(_envelope_ok(ok))
+        self.assertFalse(_envelope_ok(CallToolResult(content=[])))
 
     def test_no_ready_children_is_a_valid_hub_startup(self) -> None:
         with patch("scripts.smoke.load_config", return_value=SimpleNamespace(servers={})), patch("builtins.print") as output:
@@ -31,7 +47,7 @@ class SmokeChecksTest(unittest.TestCase):
     def test_probe_calls_the_read_only_check_for_each_environment(self) -> None:
         client = AsyncMock()
         client.__aenter__.return_value = client
-        client.list_tools.return_value = SimpleNamespace(tools=[SimpleNamespace(name="logs__list_openobserve_organizations")])
+        client.list_tools.return_value = SimpleNamespace(tools=[listed_tool("logs__list_openobserve_organizations")])
         client.list_prompts.return_value = SimpleNamespace(prompts=[SimpleNamespace(name="mcp-server-logs")])
         client.call_tool.return_value = CallToolResult(content=[TextContent(type="text", text='{"organizations":[]}')])
 
@@ -56,7 +72,7 @@ class SmokeChecksTest(unittest.TestCase):
         client = AsyncMock()
         client.__aenter__.return_value = client
         client.list_tools.return_value = SimpleNamespace(tools=[
-            SimpleNamespace(name="jira__check_connection"), SimpleNamespace(name="pr__check_bitbucket_connection"),
+            listed_tool("jira__check_connection"), listed_tool("pr__check_bitbucket_connection"),
         ])
         client.list_prompts.return_value = SimpleNamespace(prompts=[
             SimpleNamespace(name="mcp-jira-sync"), SimpleNamespace(name="mcp-pr-companion"),
@@ -76,7 +92,7 @@ class SmokeChecksTest(unittest.TestCase):
         client = AsyncMock()
         client.__aenter__.return_value = client
         client.list_tools.return_value = SimpleNamespace(tools=[
-            SimpleNamespace(name="logs__list_log_providers"), SimpleNamespace(name="logs__list_openobserve_organizations"),
+            listed_tool("logs__list_log_providers"), listed_tool("logs__list_openobserve_organizations"),
         ])
         client.list_prompts.return_value = SimpleNamespace(prompts=[SimpleNamespace(name="mcp-server-logs")])
         client.call_tool.side_effect = lambda tool, _args: CallToolResult(content=[TextContent(
@@ -159,11 +175,15 @@ def text_result(text: str, error: bool = False) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=error)
 
 
+def listed_tool(name: str) -> SimpleNamespace:
+    return SimpleNamespace(name=name, meta=None, inputSchema={})
+
+
 def fake_client(tool_names: list[str], children: list[str], answers: dict) -> AsyncMock:
     """A Hub client whose tools answer from `answers` (a result, or an exception to raise)."""
     client = AsyncMock()
     client.__aenter__.return_value = client
-    client.list_tools.return_value = SimpleNamespace(tools=[SimpleNamespace(name=name) for name in tool_names])
+    client.list_tools.return_value = SimpleNamespace(tools=[listed_tool(name) for name in tool_names])
     client.list_prompts.return_value = SimpleNamespace(prompts=[SimpleNamespace(name=name) for name in children])
 
     async def call_tool(tool, _args):

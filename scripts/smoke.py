@@ -4,7 +4,8 @@
 
 One line per child, in order, then one for the Hub itself: PASS, WARN or FAIL plus the reason (from this run's Hub
 audit events). A child that fails does not stop the others. For children listed in CHECKS it makes the configured
-read-only tool calls that reach the child's upstream service. WARN means the user has not filled in that child's
+read-only tool calls that reach the child's upstream service; any other child is checked by the tools its manifest
+declares `kind: check` (and that need no arguments), which pass when their result envelope says `ok`. WARN means the user has not filled in that child's
 account or project folders yet (done in the child's own repository); it does not fail the run. Tool responses and
 error texts are never printed. Each check call has a timeout (CHECK_TIMEOUT_SECONDS), so one slow child fails alone and
 never holds up the rest; each child line ends with how long its checks took. Last, it warns about each installed client
@@ -27,6 +28,8 @@ from mcp.types import CallToolResult, TextContent
 
 from batonworks.core.audit import default_audit_path
 from batonworks.core.config import HUB_ROOT, load_config
+from batonworks.core.tool_meta import TOOL_META_KEY
+from batonworks.hub.results.runtime import RESULT_META_KEY
 
 LOG = default_audit_path()
 _STATUS = {True: "ok", False: "failed", None: "unset"}
@@ -125,6 +128,21 @@ CHECKS = {
 }
 
 
+def _envelope_ok(result: CallToolResult) -> bool:
+    return (result.meta or {}).get(RESULT_META_KEY, {}).get("status") == "ok"
+
+
+def add_declared_checks(tools: list) -> None:
+    """A child not in CHECKS is checked by its declared `kind: check` tools that need no arguments (spec 016)."""
+    declared: dict[str, tuple] = {}
+    for tool in tools:
+        meaning = (tool.meta or {}).get(TOOL_META_KEY, {})
+        if meaning.get("kind") == "check" and meaning.get("server") and not (tool.inputSchema or {}).get("required"):
+            declared[meaning["server"]] = (*declared.get(meaning["server"], ()), (tool.name, tool.name, {}, _envelope_ok))
+    for server_id, checks in declared.items():
+        CHECKS.setdefault(server_id, checks)
+
+
 async def _plan_checks(client: Client, server_ids: list[str]) -> dict[str, str]:
     """Declare the connection checks to the Hub's usage policy; returns the `hub_plan_id` argument to pass.
 
@@ -200,7 +218,9 @@ async def _probe(server_ids: list[str]) -> tuple[set[str], dict[str, dict[str, b
     params = StdioServerParameters(command=sys.executable, args=["-m", "batonworks"], cwd=str(HUB_ROOT), env=dict(os.environ))
     with open(os.devnull, "w", encoding="utf-8") as hub_stderr:
         async with Client(stdio_client(params, errlog=hub_stderr)) as client:
-            tools = {tool.name for tool in (await client.list_tools()).tools}
+            listed = (await client.list_tools()).tools
+            add_declared_checks(listed)
+            tools = {tool.name for tool in listed}
             connected = {prompt.name for prompt in (await client.list_prompts()).prompts}
             calls: dict[str, dict[str, bool | None]] = {}
             plan = await _plan_checks(client, [server_id for server_id in server_ids if server_id in connected])

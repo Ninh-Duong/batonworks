@@ -2,6 +2,17 @@
 
 Agent runbook. The built-in children (the servers in `config/hub.example.json`) are discovered automatically when cloned as siblings; this procedure is for adding another child or overriding a built-in child. A new child needs a curated Hub entry and tool allowlist; directory scanning alone does not register arbitrary MCPs. Follow every step in order and obey [AGENTS.md](../AGENTS.md). Before changing child source for Hub compatibility, also follow [the Batonworks Child Protocol](child-protocol.md) and [the child configuration contract](child-mcp-compatibility.md). In the examples, `<id>` is the server ID: lowercase, kebab-case, matching the child repository (e.g. `mcp-jira-sync`).
 
+## 0. Start from the template (a new child)
+
+Write a new child by copying [`templates/child-mcp/`](../templates/child-mcp/): one Python file that already answers `baton_describe`, `baton_health` and `baton_fetch` and returns the result envelope for its sample tool `list_items`. Replace the sample tool and its manifest entry with your own, then check the child before you register it:
+
+```powershell
+uv run python scripts/check_child.py --command "python path/to/server.py"   # before it is registered
+uv run python scripts/check_child.py <id>                                   # once it is in config/private/hub.json
+```
+
+It prints one `PASS` or `FAIL` line per check (handshake, manifest, tools, health, the envelope of each read tool that needs no arguments, fetch) and then `child_check=PASS` or `child_check=FAIL`; a `FAIL` names the reason (`not_bcp`, `invalid_manifest`, `invalid_envelope`, ...). Exit code 0 means compliant. `uv run python scripts/health_check.py --live <id>` runs the same check. Values from the child's config are used, never printed.
+
 ## 1. Gather facts (from the child repo, not from private files)
 
 - How the child starts over stdio: interpreter or executable, arguments, and working directory. The repo must sit next to `batonworks`, so its path is `../<repo>`.
@@ -112,6 +123,6 @@ Check the newest events in `logs/batonworks.jsonl`:
 | `server.connect.failed` / `server.list_tools.failed` | Child didn't start or answer within `connectTimeoutSeconds` (`error_type=TimeoutError`) | Check `cwd`, `command`, `args`, and the child's stderr in `logs/children/<server-id>.log` (the user reads it; it may contain secrets). The Hub keeps retrying (`server.reconnect.failed`). |
 | `route.skipped` with `tool not found` | Wrong tool name in the allowlist | Fix `name` in `hub.json` |
 
-Add one or more read-only checks for the child to `CHECKS` in `scripts/smoke.py`, using a tool that proves it reaches the required upstream service. The success check must validate each tool's real response shape, not only the absence of an MCP error flag. Add unit tests for successful, malformed, and error results, then run the definition-of-done commands in [AGENTS.md](../AGENTS.md). For an enabled child without an entry, `smoke.py` checks only the connection and prints `PASS  N tools, connected (no read-only check in CHECKS)`.
+A child that follows the [child protocol](child-protocol.md) needs no `CHECKS` entry: `smoke.py` calls each tool its manifest declares `kind: check` that needs no arguments, and passes it when the result envelope says `ok`. Otherwise add one or more read-only checks for the child to `CHECKS` in `scripts/smoke.py`, using a tool that proves it reaches the required upstream service. The success check must validate each tool's real response shape, not only the absence of an MCP error flag. Add unit tests for successful, malformed, and error results, then run the definition-of-done commands in [AGENTS.md](../AGENTS.md). For an enabled child without an entry, `smoke.py` checks only the connection and prints `PASS  N tools, connected (no read-only check in CHECKS)`.
 
 A new child should follow [Configuration sources](child-mcp-compatibility.md#configuration-sources): set `env.CENTRAL_CONFIG_PATH` to `../batonworks/config/private/mcps/<id>.json`, put its account keys in one section with empty values, and have the child fall back to its own files and report the source in its check tool. All built-in children with an upstream account work this way.

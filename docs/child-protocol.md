@@ -4,6 +4,8 @@ This is the standard every child MCP follows to connect to batonworks. The Hub s
 
 The machine-readable form is in [`schemas/`](../schemas/): `describe.v1.json`, `health.v1.json`, `fetch.v1.json`, `result.v1.json`. `src/batonworks/core/child_protocol.py` holds the fixed vocabularies and validates against them. Configuration sources and required settings stay in [child-mcp-compatibility.md](child-mcp-compatibility.md).
 
+**Quickstart.** Copy [`templates/child-mcp/server.py`](../templates/child-mcp/server.py), a compliant child in one file, replace its sample tool, and run `uv run python scripts/check_child.py --command "python server.py"` until it prints `child_check=PASS` ([adding a child](adding-a-child-mcp.md#0-start-from-the-template-a-new-child)).
+
 ## 1. Handshake
 
 A child follows BCP when its `tools/list` includes `baton_describe` (with `baton_health` and `baton_fetch`). The protocol version is the manifest's `protocol` field, `MAJOR.MINOR`: the Hub accepts major `1` with any minor and ignores manifest fields it does not know; any other major is rejected (`unsupported_protocol`).
@@ -126,7 +128,7 @@ Every domain tool, and `baton_fetch`, returns the envelope as `structuredContent
 - Keep tool names and input schemas stable when possible. If a name or required input changes, update the Hub allowlist and the child contract in the same change.
 - Return valid MCP results with documented input and output shapes. Mark failures with the MCP error flag; do not rely on message prefixes to signal failure. (The Hub's failure check also reads an error prefix in the first text block, so a result that starts with `Error:` counts as failed too; a result with `isError` is never condensed.)
 - Set tool annotations to match behavior: read-only tools must not write, and every tool that writes must declare that accurately and document what and where it writes.
-- Keep a read-only check tool that verifies the required upstream connection without changing data (kind `check`), and register it in `scripts/smoke.py`.
+- Keep a read-only check tool that verifies the required upstream connection without changing data (kind `check`). `scripts/smoke.py` calls it when it needs no arguments and passes it when its envelope says `ok`.
 - Start, complete the MCP handshake, and list every tool when the account is not filled in yet. Do not exit on missing credentials: each tool that needs them returns an error result saying they are not configured (`error.kind: "not_configured"`).
 - Never put credentials or private configuration values in tool descriptions, manifests, tool results, errors, or logs. Return upstream data only when it is part of the requested tool behavior.
 - **`outputSchema`.** A tool that declares an `outputSchema` must return `structuredContent` that validates against it. The Hub forwards such a result unchanged: it is never condensed, and batch packing skips it.

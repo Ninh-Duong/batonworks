@@ -81,12 +81,12 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P6 - Template child, checker, smoke (AC-7)
 
-- [ ] T060 [T] `tests/repo/test_check_child.py` (new): the template passes; each broken mode (`bad_manifest`, `no_marker`, a read without `readOnlyHint`, a bad envelope) fails with a named reason.
-- [ ] T061 `templates/child-mcp/server.py` and `README.md` (new): a compliant child with the health modes.
-- [ ] T062 `scripts/check_child.py` (new): runs on `<server-id>` or `--command`.
-- [ ] T063 `scripts/health_check.py`: switch the fakes to the template; enable `--live <id>`. `scripts/smoke.py`: use `baton_health connection` for compliant children.
-- [ ] T064 Docs: `docs/adding-a-child-mcp.md` (start from the template, run the checker) and the quickstart text in `docs/child-protocol.md`.
-- [ ] T065 G1 · T066 G1b · T067 G2 · T068 G3 commit `feat(protocol): template child and conformance checker`.
+- [x] T060 [T] `tests/repo/test_check_child.py` (new): the template passes; each broken mode (`bad_manifest`, `no_marker`, a read without `readOnlyHint`, a bad envelope) fails with a named reason.
+- [x] T061 `templates/child-mcp/server.py` and `README.md` (new): a compliant child with the health modes.
+- [x] T062 `scripts/check_child.py` (new): runs on `<server-id>` or `--command`.
+- [x] T063 `scripts/health_check.py`: switch the fakes to the template; enable `--live <id>`. `scripts/smoke.py`: use `baton_health connection` for compliant children. *Deviation:* the fake children stay (they model hangs, crashes and tool changes the template does not); the template joins them and H2 asserts it `compliant`. `--live <id>` runs `scripts/check_child.py <id>`. Clients never see `baton_*` tools, so `smoke.py` calls each exposed tool whose meaning is `kind: check` and needs no arguments, and passes it on envelope status `ok`. The H1 startup wait rose from 3 s to 6 s: seven Python children importing `mcp` at once took longer than 3 s on Windows.
+- [x] T064 Docs: `docs/adding-a-child-mcp.md` (start from the template, run the checker) and the quickstart text in `docs/child-protocol.md`.
+- [x] T065 G1 · T066 G1b · T067 G2 · T068 G3 commit `feat(protocol): template child and conformance checker`.
 
 ## Phase P7 - `../mcp-server-logs` (TypeScript) (AC-9)
 
