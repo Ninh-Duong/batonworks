@@ -1,0 +1,63 @@
+{
+  "schema": "batonworks.describe/v1",
+  "protocol": "1.0",
+  "domain": "tickets",
+  "tools": {
+    "jira_check_connection": {
+      "kind": "check",
+      "capability": "tickets.check"
+    },
+    "jira_list_synced": {
+      "kind": "list",
+      "capability": "tickets.list_synced"
+    },
+    "jira_sync_ticket": {
+      "kind": "cache_sync",
+      "capability": "tickets.sync",
+      "writes": "local_cache",
+      "entities": {
+        "issue_key": "issue_key"
+      },
+      "scope": {
+        "bind": [
+          "issue_key"
+        ]
+      }
+    },
+    "jira_read_ticket": {
+      "kind": "read",
+      "capability": "tickets.read",
+      "evidence": [
+        "ticket"
+      ],
+      "entities": {
+        "issue_key": "issue_key"
+      },
+      "scope": {
+        "bind": [
+          "issue_key"
+        ]
+      },
+      "cache": {
+        "missing_error": "cache_missing",
+        "sync_tool": "jira_sync_ticket"
+      }
+    },
+    "jira_read_asset": {
+      "kind": "read",
+      "capability": "tickets.read_asset",
+      "evidence": [
+        "asset"
+      ],
+      "entities": {
+        "issue_key": "issue_key"
+      },
+      "scope": {
+        "bind": [
+          "issue_key"
+        ],
+        "requires_prior": "issue_key"
+      }
+    }
+  }
+}

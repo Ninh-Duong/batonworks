@@ -65,7 +65,7 @@ Add a new server **disabled** and allowlist only the tools that are needed. For 
 
 ### Declare where Setup downloads it (`repository`)
 
-A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its folder `contracts/<id>/` with `rules.md`, `skills.md` (it must list every allowlisted tool) and `setup.md`, and an ID prefix in `scripts/check_rules.py`; `scripts/check_docs.py` and `scripts/check_rules.py` fail without them.
+A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its folder `contracts/<id>/` with `rules.md`, `skills.md` (it must list every allowlisted tool) and `setup.md`, plus a legacy `manifest.json` until the child answers `baton_describe` itself ([child protocol](child-protocol.md)), and an ID prefix in `scripts/check_rules.py`; `scripts/check_docs.py` and `scripts/check_rules.py` fail without them.
 
 A child must start and list its tools while its account is not filled in, and its read-only check must then say so in words the smoke check recognizes (`not configured` or `No Bitbucket credentials`, see `_NOT_SET_MARKERS` in `scripts/smoke.py`): the smoke check then prints `WARN` instead of `FAIL`.
 
@@ -92,7 +92,7 @@ When the child needs a system runtime or a dependency/build step, declare it onc
 
 ## 4. Write the contract
 
-Create the folder `contracts/<id>/` with `rules.md`, `skills.md` and `setup.md`, as [contracts/README.md](../contracts/README.md) describes. The Hub sends `rules.md` and `skills.md` with every plan that uses the child and serves all three as the `<id>` prompt, so write the first two for an agent that will call the tools. Put the read-only smoke tool and its expected success behavior in `setup.md`.
+Create the folder `contracts/<id>/` with `rules.md`, `skills.md` and `setup.md`, as [contracts/README.md](../contracts/README.md) describes. The Hub sends `rules.md` and `skills.md` with every plan that uses the child and serves all three as the `<id>` prompt, so write the first two for an agent that will call the tools. Put the read-only smoke tool and its expected success behavior in `setup.md`. A child that does not yet answer `baton_describe` also needs `manifest.json` there, the same manifest it would return (see [contracts/README.md](../contracts/README.md)); the Hub never serves it as a prompt.
 
 ## 5. Hand off secrets, then enable
 

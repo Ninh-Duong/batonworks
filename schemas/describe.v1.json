@@ -27,7 +27,7 @@
       "properties": {
         "kind": {"enum": ["read", "list", "search", "check", "cache_sync", "write"]},
         "capability": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_]*$"},
-        "writes": {"enum": ["local_cache", "external"]},
+        "writes": {"enum": ["local_cache", "local_files", "external"]},
         "freshness": {"type": "boolean"},
         "probe": {"type": "boolean"},
         "entities": {"type": "object", "propertyNames": {"$ref": "#/$defs/argName"}, "additionalProperties": {"$ref": "#/$defs/entity"}},
@@ -57,6 +57,7 @@
         "nonempty": {"type": "array", "items": {"$ref": "#/$defs/argName"}},
         "enum": {"type": "object", "additionalProperties": {"type": "array", "minItems": 1}},
         "path_gate": {"$ref": "#/$defs/argName"},
+        "bind_if_planned": {"type": "array", "items": {"$ref": "#/$defs/entity"}, "uniqueItems": true},
         "requires_prior": {"$ref": "#/$defs/entity"}
       },
       "additionalProperties": false

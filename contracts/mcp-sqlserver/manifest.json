@@ -1,0 +1,136 @@
+{
+  "schema": "batonworks.describe/v1",
+  "protocol": "1.0",
+  "domain": "data",
+  "tools": {
+    "check_connection": {
+      "kind": "check",
+      "capability": "data.check_connection"
+    },
+    "list_databases": {
+      "kind": "list",
+      "capability": "data.list_databases"
+    },
+    "list_tables": {
+      "kind": "list",
+      "capability": "data.list_tables",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "describe_table": {
+      "kind": "read",
+      "capability": "data.describe_table",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "find_columns": {
+      "kind": "read",
+      "capability": "data.find_columns",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "lookup_rows": {
+      "kind": "read",
+      "capability": "data.lookup_rows",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "get_related_rows": {
+      "kind": "read",
+      "capability": "data.get_related_rows",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "run_select": {
+      "kind": "read",
+      "capability": "data.run_select",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "explain_select": {
+      "kind": "read",
+      "capability": "data.explain_select",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "get_object_definition": {
+      "kind": "read",
+      "capability": "data.get_object_definition",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "search_context": {
+      "kind": "read",
+      "capability": "data.search_context",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "get_object_context": {
+      "kind": "read",
+      "capability": "data.get_object_context",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    },
+    "check_schema_drift": {
+      "kind": "read",
+      "capability": "data.check_schema_drift",
+      "evidence": [
+        "row"
+      ],
+      "entities": {
+        "env": "env",
+        "database": "database"
+      }
+    }
+  }
+}

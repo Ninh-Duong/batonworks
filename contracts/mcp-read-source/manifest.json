@@ -1,0 +1,172 @@
+{
+  "schema": "batonworks.describe/v1",
+  "protocol": "1.0",
+  "domain": "code",
+  "tools": {
+    "source__check_connection": {
+      "kind": "check",
+      "capability": "code.check"
+    },
+    "source__index": {
+      "kind": "write",
+      "capability": "code.index",
+      "writes": "local_files",
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      }
+    },
+    "source__find_entry": {
+      "kind": "search",
+      "capability": "code.find_entry",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ],
+        "nonempty": [
+          "query"
+        ]
+      }
+    },
+    "source__trace": {
+      "kind": "search",
+      "capability": "code.trace",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      }
+    },
+    "source__outline": {
+      "kind": "read",
+      "capability": "code.outline",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project",
+        "path": "file_path"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ],
+        "path_gate": "path"
+      }
+    },
+    "source__read_symbol": {
+      "kind": "read",
+      "capability": "code.read_symbol",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      }
+    },
+    "source__search": {
+      "kind": "search",
+      "capability": "code.search",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project",
+        "glob": "glob"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ],
+        "nonempty": [
+          "query"
+        ],
+        "bind_if_planned": [
+          "glob"
+        ]
+      }
+    },
+    "source__read": {
+      "kind": "read",
+      "capability": "code.read",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project",
+        "path": "file_path"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ],
+        "path_gate": "path"
+      }
+    },
+    "source__map": {
+      "kind": "list",
+      "capability": "code.map",
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      }
+    },
+    "source__locate": {
+      "kind": "search",
+      "capability": "code.locate",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      }
+    },
+    "source__callers": {
+      "kind": "search",
+      "capability": "code.callers",
+      "evidence": [
+        "file"
+      ],
+      "entities": {
+        "project": "project"
+      },
+      "scope": {
+        "bind": [
+          "project"
+        ]
+      },
+      "unlocks": "file_path",
+      "legacy_parser": "callers_tree"
+    }
+  }
+}

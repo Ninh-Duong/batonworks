@@ -29,7 +29,7 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
 
 ## Phase P2 - Probe, protocol states, registry (AC-2, AC-3)
 
-- [ ] T020 [T] `tests/hub/test_protocol_probe.py` (new):
+- [x] T020 [T] `tests/hub/test_protocol_probe.py` (new):
   - a marker plus a valid describe gives `compliant`;
   - no marker and no legacy file gives `rejected no_marker`;
   - a describe timeout gives the fallback;
@@ -37,25 +37,25 @@ Paths are relative to the repository root; `../mcp-*` is a sibling child reposit
   - `list_changed` re-probes;
   - the probe never raises;
   - audit events carry names only.
-- [ ] T021 [T] `tests/hub/test_server_protocol.py` (new):
+- [x] T021 [T] `tests/hub/test_server_protocol.py` (new):
   - `baton_*` tools are never routed;
   - a pending or rejected child's tools are blocked;
   - each exposed tool carries `meta["batonworks/tool"]`;
   - `hub__status` and the dashboard status show `protocol`;
   - a manifest change is pinned and audited.
-- [ ] T022 `src/batonworks/hub/children/protocol_probe.py` (new) and `src/batonworks/hub/manifests.py` (new, `ManifestRegistry`).
-- [ ] T023 `hub/children/child_lifecycle.py`: schedule the probe and rebuild routes when it finishes. `hub/server.py`: `_blocked_tool_reason`, `_public_tool` meta, status fields. `hub/tool_pins.py`: the manifest hash.
-- [ ] T024 `core/settings.py`: `children.describeTimeoutSeconds` and `children.protocolMode` (`legacy`/`strict`, default `legacy`); docs in `docs/settings.md`; events in `docs/security-and-logging.md`.
-- [ ] T025 `tests/contract_baseline/*.json`: accept only the declared additions. `scripts/health_check.py`: H2 asserts the states and H7 asserts the re-probe.
-- [ ] T026 G1 · T027 G1b · T028 G2 · T029 G3 commit `feat(hub): probe children for BCP and track protocol state`.
+- [x] T022 `src/batonworks/hub/children/protocol_probe.py` (new) and `src/batonworks/hub/manifests.py` (new, `ManifestRegistry`).
+- [x] T023 `hub/children/child_lifecycle.py`: schedule the probe and rebuild routes when it finishes. `hub/server.py`: `_blocked_tool_reason`, `_public_tool` meta, status fields. `hub/tool_pins.py`: the manifest hash.
+- [x] T024 `core/settings.py`: `children.describeTimeoutSeconds` and `children.protocolMode` (`legacy`/`strict`, default `legacy`); docs in `docs/settings.md`; events in `docs/security-and-logging.md`.
+- [x] T025 `tests/contract_baseline/*.json`: accept only the declared additions. `scripts/health_check.py`: H2 asserts the states and H7 asserts the re-probe.
+- [x] T026 G1 · T027 G1b · T028 G2 · T029 G3 commit `feat(hub): probe children for BCP and track protocol state`.
 
 ## Phase P3 - Legacy manifests (AC-4)
 
-- [ ] T030 [T] `tests/repo/test_legacy_manifests.py` (new): every default child has `contracts/<id>/manifest.json`; each one validates; every allowlisted tool is described; every `cache.sync_tool` is a described tool.
-- [ ] T031 `contracts/{mcp-server-logs,mcp-jira-sync,mcp-pr-companion,mcp-read-source,mcp-sqlserver}/manifest.json` (new), written from the research R2 map.
-- [ ] T032 `scripts/check_rules.py`: validate the manifests. `contracts/README.md`: the fourth file. `scripts/check_docs.py`: config and contract sync.
-- [ ] T033 `hub/children/protocol_probe.py`: load the legacy file; a child's own describe wins over it. The five children report `legacy` in tests.
-- [ ] T034 G1 · T035 G1b · T036 G2 · T037 G3 commit `feat(contracts): legacy BCP manifests for the default children`.
+- [x] T030 [T] `tests/repo/test_legacy_manifests.py` (new): every default child has `contracts/<id>/manifest.json`; each one validates; every allowlisted tool is described; every `cache.sync_tool` is a described tool.
+- [x] T031 `contracts/{mcp-server-logs,mcp-jira-sync,mcp-pr-companion,mcp-read-source,mcp-sqlserver}/manifest.json` (new), written from the research R2 map.
+- [x] T032 `scripts/check_rules.py`: validate the manifests. `contracts/README.md`: the fourth file. `scripts/check_docs.py`: config and contract sync.
+- [x] T033 `hub/children/protocol_probe.py`: load the legacy file; a child's own describe wins over it. The five children report `legacy` in tests.
+- [x] T034 G1 · T035 G1b · T036 G2 · T037 G3 commit `feat(contracts): legacy BCP manifests for the default children`.
 
 ## Phase P4 - Remove child names from code (AC-5, AC-2)
 
