@@ -7,15 +7,17 @@ from typing import Any
 from mcp.types import CallToolResult, EmbeddedResource, TextContent
 
 from ...core.audit import SUMMARY_REDACTION_MARGIN, redact
+from ...core.child_protocol import is_envelope
 
 CONDENSED_META_KEY = "batonworks/condensed"
 
 
 def is_condensable(output_schema: Mapping[str, Any] | None, result: CallToolResult) -> bool:
-    """Only read-only text results without a declared output schema may be condensed (FR-001)."""
+    """Only read-only text results without a declared output schema may be condensed (FR-001). A result envelope in
+    `structuredContent` does not stop it: condensing changes only the text blocks."""
     if output_schema:
         return False
-    if result.structured_content is not None:
+    if result.structured_content is not None and not is_envelope(result.structured_content):
         return False
     if any(not isinstance(block, TextContent) for block in result.content):
         return False

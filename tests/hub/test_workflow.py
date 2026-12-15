@@ -124,6 +124,15 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         located_result = CallToolResult(content=[TextContent(type="text", text=json.dumps(located))])
         self.assertEqual(result_observations(located_result, 20, 2000)["paths"], ("src/Program.cs",))
 
+    def test_observations_read_behind_a_result_envelope(self):
+        text = json.dumps({"total": 1, "matches": [{"path": "app.py"}], "source_commit": "abc"})
+        envelope = {"schema": "batonworks.result/v1", "status": "ok"}
+        observed = result_observations(CallToolResult(content=[TextContent(type="text", text=text)], structured_content=envelope), 20, 2000)
+        self.assertEqual([observed["paths"], observed["revision"]], [("app.py",), "abc"], "the text JSON, as for a plain result")
+        partial = {**envelope, "status": "partial", "data": {"matches": [{"path": "lib.py"}]}}
+        observed = result_observations(CallToolResult(content=[], structured_content=partial), 20, 2000)
+        self.assertEqual([observed["paths"], observed["complete"]], [("lib.py",), False], "the envelope's data and status")
+
     def test_a_callers_tree_yields_its_node_paths(self):
         tree = ("project: wec-be | branch: origin/release/ss | commit: e866bf2a815c\n"
                 "legend: read a node with source__read_symbol('path:line')\n\n"

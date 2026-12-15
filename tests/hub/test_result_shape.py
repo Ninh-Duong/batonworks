@@ -27,6 +27,10 @@ class IsCondensableTest(unittest.TestCase):
         result = _text_result(structured_content={"n": 1})
         self.assertFalse(is_condensable(None, result))
 
+    def test_a_result_envelope_does_not_stop_condensing(self) -> None:
+        result = _text_result(structured_content={"schema": "batonworks.result/v1", "status": "ok"})
+        self.assertTrue(is_condensable(None, result), "condensing changes only the text blocks")
+
     def test_result_with_non_text_block_is_not_condensable(self) -> None:
         result = CallToolResult(
             content=[

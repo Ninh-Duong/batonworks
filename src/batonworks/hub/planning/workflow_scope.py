@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ...core.textnorm import parse_iso
-from ...core.child_protocol import error_kind_of, normalize_result
+from ...core.child_protocol import error_kind_of, is_envelope, normalize_result
 from ...core.tool_meta import entity_arguments, forces_a_sync
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
@@ -182,8 +182,12 @@ def tree_paths(result: Any, max_items: int, max_chars: int) -> tuple[str, ...]:
 
 
 def result_observations(result: Any, max_items: int, max_chars: int) -> dict[str, Any]:
-    """Keep only bounded scope anchors and completeness flags, never arbitrary result text."""
+    """Keep only bounded scope anchors and completeness flags, never arbitrary result text. Behind a result envelope
+    the payload is its `data`, else the JSON of the text, as for a plain result."""
     data = getattr(result, "structured_content", None)
+    envelope = data if is_envelope(data) else {}
+    if envelope:
+        data = envelope.get("data")
     if not isinstance(data, dict):
         for block in getattr(result, "content", ()) or ():
             try:
@@ -203,7 +207,8 @@ def result_observations(result: Any, max_items: int, max_chars: int) -> dict[str
     matches = data.get("matches")
     total = data.get("total")
     cut = isinstance(matches, list) and isinstance(total, int) and total > len(matches)
-    incomplete = bool(data.get("truncated") or data.get("next_offset") is not None or data.get("warning") or data.get("warnings") or cut)
+    incomplete = bool(data.get("truncated") or data.get("next_offset") is not None or data.get("warning") or data.get("warnings") or cut
+                      or envelope.get("status") == "partial")
     complete = data.get("complete") if isinstance(data.get("complete"), bool) else None
     return {"complete": False if incomplete else complete, "paths": paths, "revision": revision, "assets": assets}
 

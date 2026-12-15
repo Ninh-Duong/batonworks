@@ -147,6 +147,11 @@ def result_payload(result: Any) -> Any:
 
 
 RESULT_SCHEMA = "batonworks.result/v1"
+
+
+def is_envelope(value: Any) -> bool:
+    """True for a `batonworks.result/v1` envelope (valid or not): the child's summary, not its payload."""
+    return isinstance(value, dict) and value.get("schema") == RESULT_SCHEMA
 ERROR_MESSAGE_CHARS = 500
 # A legacy result's error text, read for its kind (first match wins), and a note that says the result was cut.
 _ERROR_WORDS = (
