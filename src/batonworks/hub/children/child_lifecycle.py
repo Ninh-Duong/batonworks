@@ -44,6 +44,7 @@ class ChildLifecycleMixin:
         for supervisor in self.supervisors.values():
             supervisor.start()
         await self._wait_for_first_attempts()
+        await self._wait_for_protocol_probes()
         self._starting = False
         signature = self._register_routes()
         if self.plans.persist_path is not None:

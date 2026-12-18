@@ -21,6 +21,7 @@ import sys
 import time
 from datetime import datetime, UTC
 from pathlib import Path
+from typing import Any
 
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -132,12 +133,17 @@ def _envelope_ok(result: CallToolResult) -> bool:
     return (result.meta or {}).get(RESULT_META_KEY, {}).get("status") == "ok"
 
 
+def _input_schema(tool: Any) -> dict:
+    """The tool's JSON schema: `input_schema` in SDK 2.x, `inputSchema` in the older camelCase models."""
+    return getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None) or {}
+
+
 def add_declared_checks(tools: list) -> None:
     """A child not in CHECKS is checked by its declared `kind: check` tools that need no arguments (spec 016)."""
     declared: dict[str, tuple] = {}
     for tool in tools:
         meaning = (tool.meta or {}).get(TOOL_META_KEY, {})
-        if meaning.get("kind") == "check" and meaning.get("server") and not (tool.inputSchema or {}).get("required"):
+        if meaning.get("kind") == "check" and meaning.get("server") and not _input_schema(tool).get("required"):
             declared[meaning["server"]] = (*declared.get(meaning["server"], ()), (tool.name, tool.name, {}, _envelope_ok))
     for server_id, checks in declared.items():
         CHECKS.setdefault(server_id, checks)
@@ -256,6 +262,20 @@ def _state(outcomes: list[bool | None]) -> str:
     return "PASS" if True in outcomes else "WARN"
 
 
+def _unsettled_skips(server_id: str, mine: list[dict], events: list[dict]) -> list[str]:
+    """Tools the Hub left out. A skip for `protocol pending` is startup noise once the child was accepted afterwards."""
+    accepted = any(e["event"] == "child.protocol.accepted" and e.get("server_id") == server_id for e in events)
+    return [str(e.get("tool")) for e in mine
+            if e["event"] == "route.skipped" and not (accepted and e.get("reason") == "protocol pending")]
+
+
+def _leaf_error(exc: BaseException) -> BaseException:
+    """The innermost error of an exception group, which is the one that names the cause."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
+
+
 def _report(
     server_id: str,
     connected: set[str],
@@ -267,7 +287,7 @@ def _report(
     for e in mine:
         if e["event"] in ("server.connect.failed", "server.list_tools.failed"):
             return "FAIL", f"not connected: {e['event']} ({e.get('error_type', '?')})"
-    skipped = [str(e.get("tool")) for e in mine if e["event"] == "route.skipped"]
+    skipped = _unsettled_skips(server_id, mine, events)
     count = next((e.get("tools_count") for e in mine if e["event"] == "server.connected"), None)
     if server_id not in connected:
         return "FAIL", f"no exposed tools: {', '.join(skipped)}" if skipped else "not connected (no Hub events; see logs)"
@@ -354,8 +374,11 @@ def main() -> None:
     started = datetime.now(UTC).isoformat()
     try:
         connected, calls = asyncio.run(_probe(enabled))
-    except Exception:
-        connected, calls = set(), {}  # Hub exited (e.g. no child connected); the events below say why.
+    except Exception as exc:
+        # Hub exited (e.g. no child connected) or the probe itself broke: name the cause, the events below add detail.
+        cause = _leaf_error(exc)
+        print(f"WARN the Hub probe failed: {type(cause).__name__}: {str(cause)[:200]}")
+        connected, calls = set(), {}
     events = _events_since(started)
 
     lines = [(server_id, *_with_duration(server_id, _report(server_id, connected, calls, events))) for server_id in enabled]

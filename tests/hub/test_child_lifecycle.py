@@ -2,12 +2,14 @@
 child keeps its routes while its session is withdrawn (moved from server.py)."""
 from __future__ import annotations
 
+import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from mcp.types import Tool
+from mcp.types import CallToolResult, TextContent, Tool
 
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
@@ -187,3 +189,77 @@ class ReloadWindowTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+BCP_MANIFEST = {
+    "schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "items",
+    "tools": {"read_item": {"kind": "read", "entities": {"project": "project"}}},
+}
+BCP_HEALTH = {"schema": "batonworks.health/v1", "status": "ok", "groups": {"account": "local"}, "upstream": "skipped"}
+BCP_ROUTE = ToolRoute("feature", ALPHA, "read_item", "alpha-server__read_item")
+
+
+def _bcp_tool(name: str) -> Tool:
+    return Tool(name=name, input_schema={"type": "object"}, annotations={"readOnlyHint": True})
+
+
+class _SlowBcpChild:
+    """A child that answers `baton_describe` and `baton_health` after `delay` seconds."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay = delay
+
+    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+        del arguments
+        await asyncio.sleep(self.delay)
+        payload = BCP_MANIFEST if name == "baton_describe" else BCP_HEALTH
+        return CallToolResult(content=[TextContent(type="text", text="ok")], structured_content=payload)
+
+
+class StartupProbeTest(unittest.IsolatedAsyncioTestCase):
+    """The first routes follow each child's settled protocol state, not its state at connect (spec 016, startup race)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.audit = AuditLog(self.root / "audit.jsonl")
+        self.addCleanup(self.audit.close)
+        self.tools = {name: _bcp_tool(name) for name in ("read_item", "baton_describe", "baton_health", "baton_fetch")}
+
+    def runtime(self, describe_timeout: float = 1.0) -> HubRuntime:
+        child = ServerConfig(ALPHA, "python", (), self.root, {}, (), timeout_seconds=60.0)
+        config = HubConfig(self.root / "hub.json", {ALPHA: child}, (BCP_ROUTE,))
+        settings = Settings(policy=PolicySettings(mode="off"), children=ChildrenSettings(describe_timeout_seconds=describe_timeout))
+        runtime = HubRuntime(config, self.audit, settings)
+        self.addCleanup(runtime.events.close)
+        return runtime
+
+    def skipped(self) -> list[dict]:
+        lines = (self.root / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+        return [event for event in map(json.loads, lines) if event["event"] == "route.skipped"]
+
+    async def test_the_first_routes_wait_for_a_probe_started_during_startup(self) -> None:
+        runtime = self.runtime()
+        runtime._starting = True
+        runtime.child_connected(ALPHA, _SlowBcpChild(0.05), self.tools)
+        await runtime._wait_for_protocol_probes()
+        runtime._starting = False
+        runtime._register_routes()
+        self.assertEqual(runtime.protocol_states[ALPHA].state, "compliant")
+        self.assertIn("alpha-server__read_item", runtime.routes)
+        self.assertEqual(self.skipped(), [])
+
+    async def test_a_hung_child_does_not_hold_startup_longer_than_its_describe_timeout(self) -> None:
+        runtime = self.runtime(describe_timeout=0.05)
+        runtime._starting = True
+        runtime.child_connected(ALPHA, _SlowBcpChild(5.0), self.tools)
+        started = asyncio.get_running_loop().time()
+        await runtime._wait_for_protocol_probes()
+        self.assertLess(asyncio.get_running_loop().time() - started, 1.0)
+        self.assertEqual(runtime.protocol_states[ALPHA].state, "rejected")  # the probe timed out
+        await runtime.close_children()
+
+    async def test_without_a_probe_to_wait_for_the_wait_returns_at_once(self) -> None:
+        runtime = self.runtime()
+        await asyncio.wait_for(runtime._wait_for_protocol_probes(), 1.0)
