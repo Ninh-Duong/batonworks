@@ -54,4 +54,4 @@ Cover existing, null and boundary data, permissions, errors and concurrency wher
 
 ## Limitations
 
-What was not read or not available (comments, fields, a branch, an alias, a related ticket), that searches are bounded, which consumers were outside the registered aliases, and that the database was compared only with its repository, not with the live database. State that nothing was implemented, posted or written to Jira.
+What was not read or not available (comments, fields, a branch, an alias, a related ticket, the project knowledge in `kb/private/<alias>/`), that searches are bounded, which consumers were outside the registered aliases, and that the database was compared only with its repository, not with the live database. State that nothing was implemented, posted or written to Jira.

@@ -242,15 +242,17 @@ class Workflow:
 
     def _check_coverage(self, decision: Any) -> None:
         """The stage's coverage rules: every confirmed source read in this stage (`source_coverage`), its baseline branch
-        read too when the stage compares with it (`baseline_reads`, spec 019), and every confirmed related ticket tried."""
-        reads = [r for r in self.receipts.values() if self.source_read(r.tool) and r.outcome == "succeeded" and r.stage == self.stage]
-        if self.node().get("source_coverage") and source_projects(self.context) - {r.project for r in reads}:
+        tried too when the stage compares with it (`baseline_reads`, spec 019), and every confirmed related ticket tried."""
+        tried = [r for r in self.receipts.values() if self.source_read(r.tool) and r.stage == self.stage and r.outcome in ("succeeded", "failed")]
+        if self.node().get("source_coverage") and source_projects(self.context) - {r.project for r in tried if r.outcome == "succeeded"}:
             raise WorkflowError("Read evidence from every confirmed source or finish insufficient with limitations.")
         target_env, baseline = self.context.get("env"), self.context.get("baseline_env")
         if self.node().get("baseline_reads") and decision != "baseline_skipped" and target_env:
-            compared = {r.project for r in reads if r.env and r.env != target_env and (baseline is None or r.env == baseline)}
+            # a failed baseline read counts: a branch the project lacks is a limitation of the report, not a stuck stage
+            compared = {r.project for r in tried if r.env and r.env != target_env and (baseline is None or r.env == baseline)}
             if source_projects(self.context) - compared:
-                raise WorkflowError("Read the baseline branch of every confirmed source, or report baseline_skipped and say why.")
+                raise WorkflowError("Read the baseline branch of every confirmed source (a failed read is a limitation), "
+                                    "or report baseline_skipped and say why.")
         if self.node().get("ticket_coverage"):
             attempted = {r.issue_key for r in self.receipts.values() if self.ticket_read(r.tool) and r.stage == self.stage}
             if related_issues(self.context) - attempted:

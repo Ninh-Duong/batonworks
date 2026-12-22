@@ -54,7 +54,7 @@ All tasks in `../mcp-jira-sync` on branch `feat/ticket-review-data`, invented fi
 
 ## Phase 6 - Polish
 
-- [ ] T050 `/speckit-converge`; mark finished tasks.
+- [x] T050 `/speckit-converge`; mark finished tasks.
 - [ ] T051 `/code-review` of the batonworks branch against `master`; fix valid findings.
 - [ ] T052 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` (source WARN until the maintainer declares branches).
 - [ ] T053 After the maintainer declares branches (P0 of the plan): smoke shows the source line without the warning; one real review reports `env:branch@commit` for the target and baseline envs (AC-7).
@@ -63,3 +63,10 @@ All tasks in `../mcp-jira-sync` on branch `feat/ticket-review-data`, invented fi
 ## Dependencies
 
 Phase 2 and Phase 4 are independent (different repositories). Phase 3 needs Phase 2 for the baseline reads in real runs, but its offline tests do not. Phase 5 follows Phase 3. Phase 6 follows all.
+
+## Phase 7: Convergence
+
+- [x] T055 Count an attempted baseline read (failed included) per alias in `src/batonworks/hub/planning/workflow.py` `_check_coverage`, so a missing baseline branch is a limitation and not a stuck `impact`; align `playbooks/ticket-review.md` step 7 and `docs/usage-policy.md`; test in `tests/hub/test_ticket_review.py` per Spec edge case "baseline branch does not exist" (contradicts)
+- [x] T056 Record a limitation when `kb/private/<alias>/` knowledge is missing, in `playbooks/ticket-review.md` step 3 and the Limitations section of `kb/standards/ticket-review.md` per FR-017 (partial)
+- [x] T057 Name the target environment (the plan's `env`) in the gate 1 question of `playbooks/ticket-review.md` step 4 per FR-012 (partial)
+- [x] T058 Drop "In a plan with an environment" from the raw `branch` sentence of `contracts/mcp-read-source/setup.md`: the Hub refuses it in every plan per FR-002 (contradicts)

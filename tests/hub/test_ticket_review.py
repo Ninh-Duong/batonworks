@@ -210,6 +210,23 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         callers = self.ref(await self.tool("source__callers", project="backend", symbol="App.Save", env="dev"))
         self.assertEqual((await self.report("baseline_skipped", [callers]))["active_stage"], "confirm_findings")
 
+    async def test_a_failed_baseline_read_is_a_limitation_not_a_stuck_stage(self):
+        """Spec 019 edge case: a baseline branch the project lacks fails the read; the attempt counts, the stage goes on."""
+        self.runtime.projects["backend"] = ProjectConfig("backend", ("dev", "prod"), "dev")
+        self.pid = await create_plan(self.runtime, task="Review without a prod branch", playbook="ticket-review", issue_key="EX-123",
+                                     project="orders", env="dev", rcid=None, since=None, until=None)
+        await self.ticket()
+        await self.select(be_project="backend")
+        await self.confirm()
+        self.client.result = CallToolResult(content=[TextContent(type="text", text=json.dumps({"matches": [{"path": "app.py", "line": 1}], "total": 1}))])
+        self.ref(await self.tool("source__search", project="backend", query="TicketField", env="dev"))
+        await self.report("current_mapped", [await self.read("backend", "app.py")])
+        target = self.ref(await self.tool("source__callers", project="backend", symbol="App.Save", env="dev"))
+        self.assertIn("baseline branch", (await self.op("report", decision="impact_analyzed", refs=[target])).content[0].text)
+        self.client.result = CallToolResult(content=[TextContent(type="text", text="Unknown environment 'prod'")], is_error=True)
+        self.assertTrue((await self.tool("source__callers", project="backend", symbol="App.Save", env="prod")).is_error)
+        self.assertEqual((await self.report("impact_analyzed", [target]))["active_stage"], "confirm_findings")
+
     async def test_a_confirmed_baseline_is_the_only_other_branch_impact_may_read(self):
         for alias in ("backend", "database"):
             self.runtime.projects[alias] = ProjectConfig(alias, ("dev", "stg", "prod"), "dev")
