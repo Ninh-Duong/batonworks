@@ -21,6 +21,7 @@ class PollingMixin:
         self.update_check_timer.start()
         self.drain_timer.start()
         self.check_updates()
+        self.load_accounts()
 
     def refresh(self) -> None:
         if self._polling:
@@ -46,6 +47,8 @@ class PollingMixin:
             elif kind == "autostart":
                 self.autostart = value
                 self.render()
+            elif kind in ("accounts", "account_switched", "account_failed"):
+                self._accounts_result(kind, value)
             elif kind in ("config_opened", "config_failed"):
                 self._config_result(kind, value)
             elif kind == "control_failed":

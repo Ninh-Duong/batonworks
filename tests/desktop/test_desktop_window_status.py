@@ -304,7 +304,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertTrue(self.window.save_timer.isActive())
         self.window.flush_prefs()
         self.assertFalse(self.window.save_timer.isActive())
-        self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "light", "language": "vi", "glass": True, "glass_style": "frosted", "compact": False})
+        self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "light", "language": "vi", "glass": True, "glass_style": "frosted", "compact": False,
+                          "account_targets": ["terminal", "vscode"]})
         self.window.set_language("en")
         self.assertTrue(checked(self.window.appearance_page.language_segments, "en"))
 
@@ -321,7 +322,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertEqual(set(self.window._icons), {("light", "wait"), ("light", "ok"), ("dark", "ok")})
         self.assertEqual(texts(self.window.children_list), ["ok mcp-server-logs"])
         self.window.flush_prefs()
-        self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "dark", "language": "en", "glass": True, "glass_style": "frosted", "compact": False})
+        self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "dark", "language": "en", "glass": True, "glass_style": "frosted", "compact": False,
+                          "account_targets": ["terminal", "vscode"]})
         self.window.set_theme("neon")
         self.assertEqual(self.window.theme_name, "dark")
 
@@ -348,7 +350,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertFalse(self.prefs_path.exists())
         self.window.close()  # a pending change is saved on close
         self.assertEqual(prefs.load_prefs(self.prefs_path),
-                         {"theme": "light", "language": "en", "glass": True, "card_opacity": 80, "tint": 10, "glass_style": "frosted", "compact": False})
+                         {"theme": "light", "language": "en", "glass": True, "card_opacity": 80, "tint": 10, "glass_style": "frosted", "compact": False,
+                          "account_targets": ["terminal", "vscode"]})
 
     def test_glass_switch_turns_the_blur_off_and_disables_the_sliders(self) -> None:
         self.glass = True

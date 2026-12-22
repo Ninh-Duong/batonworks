@@ -1,4 +1,5 @@
-"""The app's remembered choices in its own `%APPDATA%/batonworks-status/desktop.json`: look, language, and the mini bar.
+"""The app's remembered choices in its own `%APPDATA%/batonworks-status/desktop.json`: look, language, the mini bar,
+and which targets an account switch changes.
 
 No secrets, and nothing of the Hub: the app keeps its own file outside the Hub's checkout.
 """
@@ -9,6 +10,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
+from .accounts import TARGETS
 from .constants import APP_DATA_DIR
 from .i18n import LANGUAGES
 from .theme import CARD_OPACITY_RANGE, GLASS_STYLES, THEMES, TINT_RANGE
@@ -31,6 +33,8 @@ _RULES: dict[str, Callable[[object], bool]] = {
     "compact": lambda value: isinstance(value, bool),
     "compact_pos": lambda value: isinstance(value, list) and len(value) == 2
     and all(isinstance(item, int) and not isinstance(item, bool) for item in value),
+    "account_targets": lambda value: isinstance(value, list) and all(item in TARGETS for item in value)
+    and len(set(value)) == len(value),
 }
 
 

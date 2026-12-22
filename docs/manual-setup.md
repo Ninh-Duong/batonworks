@@ -91,6 +91,8 @@ The window has a **Start Hub** button when the Hub is stopped. Its ⚙ Settings 
 - **MCPs:** each child MCP on or off (live-reloaded without restarting the Hub).
 - **Config:** each child MCP's required settings (`hub-requirements.json`) and a button to open its private config file in your editor.
 
+Its 👤 button opens the **AI accounts** card: pick one of your signed-in Claude Code profiles (folders such as `.claude` and `.claude-work` in your home) and **Switch**, and the VS Code extension and new terminals use it. It works while the Hub is stopped; see [AI agent accounts](desktop-app.md#ai-agent-accounts).
+
 The Hub saves those changes to `config/private/hub.json` (child on/off toggles hot-reload live; tracking and BitNet changes apply at the next Hub start), so the Hub, MCPs, and Config tabs need a running Hub; Restart and Stop ask for a second click. Secrets never appear in the app. Design rules, states, and keys are in [docs/desktop-app.md](desktop-app.md).
 
 Every start first syncs the locked Python environment and runs the pre-start checks: each enabled child's runtime (Node.js or .NET SDK is installed or upgraded with winget when needed) and its dependency step. When the BitNet extension is on, preflight reports whether BitNet is installed without downloading it (BitNet installs from the desktop app under Settings → Hub). `batonctl preflight` only reports them. See [Pre-start checks](operations/shared-agent-hub.md#pre-start-checks).

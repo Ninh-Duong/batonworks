@@ -29,23 +29,23 @@ While the shared service runs, use `uv run --no-sync`.
 - [x] T012 `src/batonworks/desktop/win32.py`: `broadcast_environment_change()`, plus its test in the same test file.
 - [x] T013 G1 · T014 G1b · T015 G2 · T016 G3 commit `feat(desktop): find and switch Claude Code profiles`.
 
-## Phase P2 - Accounts tab and mini bar (AC-4, AC-5, AC-7)
+## Phase P2 - AI accounts card and mini bar (AC-4, AC-5, AC-7)
 
-- [ ] T020 [T] `tests/desktop/test_desktop_accounts_page.py` (new). Cases:
+- [x] T020 [T] `tests/desktop/test_desktop_accounts_page.py` (new). Cases:
   - The page lists profiles, marks the active one, and shows a mismatch.
   - Switch, the target switches and refresh report through the callbacks; `sync` reports nothing back.
   - The empty state.
   - The window: opening the tab reads the store on a worker; a switch updates the states and the note; a failed target shows its message; the targets are saved in prefs.
   - The mini bar shows `C: <name>`, its menu switches, and it hides without profiles.
-- [ ] T021 `src/batonworks/desktop/prefs.py`: the `account_targets` rule; `appearance.flush_prefs` saves it; `cli.main` passes it to the window.
-- [ ] T022 `src/batonworks/desktop/accounts_page.py` (new) and `settings.TABS` with `accounts`.
-- [ ] T023 `src/batonworks/desktop/accounts_controller.py` (new): `AccountsMixin`. Wire it in `app.py` (the `accounts_store` argument, the state, building the page, starting the read at `start`), `polling.py` (the queue kinds), `render.py` (the `accounts` section) and `actions.load_tab`.
-- [ ] T024 `src/batonworks/desktop/mini.py`: the account button and menu.
-- [ ] T025 `src/batonworks/desktop/screenshot.py`: `SampleAccounts` and the `settings-accounts` state; update `test_desktop_screenshot.py`.
-- [ ] T026 `locales/en.json` and `locales/vi.json`: every new key in both.
-- [ ] T027 Docs: `docs/desktop-app.md` (the Accounts tab, the mini bar button, the files and registry value written, the scope sentence, the tab row design note), `docs/manual-setup.md` (the tab count), `AGENTS.md` (Private files rows for VS Code `settings.json` and the agent profile folders).
-- [ ] T028 Screenshot review: `uv run python -m batonworks.desktop --screenshot <scratch> --states settings-accounts,compact` in EN/VI and light/dark; the tab row fits.
-- [ ] T029 G1 · T030 G1b · T031 G2 · T032 G3 commit `feat(desktop): Accounts tab and mini bar account switch`.
+- [x] T021 `src/batonworks/desktop/prefs.py`: the `account_targets` rule; `appearance.flush_prefs` saves it; `cli.main` passes it to the window.
+- [x] T022 `src/batonworks/desktop/accounts_page.py` (new), shown in its own AI accounts card behind a 👤 button (a fifth Settings tab did not fit, T028).
+- [x] T023 `src/batonworks/desktop/accounts_controller.py` (new): `AccountsMixin`. Wire it in `app.py` (the `accounts_store` argument, the state, building the page, starting the read at `start`), `polling.py` (the queue kinds), `render.py` (the `accounts` section) and `actions.load_tab`.
+- [x] T024 `src/batonworks/desktop/mini.py`: the account button and menu.
+- [x] T025 `src/batonworks/desktop/screenshot.py`: `SampleAccounts` and the `accounts` state; update `test_desktop_screenshot.py`.
+- [x] T026 `locales/en.json` and `locales/vi.json`: every new key in both.
+- [x] T027 Docs: `docs/desktop-app.md` (the AI accounts card, the mini bar button, the files and registry value written, the scope sentence, the Accounts card design note), `docs/manual-setup.md` (the 👤 card), `AGENTS.md` (Private files rows for VS Code `settings.json` and the agent profile folders).
+- [x] T028 Screenshot review: `uv run python -m batonworks.desktop --screenshot <scratch> --states accounts,compact` in EN/VI and light/dark. The fifth tab was cut in both languages, so the UI moved to a card.
+- [x] T029 G1 · T030 G1b · T031 G2 · T032 G3 commit `feat(desktop): AI accounts card and mini bar account switch`.
 
 ## Phase P3 - Codex (AC-6)
 

@@ -50,6 +50,12 @@ class ScreenshotTest(unittest.TestCase):
             def process_results(self) -> None:
                 self.drained = True
 
+            def load_accounts(self) -> None:
+                self.accounts_loaded = True
+
+            def show_accounts(self, visible: bool) -> None:
+                self.accounts_open = visible
+
             def now(self) -> datetime:
                 return datetime(2026, 10, 31, tzinfo=UTC)
 
@@ -72,6 +78,8 @@ class ScreenshotTest(unittest.TestCase):
         self.assertTrue(window.settings_open)
         self.assertEqual(window.tab, "hub")
         self.assertTrue(window.drained)
+        self.assertTrue(window.accounts_loaded)  # the mini bar shows the sample profile
+        self.assertFalse(window.accounts_open)
         self.assertEqual(window.previewed, [None] * 4)  # only the `ui` and `compact` samples show usage
         self.assertEqual(window.releases, [None] * 4)  # and only the update samples show the update card
         self.assertFalse(window.compact)
@@ -80,7 +88,8 @@ class ScreenshotTest(unittest.TestCase):
         window = type("W", (), {})()
         window.t, window.shown, window.releases = i18n.Translator("en"), [], []
         for name, _value in (("show_for_capture", None), ("set_theme", None), ("set_language", None), ("show_settings", None),
-                            ("set_compact", None), ("preview_usage", None), ("process_results", None)):
+                            ("set_compact", None), ("preview_usage", None), ("process_results", None),
+                            ("load_accounts", None), ("show_accounts", None)):
             setattr(window, name, lambda *_a, **_k: None)
         window.now = lambda: datetime(2026, 10, 31, tzinfo=UTC)
         window.apply = lambda snapshot: window.shown.append(snapshot)
@@ -92,7 +101,11 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_samples_cover_every_hub_state(self) -> None:
         self.assertEqual({sample.hub for sample in screenshot.SAMPLES.values()}, set(status.HUB_TONES))
-        self.assertEqual(screenshot.STATES[-5:], ("settings", "settings-hub", "settings-mcps", "settings-config", "compact"))
+        self.assertEqual(screenshot.STATES[-6:], ("settings", "settings-hub", "settings-mcps", "settings-config",
+                                                  "accounts", "compact"))
+        accounts_sample = screenshot.SampleAccounts()
+        self.assertIs(accounts_sample.read_states(), screenshot.SAMPLE_ACCOUNTS)
+        self.assertEqual(accounts_sample.switch("claude", "default", ()).failed, ())
         sample = screenshot.SampleSettings()
         self.assertIsNone(sample.set_activity_ui(True))
         self.assertIsNone(sample.set_server_enabled("mcp-server-logs", False))

@@ -10,7 +10,7 @@
 
 A developer who owns several Claude Code (or Codex) accounts keeps one configuration folder per account in their home folder (for example `.claude` and `.claude-acc2`), each signed in to a different account. Claude Code picks its folder from `CLAUDE_CONFIG_DIR` (Codex from `CODEX_HOME`). To change account today the developer opens the VS Code user `settings.json`, edits the `CLAUDE_CONFIG_DIR` entry of `claudeCode.environmentVariables` by hand, and does the same in their shell environment for the terminal. It is slow, error-prone (a broken JSON file), and easy to leave the extension and the terminal on different accounts.
 
-This feature adds an **Accounts** tab to the batonworks Status app. It lists the account profiles it finds, shows which one the VS Code extension and new terminals use, and switches both with one click. The mini bar shows the active Claude profile and switches it from a menu. Claude Code is supported first; Codex uses the same model.
+This feature adds an **AI accounts** card to the batonworks Status app, opened by its own 👤 button. It lists the account profiles it finds, shows which one the VS Code extension and new terminals use, and switches both with one click. The mini bar shows the active Claude profile and switches it from a menu. Claude Code is supported first; Codex uses the same model.
 
 ## Clarifications
 
@@ -25,12 +25,13 @@ The maintainer asked for an autonomous run without stops, so open questions were
 - Q: Codex in VS Code? → A: The Codex extension has no setting for environment variables, so Codex supports only the Terminal target; the tab says that VS Code must be restarted to pick the new value up.
 - Q: Does a switch need the Hub? → A: No. The switch is local to the user's machine and works while the Hub is stopped.
 - Q: Does the app restart VS Code or running agents? → A: No. It tells the user to open a new Claude tab or run Reload Window, and that new terminals use the new account.
+- Q (found by the screenshot review in P2): a fifth Settings tab does not fit the 320 px tab row in English or Vietnamese. Where does the account UI go? → A: A dedicated **AI accounts** card, opened by a 👤 button in the Hub card beside ⚙. It is still a place dedicated to accounts, one click away, and it does not need the Settings card. "The tab" in the requirements below means this card.
 
 ## 2. User Scenarios & Workflows
 
 ### User Story 1 - Switch the Claude account for VS Code and terminals (Priority: P1)
 
-The developer opens ⚙ Settings → **Accounts**, sees `default` marked as active, picks `acc2`, and clicks **Switch**. The app updates both targets and says to open a new Claude tab (or Reload Window) and new terminals.
+The developer clicks 👤 in the Hub card, sees `default` marked as active, picks `acc2`, and clicks **Switch**. The app updates both targets and says to open a new Claude tab (or Reload Window) and new terminals.
 
 **Acceptance Scenarios**:
 
@@ -101,7 +102,7 @@ The developer keeps `.codex` and `.codex-work`. The Accounts tab shows a Codex s
 - [ ] AC-1: Profiles are found by folder name and sign-in file presence; a folder without the file and a plain file are ignored; no test or code path opens the sign-in file (FR-01, FR-02).
 - [ ] AC-2: A VS Code switch changes only the variable's value in a file with comments and trailing commas, adds the setting or entry when missing, creates a missing file, keeps a backup, and refuses an unexpected shape without writing (FR-05, FR-06).
 - [ ] AC-3: A Terminal switch sets the user variable, removes it for `default`, and broadcasts the change; off Windows it reports unavailable (FR-07).
-- [ ] AC-4: The Accounts tab shows profiles, active profile per target and a mismatch, switches with the chosen targets, remembers them, refreshes, and shows the next-step note (FR-03, FR-04, FR-08, FR-10).
+- [ ] AC-4: The AI accounts card (👤) shows profiles, active profile per target and a mismatch, switches with the chosen targets, remembers them, refreshes, and shows the next-step note (FR-03, FR-04, FR-08, FR-10).
 - [ ] AC-5: The mini bar shows `C: <profile>` and switches from its menu (FR-09).
 - [ ] AC-6: Codex profiles appear in their own section and switch through `CODEX_HOME` with the Terminal target only (User Story 3).
 - [ ] AC-7: `package_qc.py` and `smoke.py` pass; `docs/desktop-app.md` and `AGENTS.md` describe the tab and the files it writes; locale files hold every new string in EN and VI.

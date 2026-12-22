@@ -71,5 +71,6 @@ class AppearanceMixin:
         position = self._compact_pos
         saved = {"theme": look.theme, "language": self.t.language, "glass": look.glass,
                  "card_opacity": look.card_opacity, "tint": look.tint, "glass_style": look.glass_style,
-                 "compact": self.compact, "compact_pos": [position.x(), position.y()] if position else None}
+                 "compact": self.compact, "compact_pos": [position.x(), position.y()] if position else None,
+                 "account_targets": sorted(self.account_targets)}
         prefs.save_prefs(self.prefs_path, {key: value for key, value in saved.items() if value is not None})

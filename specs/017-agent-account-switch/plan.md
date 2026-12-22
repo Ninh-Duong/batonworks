@@ -4,7 +4,7 @@
 
 ## Summary
 
-A new pure module `desktop/accounts.py` finds agent profiles in the user's home, reads which profile the VS Code user settings and the Windows user environment name, and switches them. A JSON-with-comments scanner edits only the one string value in `settings.json` (or inserts the setting), so every other byte stays. A new Settings tab (`desktop/accounts_page.py`) and a mini bar button use it through `StatusWindow`, with the file and registry work on worker threads. Claude Code ships first (P1 logic, P2 UI); Codex is one more `Agent` entry with the Terminal target only (P3).
+A new pure module `desktop/accounts.py` finds agent profiles in the user's home, reads which profile the VS Code user settings and the Windows user environment name, and switches them. A JSON-with-comments scanner edits only the one string value in `settings.json` (or inserts the setting), so every other byte stays. A new **AI accounts** card opened by a 👤 button in the Hub card (`desktop/accounts_page.py`; a fifth Settings tab did not fit, see the spec's clarifications) and a mini bar button use it through `StatusWindow`, with the file and registry work on worker threads. Claude Code ships first (P1 logic, P2 UI); Codex is one more `Agent` entry with the Terminal target only (P3).
 
 ## Technical context
 
@@ -85,7 +85,7 @@ class AgentState:
 
 ### UI (P2)
 
-- `settings.TABS` gains `accounts`. The tab row stays on its own line. The screenshot states gain `settings-accounts`.
+- A 👤 `icon_button` in the Hub card toggles `accounts_card` (a `Card` with the section title and the page), like ⚙ toggles Settings. Compact mode hides it and the full window restores it. The screenshot states gain `accounts`.
 - `accounts_page.AccountsPage(on_switch, on_targets, on_refresh)`:
   - Two switch rows (**VS Code**, **Terminal**) and a refresh icon button.
   - One section per agent, rebuilt only when the set of agents changes. Each section has a title, a `ComboBox` of profiles, a **Switch** button, and a caption: `VS Code: acc2 · Terminal: default`, plus a mismatch note when the two differ.
@@ -127,4 +127,4 @@ Each code phase ends with these gates:
 
 - **VS Code rewrites `settings.json` while the app writes it.** The atomic replace keeps the file whole. The last writer wins, as with a hand edit.
 - **The Claude extension may keep the old environment in an open session.** The note tells the user to open a new Claude tab or run Reload Window.
-- **A fifth tab may not fit the 320 px row in Vietnamese.** Check it in the screenshot review, and shorten the label if it is cut.
+- **A fifth tab may not fit the 320 px row in Vietnamese.** The screenshot review confirmed that it did not fit in either language, so the UI became a card with its own button.
