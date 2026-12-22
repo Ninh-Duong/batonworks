@@ -70,7 +70,7 @@ A client asks for a job ID that an earlier version stored.
 - **FR-002** The repository MUST NOT contain the migration module or its tests. The old name may remain only in the README note, `docs/history/`, the desktop installer cleanup and the test that enforces this.
 - **FR-003** The docs MUST NOT describe the move; the rename record MUST say that an older installation runs Setup from v0.19.0 first.
 - **FR-010** The four job tools MUST refuse an ID that is not a run ID with "Unknown job" and MUST NOT read or change stored rows for it.
-- **FR-011** The service start MUST NOT settle jobs from earlier versions, and opening the store MUST NOT settle or drop anything.
+- **FR-011** The service start MUST NOT settle jobs from earlier versions, and opening the store MUST NOT settle or drop anything in the old job tables (`jobs`, `events`, `details`, `pending_calls`). The activity log keeps settling its own `tool_calls` rows left `running`, as before this feature.
 - **FR-012** No stored table or row is deleted or rewritten by this feature.
 - **FR-020** The type check MUST be measured on `core` and `hub` in basic mode before any change to the quality gate.
 - **FR-021** At 40 errors or fewer the quality gate MUST run the type check; above 40 it MUST stay unchanged.

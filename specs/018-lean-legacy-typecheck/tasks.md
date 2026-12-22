@@ -40,11 +40,15 @@ Conventions: `[T]` writes or changes a test first; `[US1]`..`[US3]` map to the s
 
 ## Phase 5 - Polish
 
-- [ ] T040 `/speckit-converge`; mark finished tasks.
-- [ ] T041 `/code-review` of the branch diff against `master`; fix valid findings.
-- [ ] T042 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass (AC-5).
+- [x] T040 `/speckit-converge`; mark finished tasks.
+- [x] T041 `/code-review` of the branch diff against `master`; fix valid findings.
+- [x] T042 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass (AC-5).
 - [ ] T043 Ask the maintainer whether to raise the version (`docs/versioning.md`); push or open a PR only when asked.
 
 ## Dependencies
 
 Phase 2 and Phase 3 touch different files and can land in either order; Phase 3's docs task edits `docs/architecture.md` after Phase 2's row removal. Phase 5 follows all.
+
+## Phase 6: Convergence
+
+- [x] T044 Narrow FR-011 in `specs/018-lean-legacy-typecheck/spec.md` to the old job tables: opening the store still settles `tool_calls` rows left `running` (activity log, unchanged by this feature) per FR-011 (contradicts)
