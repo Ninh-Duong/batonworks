@@ -20,7 +20,7 @@ _NODE = {
     "properties": {"tools": _LIST, "requires": _LIST, "interaction": {"type": "boolean"}, "evidence": _LIST,
                    "evidence_any": _LIST,
                    "tier": {"enum": ["orchestrate", "execute"]},
-                   "source_coverage": {"type": "boolean"},
+                   "source_coverage": {"type": "boolean"}, "baseline_reads": {"type": "boolean"},
                    "ticket_scope": {"enum": ["primary", "related"]}, "ticket_coverage": {"type": "boolean"},
                    "allow_missing_cache": {"type": "boolean"}, "auto_sync_missing": {"type": "boolean"},
                    "after": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -37,8 +37,9 @@ _SCHEMA = {
     "required": ["entry", "inputs", "nodes"],
 }
 SOURCE_ROLES = frozenset({"be_project", "db_project", "fe_project"})
-REVIEW_SELECTION = SOURCE_ROLES | {"related_issue_keys", "changed_paths"}
-INPUTS = frozenset({"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until", "related_issue_keys", "changed_paths"}) | SOURCE_ROLES
+REVIEW_SELECTION = SOURCE_ROLES | {"related_issue_keys", "changed_paths", "baseline_env"}
+INPUTS = frozenset({"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until", "related_issue_keys", "changed_paths",
+                    "baseline_env"}) | SOURCE_ROLES
 REQUIREMENTS = INPUTS | {"window", "log_target", "source_selection"}
 TERMINALS = frozenset({"ready", "blocked", "finished", "superseded"})
 

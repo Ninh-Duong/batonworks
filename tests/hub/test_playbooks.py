@@ -132,6 +132,18 @@ class RepositoryPlaybooksTest(unittest.TestCase):
         self.assertIn("**Blocking** and **Advice**", standard)
         self.assertNotRegex(standard, r"\b(Major|Minor|Nit)\b|Conventional Comments|nitpick")
 
+    def test_the_ticket_review_report_standard_defines_its_sections_and_verdicts(self) -> None:
+        standard = (HUB_ROOT / "playbooks" / "shared" / "playbook-standard.md").read_text(encoding="utf-8")
+        self.assertIn("kb/standards/ticket-review.md", standard)
+        report = (HUB_ROOT / "kb" / "standards" / "ticket-review.md").read_text(encoding="utf-8")
+        self.assertEqual(h2_headings(report), [
+            "## Verdict", "## Requirement trace", "## Blocking questions", "## Scope and what must not change",
+            "## Candidate changes and impact", "## Cross-ticket risks", "## Test and regression matrix", "## Limitations",
+        ])
+        for text in ("**Ready**", "**Needs confirmation**", "**Insufficient**", "**Short form.**", "`env: branch@commit`", "at most 10 rows",
+                     "not with the live database"):
+            self.assertIn(text, report)
+
     def test_every_shipped_playbook_cites_rules_by_id(self) -> None:
         for playbook in load_playbooks().values():
             with self.subTest(playbook.id):

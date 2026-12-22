@@ -32,6 +32,7 @@ class Receipt:
     issue_key: str | None = None
     status: str | None = None  # the result envelope's status (docs/child-protocol.md)
     evidence: tuple[str, ...] = ()  # its evidence IDs, each prefixed with the server
+    env: str | None = None  # the environment whose branch a source read used (spec 019)
 
 
 @dataclass
@@ -153,7 +154,7 @@ class Workflow:
                 confirmed or any(d["decision"] == "related_reviewed" for d in self.decisions)
                 or (self.stage != "confirm_sources" and any(d["decision"] == "ticket_reviewed" for d in self.decisions))
             )
-            editable = (set() if confirmed else (SOURCE_ROLES | {"changed_paths"})) | (set() if tickets_locked else {"related_issue_keys"})
+            editable = (set() if confirmed else (SOURCE_ROLES | {"changed_paths", "baseline_env"})) | (set() if tickets_locked else {"related_issue_keys"})
             locked_keys = (set(inputs) & REVIEW_SELECTION) - editable
             if locked_keys - set(base):
                 raise WorkflowError("Review scope is confirmed; start a new scoped plan to add selections.")
@@ -170,7 +171,8 @@ class Workflow:
                  and ref.project == arguments.get("project") for path in ref.paths}
         projects = source_projects(self.context) if self.definition.multi_source else None
         issues = related_issues(self.context) if self.definition.multi_ticket and self.node().get("ticket_scope") == "related" else None
-        check_scope(self.meaning(tool), arguments, self.context, self.max_limit, paths, projects, issues)
+        check_scope(self.meaning(tool), arguments, self.context, self.max_limit, paths, projects, issues,
+                    baseline=bool(self.node().get("baseline_reads")))
         for key, value in self.node().get("arguments", {}).get(tool, {}).items():
             if arguments.get(key) != value:
                 raise WorkflowError(f"Pass this stage's required {key}.")
@@ -201,7 +203,7 @@ class Workflow:
         project = data.get("project") or (self.context.get("project") if self.carries(tool, "project") and not self.definition.multi_source else None)
         issue = data.get("issue_key") or (self.context.get("issue_key") if self.carries(tool, "issue_key") else None)
         receipt = Receipt(f"wf-{secrets.token_hex(12)}", tool, self.stage, outcome, duration_ms, result_id, project=project, issue_key=issue,
-                          **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets", "status", "evidence")
+                          **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets", "status", "evidence", "env")
                              if key in data})
         self.receipts[receipt.receipt_id] = receipt
         if receipt.error_kind == "access":
@@ -218,7 +220,8 @@ class Workflow:
         if self.missing():
             raise WorkflowError("Provide missing context before reporting this stage.")
         if decision == "sources_confirmed":
-            minimum = len(related_issues(self.context)) + 2 * len(source_projects(self.context))
+            # per alias: a search and a read to map it, and a read of its own in the reverse-impact stage
+            minimum = len(related_issues(self.context)) + 3 * len(source_projects(self.context))
             if minimum > self.max_receipts - len(self.receipts):
                 raise WorkflowError("Selected review scopes exceed the remaining call budget; reduce the selection.")
         receipts = self._references(refs)
@@ -231,17 +234,28 @@ class Workflow:
                 raise WorkflowError("Read the required evidence before confirming this stage.")
         elif not receipts or any(r.stage != self.stage for r in receipts):
             raise WorkflowError("Report references must be from the current stage.")
-        if self.node().get("source_coverage") and decision != "access_blocked":
-            read = {r.project for r in self.receipts.values() if self.source_read(r.tool) and r.outcome == "succeeded"}
-            if source_projects(self.context) - read:
-                raise WorkflowError("Read evidence from every confirmed source or finish insufficient with limitations.")
-        if self.node().get("ticket_coverage") and decision != "access_blocked":
-            attempted = {r.issue_key for r in self.receipts.values() if self.ticket_read(r.tool) and r.stage == self.stage}
-            if related_issues(self.context) - attempted:
-                raise WorkflowError("Attempt each confirmed related ticket or finish insufficient with limitations.")
+        if decision != "access_blocked":
+            self._check_coverage(decision)
         target = self._next_stage(decision, receipts, needs_source)
         self.decisions.append({"decision": decision, "refs": list(refs), "trust": "client-reported"})
         self.stage = target
+
+    def _check_coverage(self, decision: Any) -> None:
+        """The stage's coverage rules: every confirmed source read in this stage (`source_coverage`), its baseline branch
+        read too when the stage compares with it (`baseline_reads`, spec 019), and every confirmed related ticket tried."""
+        reads = [r for r in self.receipts.values() if self.source_read(r.tool) and r.outcome == "succeeded" and r.stage == self.stage]
+        if self.node().get("source_coverage") and source_projects(self.context) - {r.project for r in reads}:
+            raise WorkflowError("Read evidence from every confirmed source or finish insufficient with limitations.")
+        target_env, baseline = self.context.get("env"), self.context.get("baseline_env")
+        if self.node().get("baseline_reads") and decision != "baseline_skipped" and target_env:
+            compared = {r.project for r in reads if r.env and r.env != target_env and (baseline is None or r.env == baseline)}
+            if source_projects(self.context) - compared:
+                raise WorkflowError("Read the baseline branch of every confirmed source, or report baseline_skipped and say "
+                                    "why (for example, an alias has no such branch).")
+        if self.node().get("ticket_coverage"):
+            attempted = {r.issue_key for r in self.receipts.values() if self.ticket_read(r.tool) and r.stage == self.stage}
+            if related_issues(self.context) - attempted:
+                raise WorkflowError("Attempt each confirmed related ticket or finish insufficient with limitations.")
 
     def _next_stage(self, decision: Any, receipts: list[Receipt], needs_source: Any) -> str:
         failed = [r for r in receipts if r.outcome != "succeeded"]

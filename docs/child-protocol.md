@@ -78,13 +78,14 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 | source evidence for a confirmed project | `kind: read` with `file` evidence and the `project` entity |
 | an attachment must be listed by the ticket's read | `scope.requires_prior: issue_key` with `asset` evidence |
 | a related ticket's sync needs its read first | `kind: cache_sync` with the `issue_key` entity |
+| a call of a tool that takes `env` must name the plan's environment (`policy:env`) | any `env` argument, unless the manifest declares it as the `branch` entity on a `code.*` capability: then it may name another environment that the call's project allows (in a workflow, only in a stage with `baseline_reads`) |
 | not evidence for a `supported` finish | `kind: list` |
 | the revision of a pull request (a change blocks the run) | the `pr_url` entity |
 | a cache miss is synced once and read again | `cache.missing_error` and `cache.sync_tool`, in a stage with `auto_sync_missing` |
 
 **Vocabularies** (fixed; the schema refuses anything else):
 
-- entities: `project`, `env`, `issue_key`, `pr_url`, `rcid`, `service`, `organization`, `stream`, `field`, `glob`, `database`, `from`, `to`, `file_path`, `file_id`, `snapshot`;
+- entities: `project`, `env`, `issue_key`, `pr_url`, `rcid`, `service`, `organization`, `stream`, `field`, `glob`, `database`, `from`, `to`, `file_path`, `file_id`, `snapshot`, `branch` (an argument that picks a git branch by an environment name, such as a source reader's `env`; honored only on a `code.*` capability, so a data or log tool keeps the plan's environment);
 - evidence types: `log`, `ticket`, `file`, `row`, `pr`, `asset`, `snapshot`;
 - error kinds: `not_configured`, `no_access`, `not_found`, `cache_missing`, `invalid_input`, `upstream`, `timeout`.
 

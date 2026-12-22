@@ -23,7 +23,7 @@ DESCRIBE_TOOL, HEALTH_TOOL, FETCH_TOOL = "baton_describe", "baton_health", "bato
 RESERVED_TOOLS = (DESCRIBE_TOOL, HEALTH_TOOL, FETCH_TOOL)
 TOOL_KINDS = ("read", "list", "search", "check", "cache_sync", "write")
 ENTITIES = ("project", "env", "issue_key", "pr_url", "rcid", "service", "organization", "stream", "field", "glob",
-            "database", "from", "to", "file_path", "file_id", "snapshot")
+            "database", "from", "to", "file_path", "file_id", "snapshot", "branch")
 ERROR_KINDS = ("not_configured", "no_access", "not_found", "cache_missing", "invalid_input", "upstream", "timeout")
 _READ_KINDS = frozenset({"read", "list", "search", "check"})
 _MAX_PROBLEMS = 5

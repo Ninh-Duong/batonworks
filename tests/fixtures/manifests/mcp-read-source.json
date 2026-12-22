@@ -11,7 +11,8 @@
       "kind": "list",
       "capability": "code.index",
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -26,7 +27,8 @@
         "file"
       ],
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -44,7 +46,8 @@
         "file"
       ],
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -60,7 +63,8 @@
       ],
       "entities": {
         "project": "project",
-        "path": "file_path"
+        "path": "file_path",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -76,7 +80,8 @@
         "file"
       ],
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -92,7 +97,8 @@
       ],
       "entities": {
         "project": "project",
-        "glob": "glob"
+        "glob": "glob",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -114,7 +120,8 @@
       ],
       "entities": {
         "project": "project",
-        "path": "file_path"
+        "path": "file_path",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -127,7 +134,8 @@
       "kind": "list",
       "capability": "code.map",
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -142,7 +150,8 @@
         "file"
       ],
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [
@@ -157,7 +166,8 @@
         "file"
       ],
       "entities": {
-        "project": "project"
+        "project": "project",
+        "env": "branch"
       },
       "scope": {
         "bind": [

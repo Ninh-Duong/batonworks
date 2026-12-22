@@ -15,6 +15,7 @@ from typing import Any
 from ...core.client_profiles import SessionExecution
 from ...core.jsonio import read_json, write_json_atomic
 from .workflow import Receipt, Workflow
+from .workflow_definition import TERMINALS
 
 SNAPSHOT_VERSION = 1
 DEFAULT_PLAN_TTL_SECONDS = 7200.0
@@ -63,7 +64,7 @@ def _serialize_workflow(workflow: Workflow | None) -> dict[str, Any] | None:
             "receipt_id": r.receipt_id, "tool": r.tool, "stage": r.stage, "outcome": r.outcome,
             "duration_ms": r.duration_ms, "complete": r.complete, "paths": list(r.paths),
             "revision": r.revision, "error_kind": r.error_kind, "file_id": r.file_id,
-            "assets": list(r.assets), "project": r.project, "issue_key": r.issue_key,
+            "assets": list(r.assets), "project": r.project, "issue_key": r.issue_key, "env": r.env,
         }
         for r in workflow.receipts.values()
     ]
@@ -130,11 +131,14 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
     context = dict(raw.get("context") or {})
     if target is not None:
         context.update(organization=target.organization, stream=target.stream, field=target.rcid_field)
+    stage = str(raw.get("stage") or "")
+    if stage and stage not in playbook.workflow.nodes and stage not in TERMINALS:
+        raise ValueError("unknown workflow stage")  # the playbook changed since the snapshot: drop the plan, plan again
     settings = catalog.policy_settings
     workflow = Workflow(
         playbook.workflow, context, settings.workflow_max_receipts, settings.workflow_max_limit,
         settings.workflow_input_max_chars, catalog.max_window_hours, meanings=tool_meanings(catalog),
-        stage=str(raw.get("stage") or ""),
+        stage=stage,
         outcome=raw.get("outcome") if isinstance(raw.get("outcome"), str) else None,
         refusals=int(raw.get("refusals") or 0),
         revision=raw.get("revision") if isinstance(raw.get("revision"), str) else None,
@@ -154,5 +158,6 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
                 issue_key=item.get("issue_key"),
                 status=item.get("status") if isinstance(item.get("status"), str) else None,
                 evidence=tuple(item.get("evidence") or ()),
+                env=item.get("env") if isinstance(item.get("env"), str) else None,
             )
     return workflow

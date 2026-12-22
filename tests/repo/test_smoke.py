@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,8 +8,8 @@ from unittest.mock import AsyncMock, call, patch
 
 from mcp.types import CallToolResult, TextContent
 
-from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _leaf_error, _unsettled_skips, _hub_report,
-                           _is_connected, _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
+from scripts.smoke import (CHECKS, DURATIONS, NOTES, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _leaf_error, _unsettled_skips, _hub_report,
+                           _is_connected, _not_set, _plan_checks, _probe, _report, _source_ready, _stale_client_copies, main)
 
 
 class SmokeChecksTest(unittest.TestCase):
@@ -256,6 +257,29 @@ class SmokeWarningTest(unittest.TestCase):
         self.assertEqual(self.check("mcp-read-source", tool, text_result('{"configured_projects":[]}')), "WARN")
         self.assertEqual(self.check("mcp-read-source", tool, text_result('{"configured_projects":["app"]}')), "PASS")
         self.assertEqual(self.check("mcp-read-source", tool, text_result("not json")), "FAIL")
+
+    def test_source_reader_warns_when_a_hub_project_has_no_branch_for_an_allowed_env(self) -> None:
+        """Spec 019 FR-003: the note names the project and the environments, never a path, url or branch."""
+        def reply(environments: dict) -> CallToolResult:
+            return text_result(json.dumps({"configured_projects": ["be", "local"], "environments": environments}))
+
+        with patch("scripts.smoke._hub_projects", return_value={"be": ("dev", "stg", "prod"), "unknown": ("dev",)}), \
+                patch.dict(NOTES, clear=True):
+            self.assertIsNone(_source_ready(reply({})))
+            self.assertEqual(NOTES["mcp-read-source"], "be has no branch for dev,stg,prod")
+            NOTES.clear()
+            self.assertIsNone(_source_ready(reply({"be": {"default": "dev", "branches": {"dev": "develop-x"}}})))
+            self.assertEqual(NOTES["mcp-read-source"], "be has no branch for stg,prod")
+            self.assertNotIn("develop-x", NOTES["mcp-read-source"])
+            NOTES.clear()
+            branches = {"dev": "develop-x", "stg": "release/stg-x", "prod": "main-x"}
+            self.assertTrue(_source_ready(reply({"be": {"default": "dev", "branches": branches}})))
+            self.assertNotIn("mcp-read-source", NOTES)
+            self.assertFalse(_source_ready(text_result('{"configured_projects":"root/path"}')))
+            self.assertEqual(self.check("mcp-read-source", "source__check_connection", reply({})), "WARN")
+            state, detail = _report("mcp-read-source", {"mcp-read-source"}, {"mcp-read-source": {"projects": None}}, [])
+            self.assertEqual(state, "WARN")
+            self.assertIn("be has no branch for", detail)
 
     def test_not_set_detection_is_limited_to_the_documented_markers(self) -> None:
         self.assertTrue(_not_set(text_result("Jira credentials are NOT CONFIGURED")))

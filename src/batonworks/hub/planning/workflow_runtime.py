@@ -47,7 +47,7 @@ def workflow_tool() -> Tool:
             "Follow status missing_inputs, required_writes, allowed_tools and report_options. Ask the user before "
             "log time selection or write-capable cache reads/refresh. Fill locked context once; use continue_from "
             "in hub__plan after permission for additional refresh writes. Findings are client-reported. "
-            "For ticket-review, select registered be_project/db_project/optional fe_project and optional related_issue_keys, "
+            "For ticket-review, select registered be_project/db_project/optional fe_project, optional related_issue_keys and baseline_env, "
             "wait for user confirmation, then report sources_confirmed before additional ticket or source reads. "
             "Finish supported only at ready, otherwise insufficient/blocked. Never invent refs."
         ), input_schema=_SCHEMA, annotations={"readOnlyHint": False, "openWorldHint": False},
@@ -290,6 +290,8 @@ def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], re
             observed[entity] = value[:limit]
         elif entity == "file_id" and argument in arguments:
             observed[entity] = str(value)[:limit]
+        elif entity == "branch" and isinstance(value, str):
+            observed["env"] = value[:limit]
     if meaning.get("unlocks") == "file_path" and result is not None and not has_paths:
         observed["paths"] = evidence_paths(result, workflow.max_receipts, limit)
     return observed

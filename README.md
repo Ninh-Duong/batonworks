@@ -23,7 +23,7 @@ Write **Use batonworks** followed by your request. With the default settings, th
 |---|---|---|
 | Explain a failed request | `rcid-bug` | Project alias, environment, rcid/request ID and time window |
 | Investigate a Jira bug | `jira-ticket-bug` | Project alias, environment and issue key or URL; confirm the log time when needed |
-| Review a ticket before implementation | `ticket-review` | Issue key; confirm BE/database/optional FE source aliases and any related tickets before comparison |
+| Review a ticket before implementation | `ticket-review` | Issue key; confirm BE/database/optional FE source aliases, related tickets and the target and baseline environments; answer or skip the findings before the report |
 | Investigate a service's errors | `service-errors` | Project alias, environment, service and time window |
 | Review a Bitbucket PR | `pr-review` | PR URL, or choose a PR from the local list; optionally the ticket key and the project alias to check the ticket and callers |
 | Find or understand code | `source-search` | Registered project alias and search text or symbol name, or a relative file path |

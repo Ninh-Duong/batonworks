@@ -6,7 +6,8 @@ One line per child, in order, then one for the Hub itself: PASS, WARN or FAIL pl
 audit events). A child that fails does not stop the others. For children listed in CHECKS it makes the configured
 read-only tool calls that reach the child's upstream service; any other child is checked by the tools its manifest
 declares `kind: check` (and that need no arguments), which pass when their result envelope says `ok`. WARN means the user has not filled in that child's
-account or project folders yet (done in the child's own repository); it does not fail the run. Tool responses and
+account or project folders yet, or that a source project declares no branch for an environment its Hub project allows
+(done in the child's own repository); it does not fail the run. Tool responses and
 error texts are never printed. Each check call has a timeout (CHECK_TIMEOUT_SECONDS), so one slow child fails alone and
 never holds up the rest; each child line ends with how long its checks took. Last, it warns about each installed client
 rule, skill or command copy (CLIENT_COPIES) that no longer matches this repo, since a stale copy gives the agent rules that conflict with the Hub's.
@@ -38,6 +39,8 @@ _STATUS = {True: "ok", False: "failed", None: "unset"}
 CHECK_TIMEOUT_SECONDS = 45.0
 # Seconds each child's checks took in this run, filled by _probe and shown on its line.
 DURATIONS: dict[str, float] = {}
+# A check's warning detail by server ID (names only, never a path, url or branch), shown at the end of the child's line.
+NOTES: dict[str, str] = {}
 HUB_ID = "batonworks"
 # Copies of the client rule, skill and command that docs/clients/*.md install, by home-relative path, and the repo file each
 # must match. A copied rule is current when it carries the repo's `Version:` line; a skill or command must be identical.
@@ -98,6 +101,36 @@ def _has_project_aliases(result: CallToolResult) -> bool:
     )
 
 
+def _hub_projects() -> dict[str, tuple[str, ...]]:
+    """Alias -> allowed environments of the Hub's registered projects; {} when they cannot be read."""
+    try:
+        from batonworks.core.projects import load_projects
+
+        return {alias: tuple(project.allowed_envs) for alias, project in load_projects().items()}
+    except Exception:
+        return {}
+
+
+def _source_ready(result: CallToolResult) -> bool | None:
+    """True when every Hub project the source child knows has a branch for each allowed environment; None (a warning,
+    with a note naming the projects and environments) when one lacks some; False for a malformed reply (spec 019)."""
+    if not _has_project_aliases(result):
+        return False
+    payload = next(p for p in _json_objects(result) if isinstance(p.get("configured_projects"), list))
+    declared = payload.get("environments") or {}
+    gaps = []
+    for alias, envs in sorted(_hub_projects().items()):
+        if alias in payload["configured_projects"]:
+            branches = (declared.get(alias) or {}).get("branches") or {}
+            missing = [env for env in envs if env not in branches]
+            if missing:
+                gaps.append(f"{alias} has no branch for {','.join(missing)}")
+    if gaps:
+        NOTES["mcp-read-source"] = "; ".join(gaps)
+        return None
+    return True
+
+
 # The plan ID in the Hub's `hub__plan` answer.
 _PLAN_ID_RE = re.compile(r'hub_plan_id="([^"]+)"')
 # The token in the Hub's offer of playbooks (planning.confirm.offer_text).
@@ -121,7 +154,7 @@ CHECKS = {
         for env in ("dev", "stg", "prod")
     ),
     "mcp-pr-companion": (("bitbucket", "pr__check_bitbucket_connection", {}, _is_connected),),
-    "mcp-read-source": (("projects", "source__check_connection", {}, _has_project_aliases),),
+    "mcp-read-source": (("projects", "source__check_connection", {}, _source_ready),),
     "mcp-sqlserver": tuple(
         (env, "sql__check_connection", {"env": env}, _is_connected)
         for env in ("dev", "stg", "prod")
@@ -303,11 +336,12 @@ def _report(
         return "FAIL", f"{detail}, check tool not exposed: {missing}"
     tool = checks[0][1]
     outcomes = [results[label] for label, _, _, _ in checks]
+    note = f"; {NOTES[server_id]}" if server_id in NOTES else ""
     if len(checks) == 1:
-        return _state(outcomes), f"{detail}, {tool} {_STATUS[outcomes[0]]}"
+        return _state(outcomes), f"{detail}, {tool} {_STATUS[outcomes[0]]}{note}"
     # None = no account for that environment: shown as unset, not a failure, but at least one must pass.
     status = " ".join(f"{label}={_STATUS[results[label]]}" for label, _, _, _ in checks)
-    return _state(outcomes), f"{detail}, {tool} {status}"
+    return _state(outcomes), f"{detail}, {tool} {status}{note}"
 
 
 def _hub_report(connected: set[str], calls: dict[str, dict[str, bool | None]], enabled: list[str]) -> tuple[str, str]:
