@@ -18,16 +18,16 @@ While the shared service runs, use `uv run --no-sync`.
 
 ## Phase P1 - Find and switch Claude Code profiles (AC-1, AC-2, AC-3)
 
-- [ ] T010 [T] `tests/desktop/test_desktop_accounts.py` (new). Cases:
+- [x] T010 [T] `tests/desktop/test_desktop_accounts.py` (new). Cases:
   - `profile_name` and `discover`: a bare folder, a suffix, a folder without the marker, a plain file, sorting.
   - `name_for`: unset, a known path in a different letter case, an unknown path.
   - The scanner: comments, escapes, an unterminated string.
   - `write_vscode`: replace a value; keep comments and every other byte; trailing commas; a missing entry; a missing setting; an empty root; a missing file; a BOM; the backup; refusing an unexpected shape with the file left unchanged.
   - Terminal: set, delete for `default`, delete when already absent, broadcast called, off Windows.
   - `AccountStore.switch`: both targets; one target failing while the other is written; an unknown profile.
-- [ ] T011 `src/batonworks/desktop/accounts.py` (new): `Agent`, `Profile`, `AgentState`, `SwitchResult`, `CLAUDE`, `AGENTS`, discovery, the scanner, the VS Code edit, the terminal target, `AccountStore`.
-- [ ] T012 `src/batonworks/desktop/win32.py`: `broadcast_environment_change()`, plus its test in the same test file.
-- [ ] T013 G1 · T014 G1b · T015 G2 · T016 G3 commit `feat(desktop): find and switch Claude Code profiles`.
+- [x] T011 `src/batonworks/desktop/accounts.py` (new): `Agent`, `Profile`, `AgentState`, `SwitchResult`, `CLAUDE`, `AGENTS`, discovery, the scanner, the VS Code edit, the terminal target, `AccountStore`.
+- [x] T012 `src/batonworks/desktop/win32.py`: `broadcast_environment_change()`, plus its test in the same test file.
+- [x] T013 G1 · T014 G1b · T015 G2 · T016 G3 commit `feat(desktop): find and switch Claude Code profiles`.
 
 ## Phase P2 - Accounts tab and mini bar (AC-4, AC-5, AC-7)
 

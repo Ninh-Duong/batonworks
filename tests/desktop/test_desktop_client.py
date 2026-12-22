@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 
 from batonworks.desktop import connection, hub_api, system, win32
-from tests.helpers.desktop import TOKEN, FakeOpener
+from tests.helpers.desktop import TOKEN, FakeOpener, FakeRegistry
 
 DESKTOP = Path(__file__).resolve().parents[2] / "src" / "batonworks" / "desktop"
 
@@ -147,41 +147,6 @@ class LoopbackOpenerTest(unittest.TestCase):
         self.assertNotIn("ProxyHandler", kinds)  # a configured proxy never sees the token
         with self.assertRaises(URLError):
             opener.open("https://127.0.0.1:1/", timeout=1)
-
-
-class FakeKey:
-    def __enter__(self) -> FakeKey:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        return None
-
-
-class FakeRegistry:
-    """winreg stand-in for the user's Run key."""
-
-    HKEY_CURRENT_USER, REG_SZ = "HKCU", 1
-
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    def OpenKey(self, _root: str, _key: str) -> FakeKey:  # noqa: N802 - winreg API
-        return FakeKey()
-
-    CreateKey = OpenKey
-
-    def QueryValueEx(self, _key: FakeKey, name: str) -> tuple[str, int]:  # noqa: N802
-        if name not in self.values:
-            raise FileNotFoundError(name)
-        return self.values[name], self.REG_SZ
-
-    def SetValueEx(self, _key: FakeKey, name: str, _reserved: int, _kind: int, value: str) -> None:  # noqa: N802
-        self.values[name] = value
-
-    def DeleteValue(self, _key: FakeKey, name: str) -> None:  # noqa: N802
-        if name not in self.values:
-            raise FileNotFoundError(name)
-        del self.values[name]
 
 
 class SystemTest(unittest.TestCase):
