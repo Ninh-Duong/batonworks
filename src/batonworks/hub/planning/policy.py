@@ -50,7 +50,7 @@ from mcp.types import Tool
 from .playbooks import Playbook
 from ...core.client_profiles import SessionExecution
 from ...core.projects import LogTarget, ProjectConfig, SqlTarget
-from ...core.tool_meta import cache_key, is_cache_refresh, is_freshness
+from ...core.tool_meta import cache_key, is_cache_refresh, is_freshness, picks_a_branch
 # Re-exported: server.py and the tests use policy.PLAN_ID_ARG and policy.with_plan_id.
 from ..schema_rewrite import PLAN_ID_ARG as PLAN_ID_ARG, with_plan_id as with_plan_id
 from ...core.settings import PolicySettings
@@ -423,6 +423,7 @@ def provide_workflow_input(plan: Plan, inputs: dict[str, Any], catalog: PlanCata
             target = project.logs.get(env)
             if target is not None:
                 context.update(organization=target.organization, stream=target.stream, field=target.rcid_field)
+        _check_source_envs(context, catalog)
         candidate = replace(workflow, context=context)
         candidate.provide_input({})
     except WorkflowError as exc:
@@ -431,6 +432,17 @@ def provide_workflow_input(plan: Plan, inputs: dict[str, Any], catalog: PlanCata
     plan.project, plan.env, plan.window = context.get("project"), context.get("env"), workflow.window
     plan.target = project.logs.get(plan.env) if project else None
     plan.sql_target = project.sql.get(plan.env) if project else None
+
+
+def _check_source_envs(context: dict[str, Any], catalog: PlanCatalog) -> None:
+    """Every selected source alias allows the target (the plan's env) and the baseline environment, so a review never
+    gets stuck on a branch its project does not declare (spec 019)."""
+    for key in ("env", "baseline_env"):
+        env = context.get(key)
+        for alias in sorted(source_projects(context)) if env is not None else ():
+            if env not in catalog.projects[alias].allowed_envs:
+                raise WorkflowError(f"Source alias {alias} does not allow the environment '{env}'; plan again with an "
+                                    "environment every selected alias allows, or select another alias.")
 
 
 def validate_source_roles(workflow: Workflow, context: dict[str, Any], catalog: PlanCatalog) -> None:
@@ -610,11 +622,6 @@ def _check_branch_env(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]
 def _switched_env(plan: Plan) -> Violation:
     return Violation("env", f"The plan's environment is '{plan.env}'. Do not switch environments on your "
                             f"own; call {PLAN_TOOL} again if the user asked for another.")
-
-
-def picks_a_branch(meaning: Mapping[str, Any] | None) -> bool:
-    """True when the child declares the tool's `env` argument as the `branch` entity; any other `env` is an environment."""
-    return bool(meaning) and (meaning.get("entities") or {}).get("env") == "branch"
 
 
 def _check_playbook(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) -> Violation | None:

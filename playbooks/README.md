@@ -11,7 +11,7 @@ playbooks/
   README.md            # Catalog of all playbooks
   rcid-bug.md          # Investigate one request or correlation ID
   jira-ticket-bug.md   # Start an investigation from a Jira ticket
-  ticket-review.md     # Review requirements and compare confirmed source repositories
+  ticket-review.md     # Review requirements and their reverse impact before coding (two gates)
   service-errors.md    # Investigate errors for one service
   pr-review.md         # Review a pull request
   source-search.md     # Search a registered source repository
@@ -28,7 +28,7 @@ At startup, the Hub loads each Markdown definition in this directory (not its su
 |---|---|
 | [rcid-bug](rcid-bug.md) | The user gives an rcid, request ID, or correlation ID. |
 | [jira-ticket-bug](jira-ticket-bug.md) | The user gives a Jira issue for a bug. |
-| [ticket-review](ticket-review.md) | Review ticket clarity, API/SP changes and confirmations for product, BE, FE and QC against selected sources. |
+| [ticket-review](ticket-review.md) | Review a ticket before coding: requirements with their latest source, signal-driven questions for Product, BE, DB, FE and QC, the current code on the target branch, the reverse impact of each candidate change, and the prod baseline; report in `kb/standards/ticket-review.md`. |
 | [service-errors](service-errors.md) | The user names a service, without an rcid. |
 | [pr-review](pr-review.md) | The user wants a correctness review of a pull request. |
 | [source-search](source-search.md) | The user asks to search or count code in a registered repository. |
@@ -87,7 +87,7 @@ Every step must document its tool, input provenance, required permission, expect
 | service-errors | Cache hit/miss; service selection; window counts (`logs__list_openobserve_services` in the plan window); no errors (`no_errors` → `warning_logs`); selected error group; request/source follow-up; truncated data. |
 | pr-review | Missing URL; permission before write-capable readers; context/files/test changes/diffs; optional same-file context/threads; revision change; opt-in `check_ticket` and `check_impact` after the review; re-planning without a disconnected child; limited/no findings. |
 | source-search | Search (symbol or text mode), entry lookup or direct user path; symbol read, outline and trace in the read stage; locations/explanation/observed count; no matches; truncated/bounded search; unknown project. |
-| ticket-review | Ticket gaps, INVEST/Definition of Ready and non-functional requirements; cache permissions; source/related-ticket confirmation; BE/DB/optional FE comparison with symbol tools; grouped questions and related-feature impact. |
+| ticket-review | Requirement inventory and signal-driven gaps; cache permissions; gate 1 (aliases, related keys, target and baseline environments); related tickets; `map_current` (every alias read); `impact` (reverse-impact recipes, its own call required, baseline branch); gate 2 `confirm_findings` (answered or skipped). |
 | change-review | Optional Jira ticket/related-ticket context; git collection including staged, untracked and renamed files; `changed_paths` + multi-source impact scan (callers by bounded `source__search`, callees by `source__trace`, tests); Gate 1 risk confirmation (`confirm_risks`); `/ponytail` simplification scan (`ponytail_check`) awaiting approval; end-to-end Mermaid workflow diagram. |
 
-`ticket-review` and `change-review` opt into `multi_source` and `multi_ticket`. In `ticket-review`, an interaction-only confirmation node (`confirm_sources`) requires successful ticket evidence before selecting registered `be_project`/`db_project`/`fe_project` aliases and optional `related_issue_keys`. In `change-review`, `impact_scan` requires `source_selection` and comma-separated relative `changed_paths` (locked after the first `source__*` call), then stops at `confirm_risks` (requiring source evidence via `evidence_any`) before `ponytail_check` and `ready`. `source_coverage` requires source evidence from every selected alias before reporting stage completion. Other playbooks retain their original project and ticket restrictions.
+`ticket-review` and `change-review` opt into `multi_source` and `multi_ticket`. In `ticket-review`, an interaction-only confirmation node (`confirm_sources`) requires successful ticket evidence before selecting registered `be_project`/`db_project`/`fe_project` aliases and optional `related_issue_keys`, and a second one (`confirm_findings`) requires source evidence before the report. In `change-review`, `impact_scan` requires `source_selection` and comma-separated relative `changed_paths` (locked after the first `source__*` call), then stops at `confirm_risks` (requiring source evidence via `evidence_any`) before `ponytail_check` and `ready`. `source_coverage` requires source evidence from every selected alias, read in that stage, before reporting stage completion. `baseline_reads` lets a stage read a code tool's branch `env` other than the plan's (in `ticket-review`, only `impact` compares with the baseline branch; `map_current` reads the target). Other playbooks retain their original project and ticket restrictions.

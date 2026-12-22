@@ -27,7 +27,7 @@ Answer in the user's language and keep technical identifiers as they are. A sect
 
 - **Investigation**: the sections of `kb/standards/investigation.md`. Put the timeline (UTC) in What happened, and the change context in Other evidence, saying "not verified" when no tool shows a change.
 - **Review**: the sections of `kb/standards/pr-review.md`.
-- **Requirements**: the sections the playbook lists, each with its evidence, open confirmations and limitations.
+- **Requirements**: the sections the playbook lists, each with its evidence, open confirmations and limitations; for `ticket-review`, the sections, verdict rules and bounds of `kb/standards/ticket-review.md`.
 
 ## Never
 

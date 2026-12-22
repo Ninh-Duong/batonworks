@@ -23,16 +23,17 @@ Conventions: `[T]` writes or changes a test first (it must fail before the code 
 
 ## Phase 3 - The review standard [US2] [US3] [US4] [US5] (AC-3, AC-4)
 
-- [ ] T020 [T] [US3] `tests/hub/test_ticket_review.py`: rewrite the workflow tests for the six stages: no source call before `sources_confirmed`; `map_current` needs a read in every confirmed alias; `impact` refuses a report without its own receipt; `confirm_findings` accepts `findings_confirmed` and `findings_skipped`; `supported` still needs reads of every alias and related ticket; a read with a path from `source__callers` passes without a prior search.
-- [ ] T021 [T] [US2] `tests/hub/test_ticket_review.py` contract test: tools include `source__callers` and `source__map`; the body has the inventory rule, each question-bank group, the four recipes in the maintainer's order, the cross-ticket checks, the knowledge read and the Never list; it names `kb/standards/ticket-review.md`.
-- [ ] T022 [T] [US5] `tests/hub/test_playbooks.py`: the shared standard points to `kb/standards/ticket-review.md`, which exists with the eight sections, the verdict rules and the short form.
-- [ ] T023 [US2] [US3] [US4] `playbooks/ticket-review.md`: new frontmatter `when` and tools; steps, question bank, recipes, cross-ticket checks, gate texts, answer section (Requirements shape), Never, and the six-stage workflow JSON (R4, R5).
-- [ ] T024 [US5] `kb/standards/ticket-review.md` (new) and `playbooks/shared/playbook-standard.md` (Requirements points to it).
-- [ ] T025 [US3] Untracked templates `kb/private/<alias>/glossary.md`, `invariants.md`, `pitfalls.md` for each source alias the Hub registers (confirm the folder is ignored).
-- [ ] T026 Update other tests that name the old `compare` stage (`TicketReviewExecutionRoutingTest`) and the contract baseline if the `hub__plan` description changed.
-- [ ] T027 Gate: `uv run python scripts/run_tests.py --changed` passes.
-- [ ] T028 Gate: `/code-review` of the phase diff; fix valid findings.
-- [ ] T029 Gate: `uv run python scripts/package_qc.py` passes; commit `feat(playbooks): a strict ticket-review standard`.
+- [x] T020 [T] [US3] `tests/hub/test_ticket_review.py`: rewrite the workflow tests for the six stages: no source call before `sources_confirmed`; `map_current` needs a read in every confirmed alias; `impact` refuses a report without its own receipt; `confirm_findings` accepts `findings_confirmed` and `findings_skipped`; `supported` still needs reads of every alias and related ticket; a read with a path from `source__callers` passes without a prior search.
+- [x] T021 [T] [US2] `tests/hub/test_ticket_review.py` contract test: tools include `source__callers` and `source__map`; the body has the inventory rule, each question-bank group, the four recipes in the maintainer's order, the cross-ticket checks, the knowledge read and the Never list; it names `kb/standards/ticket-review.md`.
+- [x] T022 [T] [US5] `tests/hub/test_playbooks.py`: the shared standard points to `kb/standards/ticket-review.md`, which exists with the eight sections, the verdict rules and the short form.
+- [x] T023 [US2] [US3] [US4] `playbooks/ticket-review.md`: new frontmatter `when` and tools; steps, question bank, recipes, cross-ticket checks, gate texts, answer section (Requirements shape), Never, and the six-stage workflow JSON (R4, R5).
+- [x] T024 [US5] `kb/standards/ticket-review.md` (new) and `playbooks/shared/playbook-standard.md` (Requirements points to it).
+- [x] T025 [US3] Untracked templates `kb/private/<alias>/glossary.md`, `invariants.md`, `pitfalls.md` for each source alias the Hub registers (confirm the folder is ignored).
+- [x] T026 Update other tests that name the old `compare` stage (`TicketReviewExecutionRoutingTest`) and the contract baseline if the `hub__plan` description changed.
+- [x] T027 Gate: `uv run python scripts/run_tests.py --changed` passes.
+- [x] T028 Gate: `/code-review` of the phase diff; fix valid findings.
+- [x] T029a (from the phase reviews) `impact` has `source_coverage` (counted per stage) and `baseline_reads`; `map_current` reads only the target; `impact_analyzed` needs a baseline read of every alias (the confirmed `baseline_env` when given) unless `baseline_skipped`; gate 1 refuses an alias without the target or baseline env; the budget reserves three receipts per alias; the branch entity is honored only on `code.*` capabilities; branch differences are judged in both directions (a baseline-only hotfix is Blocking); missing comments or an unreachable remote caps the verdict; a saved plan at a removed stage is dropped on restore.
+- [x] T029 Gate: `uv run python scripts/package_qc.py` passes; commit `feat(playbooks): a strict ticket-review standard`.
 
 ## Phase 4 - Complete ticket data in the Jira child [US6] (AC-5)
 

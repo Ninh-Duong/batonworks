@@ -48,6 +48,15 @@ def entity_arguments(meaning: Mapping[str, Any]) -> dict[str, str]:
     return {entity: argument for argument, entity in (meaning.get("entities") or {}).items()}
 
 
+def picks_a_branch(meaning: Mapping[str, Any] | None) -> bool:
+    """True when a code tool's `env` argument is declared as the `branch` entity: it picks a git branch by an environment
+    name instead of binding a data environment (spec 019). Honored only on `code.*` capabilities, so a data or log tool
+    whose manifest says so keeps the plan's environment."""
+    if not meaning or (meaning.get("entities") or {}).get("env") != "branch":
+        return False
+    return str(meaning.get("capability", "")).startswith("code.")
+
+
 def may_read_in_a_run(tool: Any) -> bool:
     """True for a read-only tool and for a cache-refresh tool: what an agent of a read run may be offered."""
     return is_read_only_tool(tool) or is_cache_refresh(tool_meaning(tool))

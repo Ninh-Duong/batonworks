@@ -15,6 +15,7 @@ from typing import Any
 from ...core.client_profiles import SessionExecution
 from ...core.jsonio import read_json, write_json_atomic
 from .workflow import Receipt, Workflow
+from .workflow_definition import TERMINALS
 
 SNAPSHOT_VERSION = 1
 DEFAULT_PLAN_TTL_SECONDS = 7200.0
@@ -130,11 +131,14 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
     context = dict(raw.get("context") or {})
     if target is not None:
         context.update(organization=target.organization, stream=target.stream, field=target.rcid_field)
+    stage = str(raw.get("stage") or "")
+    if stage not in playbook.workflow.nodes and stage not in TERMINALS:
+        raise ValueError("unknown workflow stage")  # the playbook changed since the snapshot: drop the plan, plan again
     settings = catalog.policy_settings
     workflow = Workflow(
         playbook.workflow, context, settings.workflow_max_receipts, settings.workflow_max_limit,
         settings.workflow_input_max_chars, catalog.max_window_hours, meanings=tool_meanings(catalog),
-        stage=str(raw.get("stage") or ""),
+        stage=stage,
         outcome=raw.get("outcome") if isinstance(raw.get("outcome"), str) else None,
         refusals=int(raw.get("refusals") or 0),
         revision=raw.get("revision") if isinstance(raw.get("revision"), str) else None,

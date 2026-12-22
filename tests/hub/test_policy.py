@@ -165,7 +165,7 @@ class EnvEntityTest(unittest.TestCase):
         return None if violation is None else violation.rule
 
     def test_a_branch_env_may_name_another_environment_its_project_allows(self) -> None:
-        branch = {"entities": {"project": "project", "env": "branch"}}
+        branch = {"entities": {"project": "project", "env": "branch"}, "capability": "code.search"}
         self.assertIsNone(self.rule(branch, {"project": "orders", "env": "prod"}))
         self.assertEqual(self.rule(branch, {"project": "orders", "env": "stg"}), "env")  # not allowed for the project
         self.assertEqual(self.rule(branch, {"project": "other", "env": "prod"}), "env")  # not a registered project
@@ -173,7 +173,7 @@ class EnvEntityTest(unittest.TestCase):
         self.assertEqual(self.rule(branch, {"project": "orders", "env": "dev", "branch": "hotfix/x"}), "env")  # no raw branch
 
     def test_branch_rules_hold_without_a_plan_env_and_per_project(self) -> None:
-        branch = {"entities": {"project": "project", "env": "branch"}}
+        branch = {"entities": {"project": "project", "env": "branch"}, "capability": "code.search"}
         catalog = PlanCatalog(FACTS, projects={"orders": ProjectConfig("orders", ("dev", "prod"), "dev"),
                                                "front": ProjectConfig("front", ("dev", "stg"), "dev")})
         open_plan = policy.parse_plan(plan_args(), catalog, "p2")  # no environment
@@ -193,7 +193,8 @@ class EnvEntityTest(unittest.TestCase):
         self.assertEqual(violation.rule, "env")
 
     def test_any_other_env_stays_the_plans_own(self) -> None:
-        for meaning in ({"entities": {"env": "env"}}, {"entities": {"project": "project"}}, {}, {"kind": "check"}):
+        data_branch = {"entities": {"project": "project", "env": "branch"}, "capability": "data.run_select"}  # not a code tool
+        for meaning in ({"entities": {"env": "env"}}, {"entities": {"project": "project"}}, {}, {"kind": "check"}, data_branch):
             with self.subTest(meaning=meaning):
                 self.assertEqual(self.rule(meaning, {"project": "orders", "env": "prod"}), "env")
                 self.assertIsNone(self.rule(meaning, {"project": "orders", "env": "dev"}))
@@ -1014,6 +1015,17 @@ class PlanPersistenceTest(unittest.TestCase):
             self.assertEqual(corrupt.load(CATALOG, audit=audit), 0)
             audit.write.assert_called_once()
             self.assertEqual(audit.write.call_args.args[0], "plans.snapshot.invalid")
+
+    def test_a_snapshot_at_a_stage_the_playbook_no_longer_has_is_dropped(self) -> None:
+        from batonworks.hub.planning import plan_store
+        from batonworks.hub.planning.playbooks import load_playbooks
+
+        playbooks = load_playbooks()
+        catalog, book = PlanCatalog(FACTS, playbooks=playbooks), playbooks["ticket-review"]
+        with self.assertRaises(ValueError):  # `compare` was renamed by spec 019; _restore_plan then drops the plan
+            plan_store.restore_workflow({"stage": "compare", "context": {}}, book, catalog, None)
+        for stage in ("map_current", "ready"):
+            self.assertEqual(plan_store.restore_workflow({"stage": stage, "context": {}}, book, catalog, None).stage, stage)
 
     def test_workflow_execution_and_window_metadata_round_trip(self) -> None:
         from batonworks.core.client_profiles import SessionExecution

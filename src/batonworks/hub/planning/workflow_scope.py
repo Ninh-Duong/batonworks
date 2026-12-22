@@ -9,7 +9,7 @@ from typing import Any
 
 from ...core.textnorm import parse_iso
 from ...core.child_protocol import error_kind_of, is_envelope, normalize_result
-from ...core.tool_meta import entity_arguments, forces_a_sync
+from ...core.tool_meta import entity_arguments, forces_a_sync, picks_a_branch
 from .workflow_definition import INPUTS, SOURCE_ROLES
 
 
@@ -46,6 +46,8 @@ def fill_context(context: dict[str, Any], inputs: Any, max_chars: int, max_hours
             if not raw_items or not all(safe_path(item) for item in raw_items):
                 raise WorkflowError("Provide safe relative changed file paths separated by commas.")
             clean = ",".join(dict.fromkeys(PurePosixPath(item).as_posix() for item in raw_items))
+        if key == "baseline_env" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", clean):
+            raise WorkflowError("Provide the baseline environment by its name, for example prod.")
         if key == "path" and not safe_path(clean):
             raise WorkflowError("Source path must be relative and stay in the registered project.")
         if key in updated and updated[key] != clean:
@@ -98,15 +100,18 @@ PLAN_VALUES = ("project", "env", "rcid", "issue_key", "pr_url", "organization", 
 
 
 def check_scope(meaning: dict[str, Any], arguments: dict[str, Any], context: dict[str, Any], max_limit: int,
-                paths: set[str], projects: set[str] | None = None, issues: set[str] | None = None) -> None:
-    """Check a call against the plan's scope and the tool's declared `scope` (docs/child-protocol.md), in a fixed order."""
+                paths: set[str], projects: set[str] | None = None, issues: set[str] | None = None, *,
+                baseline: bool = False) -> None:
+    """Check a call against the plan's scope and the tool's declared `scope` (docs/child-protocol.md), in a fixed order.
+    In a stage with `baseline_reads`, a code tool's branch `env` may differ from the plan's (spec 019)."""
     entities = set((meaning.get("entities") or {}).values())
     allowed = {"project": projects, "issue_key": issues}
     for key in PLAN_VALUES:
         if allowed.get(key) is not None and key in entities:
             continue
-        if key == "env" and (meaning.get("entities") or {}).get("env") == "branch":
-            continue  # this tool's `env` picks a git branch (spec 019); the policy checks the project's environments
+        if key == "env" and baseline and picks_a_branch(meaning):
+            check_baseline_env(arguments.get("env"), context)
+            continue  # a baseline read of another branch; the policy checks the project's environments
         if key in arguments and key in context and arguments[key] != context[key]:
             raise WorkflowError(f"Pass exactly the plan's {key}.")
     if forces_a_sync(arguments):
@@ -129,6 +134,13 @@ def check_scope(meaning: dict[str, Any], arguments: dict[str, Any], context: dic
         check_window(arguments, context, scope["window"]["from"], scope["window"]["to"])
     if scope.get("limit"):
         check_limit(arguments.get(scope["limit"]), max_limit)
+
+
+def check_baseline_env(env: Any, context: dict[str, Any]) -> None:
+    """With a confirmed baseline (spec 019), a baseline stage reads only the target (the plan's env) or that baseline."""
+    baseline = context.get("baseline_env")
+    if baseline is not None and "env" in context and env not in (context["env"], baseline):
+        raise WorkflowError(f"Read only the target environment '{context['env']}' or the confirmed baseline '{baseline}'.")
 
 
 def check_bound(name: str, entity: str, arguments: dict[str, Any], context: dict[str, Any], allowed: set[str] | None) -> None:
