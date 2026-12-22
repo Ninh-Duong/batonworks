@@ -62,7 +62,9 @@ class SwitchResult:
 
 CLAUDE = Agent("claude", "Claude Code", ".claude", ".credentials.json", "CLAUDE_CONFIG_DIR",
                "claudeCode.environmentVariables")
-AGENTS = (CLAUDE,)
+# The Codex extension has no setting for environment variables: VS Code passes on the user environment at its start.
+CODEX = Agent("codex", "Codex", ".codex", "auth.json", "CODEX_HOME", None)
+AGENTS = (CLAUDE, CODEX)
 
 
 def supports(agent: Agent, target: str) -> bool:

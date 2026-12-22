@@ -232,3 +232,30 @@ class StoreTest(AccountsTestCase):
         empty = self.root / "empty"
         empty.mkdir()
         self.assertEqual(accounts.AccountStore(home=empty, settings_path=self.settings, registry=self.registry).read_states(), ())
+
+
+class CodexTest(AccountsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        make_profile(self.home, ".codex", marker="auth.json")
+        make_profile(self.home, ".codex-work", marker="auth.json")
+        make_profile(self.home, ".claude")
+        (self.home / ".codex-global-state.json").write_text("{}", encoding="utf-8")
+        self.registry = FakeRegistry()
+        self.store = accounts.AccountStore(home=self.home, settings_path=self.settings, registry=self.registry,
+                                           broadcast=MagicMock(return_value=True))
+
+    def test_codex_profiles_are_found_by_their_sign_in_file(self) -> None:
+        self.assertIn(accounts.CODEX, accounts.AGENTS)
+        claude, codex = self.store.read_states()
+        self.assertEqual((claude.agent, codex.agent), (accounts.CLAUDE, accounts.CODEX))
+        self.assertEqual([profile.name for profile in codex.profiles], ["default", "work"])
+        self.assertEqual((codex.vscode, codex.vscode_error, codex.terminal), (None, False, "default"))
+
+    def test_a_codex_switch_writes_only_the_terminal_target(self) -> None:
+        result = self.store.switch("codex", "work", frozenset(accounts.TARGETS))
+        self.assertEqual(result.failed, ())
+        self.assertFalse(self.settings.exists())  # the Codex extension has no environment setting
+        self.assertEqual(self.registry.values, {"CODEX_HOME": str(self.home / ".codex-work")})
+        self.assertEqual(result.states[1].terminal, "work")
+        self.assertFalse(accounts.supports(accounts.CODEX, "vscode"))

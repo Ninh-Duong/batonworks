@@ -49,10 +49,10 @@ While the shared service runs, use `uv run --no-sync`.
 
 ## Phase P3 - Codex (AC-6)
 
-- [ ] T040 [T] Tests: Codex profiles are found by `auth.json`; a switch writes only the Terminal target even when VS Code is chosen; the page hides the VS Code part and shows the restart note.
-- [ ] T041 `accounts.py`: `CODEX` in `AGENTS`; `accounts_page.py`: the caption and note for an agent without a VS Code target.
-- [ ] T042 Docs: `docs/desktop-app.md` Codex lines.
-- [ ] T043 G1 · T044 G1b · T045 G2 · T046 G3 commit `feat(desktop): switch Codex profiles`.
+- [x] T040 [T] Tests: Codex profiles are found by `auth.json`; a switch writes only the Terminal target even when VS Code is chosen; the page hides the VS Code part and shows the restart note.
+- [x] T041 `accounts.py`: `CODEX` in `AGENTS`; `accounts_page.py`: the caption and note for an agent without a VS Code target.
+- [x] T042 Docs: `docs/desktop-app.md` Codex lines.
+- [x] T043 G1 · T044 G1b · T045 G2 · T046 G3 commit `feat(desktop): switch Codex profiles`.
 
 ## Phase P4 - Converge and ship
 

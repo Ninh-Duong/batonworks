@@ -52,6 +52,13 @@ class ActiveTextTest(unittest.TestCase):
         self.assertIsNone(active_profile(state("other", None)))
 
 
+class CodexTextTest(unittest.TestCase):
+    def test_an_agent_without_a_vscode_target_shows_only_the_terminal(self) -> None:
+        from batonworks.desktop.accounts_page import active_text
+        codex = accounts.AgentState(accounts.CODEX, PROFILES, None, "acc2")
+        self.assertEqual(active_text(codex, i18n.Translator("en")), "Terminal: acc2")
+
+
 @unittest.skipIf(QT_MISSING, QT_MISSING or "")
 class AccountsPageTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -172,6 +179,12 @@ class AccountsWindowTest(unittest.TestCase):
         self.window.process_results()
         self.assertEqual(self.window.account_feedback[1], "desktop.accounts.error.switch")
         self.assertFalse(self.window.account_busy)
+
+    def test_a_codex_switch_says_to_restart_vscode(self) -> None:
+        self.store.switch = lambda agent_id, name, _targets: accounts.SwitchResult(agent_id, name, self.store.states, ())
+        self.window.switch_account("codex", "work")
+        self.window.process_results()
+        self.assertIn("restart VS Code", self.window.accounts_page.note.text())
 
     def test_targets_are_remembered(self) -> None:
         self.window.set_account_target("vscode", False)

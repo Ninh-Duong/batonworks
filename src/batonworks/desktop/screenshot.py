@@ -96,9 +96,14 @@ class SampleSettings:
         return None
 
 
-_SAMPLE_PROFILES = tuple(accounts.Profile(name, Path("sample") / folder)
-                         for name, folder in (("default", ".claude"), ("acc2", ".claude-acc2")))
-SAMPLE_ACCOUNTS = (accounts.AgentState(accounts.CLAUDE, _SAMPLE_PROFILES, "acc2", "default"),)
+def _sample_profiles(agent: accounts.Agent, *folders: str) -> tuple[accounts.Profile, ...]:
+    return tuple(accounts.Profile(accounts.profile_name(agent, folder), Path("sample") / folder) for folder in folders)
+
+
+SAMPLE_ACCOUNTS = (
+    accounts.AgentState(accounts.CLAUDE, _sample_profiles(accounts.CLAUDE, ".claude", ".claude-acc2"), "acc2", "default"),
+    accounts.AgentState(accounts.CODEX, _sample_profiles(accounts.CODEX, ".codex", ".codex-work"), None, "work"),
+)
 
 
 class SampleAccounts:
