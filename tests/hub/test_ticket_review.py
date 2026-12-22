@@ -151,6 +151,21 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         await self.search("backend", "api.py")
         await self.read("backend", "api.py")
 
+    async def test_a_review_at_one_env_may_read_another_branch(self):
+        """Spec 019: a source `env` picks a branch, so the workflow lets a review read the baseline (prod) too."""
+        self.runtime.projects["backend"] = ProjectConfig("backend", ("dev", "prod"), "dev")
+        self.pid = await create_plan(self.runtime, task="Review with a baseline branch", playbook="ticket-review", issue_key="EX-123",
+                                     project="orders", env="dev", rcid=None, since=None, until=None)
+        await self.ticket()
+        await self.select(be_project="backend")
+        await self.confirm()
+        found = await self.tool("source__search", project="backend", query="TicketField", env="prod")
+        self.assertFalse(found.is_error, found.content)
+        self.assertEqual(self.client.calls[-1][1]["env"], "prod")
+        receipts = json.loads((await self.op()).content[0].text)["receipts"]
+        self.assertEqual([r["env"] for r in receipts if r["tool"] == "source__search"], ["prod"])
+        self.assertTrue((await self.tool("source__search", project="backend", query="x", env="dev", branch="hotfix/any")).is_error)
+
     async def continue_review(self):
         old = self.runtime.plans.get(self.pid)
         state = json.loads((await self.op()).content[0].text)

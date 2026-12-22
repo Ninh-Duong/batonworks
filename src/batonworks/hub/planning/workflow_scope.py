@@ -105,6 +105,8 @@ def check_scope(meaning: dict[str, Any], arguments: dict[str, Any], context: dic
     for key in PLAN_VALUES:
         if allowed.get(key) is not None and key in entities:
             continue
+        if key == "env" and (meaning.get("entities") or {}).get("env") == "branch":
+            continue  # this tool's `env` picks a git branch (spec 019); the policy checks the project's environments
         if key in arguments and key in context and arguments[key] != context[key]:
             raise WorkflowError(f"Pass exactly the plan's {key}.")
     if forces_a_sync(arguments):

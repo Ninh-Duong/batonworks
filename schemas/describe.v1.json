@@ -17,7 +17,7 @@
   },
   "$defs": {
     "entity": {"enum": ["project", "env", "issue_key", "pr_url", "rcid", "service", "organization", "stream", "field",
-                        "glob", "database", "from", "to", "file_path", "file_id", "snapshot"]},
+                        "glob", "database", "from", "to", "file_path", "file_id", "snapshot", "branch"]},
     "evidenceType": {"enum": ["log", "ticket", "file", "row", "pr", "asset", "snapshot"]},
     "errorKind": {"enum": ["not_configured", "no_access", "not_found", "cache_missing", "invalid_input", "upstream", "timeout"]},
     "argName": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"},

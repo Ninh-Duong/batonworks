@@ -290,6 +290,8 @@ def _entity_observations(workflow: Any, name: str, arguments: dict[str, Any], re
             observed[entity] = value[:limit]
         elif entity == "file_id" and argument in arguments:
             observed[entity] = str(value)[:limit]
+        elif entity == "branch" and isinstance(value, str):
+            observed["env"] = value[:limit]
     if meaning.get("unlocks") == "file_path" and result is not None and not has_paths:
         observed["paths"] = evidence_paths(result, workflow.max_receipts, limit)
     return observed

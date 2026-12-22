@@ -152,6 +152,82 @@ class PlanBookTest(unittest.TestCase):
         self.assertFalse(policy.tool_accepts_env(Tool(name="t", input_schema={"type": "object"})))
 
 
+class EnvEntityTest(unittest.TestCase):
+    """A tool that takes `env` always names one, and it is the plan's own unless the child declares it as the `branch`
+    entity: then it may name another environment that the call's project allows (spec 019, FR-001)."""
+
+    def setUp(self) -> None:
+        catalog = PlanCatalog(FACTS, projects={"orders": ProjectConfig("orders", ("dev", "prod"), "dev")})
+        self.plan = policy.parse_plan(plan_args(env="dev"), catalog, "p")
+
+    def rule(self, meaning: dict, arguments: dict) -> str | None:
+        violation = policy.check(self.plan, CallFacts("logs__query", "logs-child", True, True, meaning), arguments, HEALTH)
+        return None if violation is None else violation.rule
+
+    def test_a_branch_env_may_name_another_environment_its_project_allows(self) -> None:
+        branch = {"entities": {"project": "project", "env": "branch"}}
+        self.assertIsNone(self.rule(branch, {"project": "orders", "env": "prod"}))
+        self.assertEqual(self.rule(branch, {"project": "orders", "env": "stg"}), "env")  # not allowed for the project
+        self.assertEqual(self.rule(branch, {"project": "other", "env": "prod"}), "env")  # not a registered project
+        self.assertEqual(self.rule(branch, {"project": "orders"}), "env")  # a call names its branch
+        self.assertEqual(self.rule(branch, {"project": "orders", "env": "dev", "branch": "hotfix/x"}), "env")  # no raw branch
+
+    def test_branch_rules_hold_without_a_plan_env_and_per_project(self) -> None:
+        branch = {"entities": {"project": "project", "env": "branch"}}
+        catalog = PlanCatalog(FACTS, projects={"orders": ProjectConfig("orders", ("dev", "prod"), "dev"),
+                                               "front": ProjectConfig("front", ("dev", "stg"), "dev")})
+        open_plan = policy.parse_plan(plan_args(), catalog, "p2")  # no environment
+        def rule(plan, arguments):
+            violation = policy.check(plan, CallFacts("logs__query", "logs-child", True, True, branch), arguments, HEALTH)
+            return None if violation is None else violation.rule
+        self.assertEqual(rule(open_plan, {"project": "orders", "env": "stg"}), "env")
+        self.assertEqual(rule(open_plan, {"project": "orders", "branch": "x"}), "env")
+        self.assertIsNone(rule(open_plan, {"project": "orders"}))  # no plan env: the child's default
+        self.assertIsNone(rule(open_plan, {"project": "unregistered", "env": "anything"}))  # as before for unknown aliases
+        prod_plan = policy.parse_plan(plan_args(env="prod"), catalog, "p3")
+        self.assertEqual(rule(prod_plan, {"project": "front", "env": "prod"}), "env")  # the plan's env, not front's
+        self.assertIsNone(rule(prod_plan, {"project": "orders", "env": "prod"}))
+
+    def test_a_different_env_is_refused_even_where_the_schema_has_no_env(self) -> None:
+        violation = policy.check(self.plan, CallFacts("logs__check", "logs-child", True, False), {"env": "prod"}, HEALTH)
+        self.assertEqual(violation.rule, "env")
+
+    def test_any_other_env_stays_the_plans_own(self) -> None:
+        for meaning in ({"entities": {"env": "env"}}, {"entities": {"project": "project"}}, {}, {"kind": "check"}):
+            with self.subTest(meaning=meaning):
+                self.assertEqual(self.rule(meaning, {"project": "orders", "env": "prod"}), "env")
+                self.assertIsNone(self.rule(meaning, {"project": "orders", "env": "dev"}))
+
+
+class BranchEnvTest(unittest.IsolatedAsyncioTestCase):
+    """A source `env` picks a git branch, so a plan at one environment can read another branch; logs stay locked."""
+
+    async def test_a_source_branch_env_passes_while_a_log_env_stays_locked(self) -> None:
+        from tests.helpers.workflow import call, fixture_manifests, runtime_fixture
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        runtime, client = runtime_fixture(Path(temp.name))
+        schema = {"type": "object", "properties": {"env": {"type": "string"}, "project": {"type": "string"},
+                                                   "query": {"type": "string"}}}
+        connect(runtime, "mcp-read-source", client,
+                {"search": Tool(name="search", input_schema=schema, annotations={"readOnlyHint": True})},
+                fixture_manifests()["mcp-read-source"])
+        created = await call(runtime, "hub__plan", {"task": "Compare a branch", "servers": ["mcp-read-source", "mcp-server-logs"],
+                                                    "steps": ["search"], "project": "orders", "env": "dev"})
+        pid = re.search(r'hub_plan_id="([^"]+)"', created.content[0].text)[1]
+        source = await call(runtime, "source__search", {"hub_plan_id": pid, "project": "orders", "query": "x", "env": "prod"})
+        self.assertFalse(source.is_error, source.content)
+        self.assertEqual(client.calls[-1], ("search", {"project": "orders", "query": "x", "env": "prod"}))
+        other = await call(runtime, "source__search", {"hub_plan_id": pid, "project": "orders", "query": "z", "env": "stg"})
+        self.assertIn("allows the environments: dev, prod", other.content[0].text)
+        omitted = await call(runtime, "source__search", {"hub_plan_id": pid, "project": "orders", "query": "y"})
+        self.assertIn("Pass env='dev'", omitted.content[0].text)
+        logs = await call(runtime, "logs__get_openobserve_service_logs", {"hub_plan_id": pid, "env": "prod"})
+        self.assertTrue(logs.is_error)
+        self.assertIn("The plan's environment is 'dev'", logs.content[0].text)
+
+
 class PolicySettingsTest(unittest.TestCase):
     def test_defaults_and_overrides(self) -> None:
         self.assertEqual(parse_settings({}).policy.mode, "enforce")

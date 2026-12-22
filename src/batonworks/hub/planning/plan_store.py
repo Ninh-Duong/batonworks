@@ -63,7 +63,7 @@ def _serialize_workflow(workflow: Workflow | None) -> dict[str, Any] | None:
             "receipt_id": r.receipt_id, "tool": r.tool, "stage": r.stage, "outcome": r.outcome,
             "duration_ms": r.duration_ms, "complete": r.complete, "paths": list(r.paths),
             "revision": r.revision, "error_kind": r.error_kind, "file_id": r.file_id,
-            "assets": list(r.assets), "project": r.project, "issue_key": r.issue_key,
+            "assets": list(r.assets), "project": r.project, "issue_key": r.issue_key, "env": r.env,
         }
         for r in workflow.receipts.values()
     ]
@@ -154,5 +154,6 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
                 issue_key=item.get("issue_key"),
                 status=item.get("status") if isinstance(item.get("status"), str) else None,
                 evidence=tuple(item.get("evidence") or ()),
+                env=item.get("env") if isinstance(item.get("env"), str) else None,
             )
     return workflow

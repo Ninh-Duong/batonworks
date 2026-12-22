@@ -139,6 +139,12 @@ class Plan:
     succeeded_at: dict[str, float] = field(default_factory=dict)
     workflow: Workflow | None = None
     execution: SessionExecution | None = None
+    # Project alias -> its allowed environments: what a branch-selector `env` may name (spec 019).
+    env_choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+def _env_choices(catalog: PlanCatalog) -> dict[str, tuple[str, ...]]:
+    return {alias: tuple(project.allowed_envs) for alias, project in catalog.projects.items()}
 
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -317,7 +323,7 @@ class PlanBook:
             playbook, project, target, task=str(entry.get("task") or ""), window=window,
             sql_target=sql_target, had_failure=bool(entry.get("had_failure", False)),
             repeat_after=self.repeat_after_seconds, clock=self.clock,
-            workflow=workflow, execution=restore_execution(entry.get("execution")),
+            workflow=workflow, execution=restore_execution(entry.get("execution")), env_choices=_env_choices(catalog),
         )
 
     def _continue(self, plan: Plan, previous_id: Any, catalog: PlanCatalog) -> None:
@@ -370,7 +376,8 @@ def parse_plan(arguments: Mapping[str, Any], catalog: PlanCatalog, plan_id: str)
         window = parse_window(arguments.get("since"), arguments.get("until"), catalog.max_window_hours)
     except ValueError as exc:
         raise PolicyRefused(str(exc)) from exc
-    plan = Plan(plan_id, frozenset(servers), env, frozenset(writes), checks, steps, playbook, project, target, task=task, window=window, sql_target=sql_target)
+    plan = Plan(plan_id, frozenset(servers), env, frozenset(writes), checks, steps, playbook, project, target, task=task, window=window,
+                sql_target=sql_target, env_choices=_env_choices(catalog))
     _attach_workflow(plan, arguments, catalog)
     return plan
 
@@ -568,14 +575,46 @@ def _repeat_allowed(plan: Plan, key: str | None) -> bool:
 
 
 def _check_env(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) -> Violation | None:
+    """A tool that takes `env` gets the plan's environment on every call of a plan that has one. An `env` the child declares
+    as the `branch` entity follows its own rule (`_check_branch_env`)."""
+    if picks_a_branch(facts.meaning):
+        return _check_branch_env(plan, facts, arguments)
     if plan.env is None:
         return None
-    if "env" in arguments and arguments["env"] != plan.env:
-        return Violation("env", f"The plan's environment is '{plan.env}'. Do not switch environments on your "
-                                f"own; call {PLAN_TOOL} again if the user asked for another.")
-    if facts.accepts_env and "env" not in arguments:
-        return Violation("env", f"Pass env='{plan.env}' to {facts.name}, the environment of the plan.")
+    if "env" not in arguments:
+        return Violation("env", f"Pass env='{plan.env}' to {facts.name}, the environment of the plan.") if facts.accepts_env else None
+    if arguments["env"] != plan.env:
+        return _switched_env(plan)
     return None
+
+
+def _check_branch_env(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) -> Violation | None:
+    """A source read names its git branch by an environment that the call's project allows (spec 019); a project the Hub
+    does not register may use only the plan's environment."""
+    if "branch" in arguments:
+        return Violation("env", "Name the branch by its environment with env; a raw branch argument is not allowed.")
+    env = arguments.get("env")
+    if env is None:
+        needed = plan.env is not None and facts.accepts_env
+        return Violation("env", f"Pass env='{plan.env}' to {facts.name}, the environment of the plan.") if needed else None
+    project = arguments.get("project")
+    allowed = plan.env_choices.get(project) if isinstance(project, str) else None
+    if allowed is None:
+        return _switched_env(plan) if plan.env is not None and env != plan.env else None
+    if env not in allowed:
+        return Violation("env", f"Project '{project}' allows the environments: {', '.join(allowed) or 'none'}. "
+                                "Ask the user before reading another.")
+    return None
+
+
+def _switched_env(plan: Plan) -> Violation:
+    return Violation("env", f"The plan's environment is '{plan.env}'. Do not switch environments on your "
+                            f"own; call {PLAN_TOOL} again if the user asked for another.")
+
+
+def picks_a_branch(meaning: Mapping[str, Any] | None) -> bool:
+    """True when the child declares the tool's `env` argument as the `branch` entity; any other `env` is an environment."""
+    return bool(meaning) and (meaning.get("entities") or {}).get("env") == "branch"
 
 
 def _check_playbook(plan: Plan, facts: CallFacts, arguments: Mapping[str, Any]) -> Violation | None:
