@@ -5,9 +5,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import CallToolResult, TextContent
 
-from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _hub_report,
+from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _leaf_error, _unsettled_skips, _hub_report,
                            _is_connected, _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
 
 
@@ -18,9 +18,7 @@ class SmokeChecksTest(unittest.TestCase):
     def test_a_child_not_in_checks_is_checked_by_its_declared_check_tool(self) -> None:
         def tool(name, server, kind, required=()):
             meta = {"batonworks/tool": {"server": server, "kind": kind}}
-            # A real SDK Tool: its schema attribute is `input_schema`, not the wire name `inputSchema`.
-            return Tool.model_validate({"name": name, "_meta": meta,
-                                        "inputSchema": {"type": "object", "required": list(required)}})
+            return SimpleNamespace(name=name, meta=meta, inputSchema={"required": list(required)})
 
         listed = [tool("new__ping", "new-child", "check"), tool("new__read", "new-child", "read"),
                   tool("new__env_ping", "new-child", "check", ["env"]), tool("jira__extra", "mcp-jira-sync", "check")]
@@ -32,6 +30,15 @@ class SmokeChecksTest(unittest.TestCase):
         ok = CallToolResult(content=[], _meta={"batonworks/result": {"status": "ok"}})
         self.assertTrue(_envelope_ok(ok))
         self.assertFalse(_envelope_ok(CallToolResult(content=[])))
+
+    def test_a_tool_with_the_snake_case_schema_of_sdk_2_is_read_too(self) -> None:
+        meta = {"batonworks/tool": {"server": "new-child", "kind": "check"}}
+        listed = [SimpleNamespace(name="new__ping", meta=meta, input_schema={"required": []}),
+                  SimpleNamespace(name="new__env_ping", meta=meta, input_schema={"required": ["env"]})]
+        with patch.dict(CHECKS, clear=False):
+            add_declared_checks(listed)
+            self.assertEqual([check[1] for check in CHECKS["new-child"]], ["new__ping"])
+        self.assertNotIn("new-child", CHECKS)
 
     def test_no_ready_children_is_a_valid_hub_startup(self) -> None:
         with patch("scripts.smoke.load_config", return_value=SimpleNamespace(servers={})), patch("builtins.print") as output:
@@ -162,15 +169,6 @@ class SmokeChecksTest(unittest.TestCase):
         self.assertEqual(state, "PASS")
         self.assertEqual(detail, "12 tools, logs__list_openobserve_organizations dev=ok stg=ok prod=ok")
 
-    def test_report_ignores_routes_skipped_only_while_the_protocol_probe_runs(self) -> None:
-        events = [{"server": "mcp-read-source", "event": "server.connected", "tools_count": 14},
-                  {"server": "mcp-read-source", "event": "route.skipped", "tool": "source__read", "reason": "protocol pending"}]
-        calls = {"mcp-read-source": {"projects": True}}
-        self.assertEqual(_report("mcp-read-source", {"mcp-read-source"}, calls, events)[0], "PASS")
-        events.append({"server": "mcp-read-source", "event": "route.skipped", "tool": "source__map", "reason": "protocol rejected"})
-        state, detail = _report("mcp-read-source", {"mcp-read-source"}, calls, events)
-        self.assertEqual((state, detail), ("FAIL", "14 tools, tool not found: source__map"))
-
     def test_report_fails_when_one_environment_is_unavailable(self) -> None:
         state, detail = _report(
             "mcp-server-logs",
@@ -278,6 +276,38 @@ class SmokeWarningTest(unittest.TestCase):
         self.assertEqual(verdict("mcp-read-source", calls), "PASS")
 
 
+class StartupSkipsTest(unittest.TestCase):
+    """The Hub registers its first routes at start; a child accepted a moment later was only briefly `protocol pending`."""
+
+    SKIP = {"server": "child", "event": "route.skipped", "tool": "child__read", "reason": "protocol pending"}
+    ACCEPTED = {"server_id": "child", "event": "child.protocol.accepted"}
+    CONNECTED = {"server": "child", "event": "server.connected", "tools_count": 3}
+
+    def report(self, events: list[dict]) -> tuple[str, str]:
+        return _report("child", {"child"}, {"child": {}}, events)
+
+    def test_a_pending_skip_followed_by_acceptance_is_not_a_failure(self) -> None:
+        events = [self.CONNECTED, self.SKIP, self.ACCEPTED]
+        self.assertEqual(_unsettled_skips("child", [self.SKIP], events), [])
+        self.assertNotIn("tool not found", self.report(events)[1])
+
+    def test_a_pending_skip_without_acceptance_still_fails(self) -> None:
+        events = [self.CONNECTED, self.SKIP]
+        self.assertEqual(_unsettled_skips("child", [self.SKIP], events), ["child__read"])
+        self.assertEqual(self.report(events)[0], "FAIL")
+        self.assertIn("tool not found: child__read", self.report(events)[1])
+
+    def test_a_skip_for_another_reason_fails_even_when_the_child_was_accepted(self) -> None:
+        skip = {**self.SKIP, "reason": "not described by the child's manifest"}
+        self.assertEqual(_unsettled_skips("child", [skip], [self.CONNECTED, skip, self.ACCEPTED]), ["child__read"])
+
+    def test_an_exception_group_is_reduced_to_its_innermost_error(self) -> None:
+        inner = AttributeError("no attribute 'x'")
+        group = ExceptionGroup("outer", [ExceptionGroup("inner", [inner])])
+        self.assertIs(_leaf_error(group), inner)
+        self.assertIs(_leaf_error(inner), inner)
+
+
 class SmokeHubTest(unittest.TestCase):
     def test_the_hub_passes_when_hub_status_answers_and_fails_when_it_does_not(self) -> None:
         _, calls = probe(fake_client(["hub__status"], [], {"hub__status": HUB_OK}), [])
@@ -330,6 +360,19 @@ class SmokeMainTest(unittest.TestCase):
         self.assertRegex(lines[0], r"mcp-jira-sync\s+FAIL")
         self.assertRegex(lines[1], r"mcp-read-source\s+PASS")
         self.assertRegex(lines[2], r"batonworks\s+PASS")
+
+    def test_a_probe_that_raises_prints_its_cause_and_fails_every_line(self) -> None:
+        servers = {"mcp-jira-sync": None}
+        error = ExceptionGroup("tasks", [AttributeError("'Tool' object has no attribute 'x'")])
+        with patch("scripts.smoke.load_config", return_value=SimpleNamespace(servers=servers)), \
+             patch("scripts.smoke._probe", new=AsyncMock(side_effect=error)), \
+             patch("scripts.smoke._events_since", return_value=[]), \
+             patch("scripts.smoke._stale_client_copies", return_value=[]), patch("builtins.print") as output:
+            with self.assertRaises(SystemExit) as result:
+                main()
+        lines = [str(item.args[0]) for item in output.call_args_list]
+        self.assertEqual(result.exception.code, 1)
+        self.assertIn("WARN the Hub probe failed: AttributeError: 'Tool' object has no attribute 'x'", lines[0])
 
     def test_a_hub_that_exited_fails_every_line(self) -> None:
         code, lines = self.run_main({}, set())

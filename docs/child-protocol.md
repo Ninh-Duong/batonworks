@@ -12,7 +12,7 @@ A child follows BCP when its `tools/list` includes `baton_describe` (with `baton
 
 A child may also advertise `{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}` in `initialize`. It is optional and informative only: the MCP 2026-07-28 discover handshake does not carry `experimental` capabilities to the client, so the Hub never depends on it.
 
-After each connect and each `notifications/tools/list_changed`, the Hub calls a child's `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. A child then has one protocol state:
+After each connect and each `notifications/tools/list_changed`, the Hub calls a child's `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. While the Hub starts it waits for these probes (at most twice that timeout), so its first tool list already follows each child's settled state; after start the probe never delays a call. A child then has one protocol state:
 
 | State | When | Routed |
 |---|---|---|

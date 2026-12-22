@@ -25,6 +25,8 @@ class ProtocolMixin:
         children = self.settings.children
         self.protocol_states: dict[str, ProtocolState] = {}
         self.protocol_probe = ProtocolProbe(self.audit, children.describe_timeout_seconds)
+        # Probes started while the Hub starts: `connect` waits for them before it registers the first routes.
+        self._starting_probes: set[asyncio.Task[None]] = set()
 
     def _start_protocol(self, server_id: str, client: Any, tools: dict[str, Tool], *, again: bool = False) -> None:
         """Set the state known at connect and probe the rest in the background, off the tool-call path.
@@ -43,7 +45,20 @@ class ProtocolMixin:
             asyncio.get_running_loop()
         except RuntimeError:  # no loop (sync tests): the first state stays
             return
-        self._keep_background(asyncio.ensure_future(self._probe_protocol(server_id, client, tools)))
+        probe = asyncio.ensure_future(self._probe_protocol(server_id, client, tools))
+        self._keep_background(probe)
+        if self._starting:
+            self._starting_probes.add(probe)
+
+    async def _wait_for_protocol_probes(self) -> None:
+        """Wait for the probes started during startup, so the first routes already follow each child's settled state.
+
+        A child whose probe is slower than two describe timeouts is not waited for: its routes follow when it settles.
+        """
+        probes = {probe for probe in self._starting_probes if not probe.done()}
+        self._starting_probes.clear()
+        if probes:
+            await asyncio.wait(probes, timeout=2 * self.settings.children.describe_timeout_seconds)
 
     async def _probe_protocol(self, server_id: str, client: Any, tools: dict[str, Tool]) -> None:
         state, groups = await self.protocol_probe.probe(server_id, client, tools)
