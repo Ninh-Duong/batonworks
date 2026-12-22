@@ -153,7 +153,10 @@ async def _watched(transport: AbstractAsyncContextManager[Any], on_closed: Calla
 
 
 class _ClosingReadStream:
-    """A transport read stream that reports when the session stops reading it (EOF, error, or close)."""
+    """A transport read stream that reports when the session stops reading it (EOF, error, or close).
+
+    The end of the stream is reported as soon as a read finds it, before the session fails its pending requests with
+    "Connection closed", so no caller sees a closed session still counted as connected (health check H6)."""
 
     def __init__(self, inner: Any, on_closed: Callable[[], None]) -> None:
         self._inner = inner
@@ -164,13 +167,21 @@ class _ClosingReadStream:
         return getattr(self._inner, "last_context", None)
 
     async def receive(self) -> Any:
-        return await self._inner.receive()
+        try:
+            return await self._inner.receive()
+        except Exception:
+            self._on_closed()
+            raise
 
     def __aiter__(self) -> _ClosingReadStream:
         return self
 
     async def __anext__(self) -> Any:
-        return await self._inner.__anext__()
+        try:
+            return await self._inner.__anext__()
+        except Exception:  # StopAsyncIteration at EOF, or a transport error
+            self._on_closed()
+            raise
 
     async def aclose(self) -> None:
         self._on_closed()
@@ -272,10 +283,12 @@ class ChildSupervisor:
         errlog = pipe_into(self._stderr_log, self.config.server_id)
         try:
             with anyio.fail_after(self.config.connect_timeout_seconds) as deadline:
-                async with self._opener(self.config, errlog, lost.set, message_handler=self._on_message) as client:
+                async with self._opener(self.config, errlog, self._mark_lost(lost), message_handler=self._on_message) as client:
                     self._client = client
                     stage = "list_tools"
                     tools = await self._refresh_tools(client)
+                    if lost.is_set():  # the stream ended right after the listing: never publish a closed session
+                        raise ConnectionError("the child closed its connection during the handshake")
                     deadline.deadline = math.inf
                     connected = True
                     self._publish(client, tools)
@@ -292,6 +305,16 @@ class ChildSupervisor:
         else:
             self._report_failed(stage, error, failures)
         return connected
+
+    def _mark_lost(self, lost: anyio.Event) -> Callable[[], None]:
+        """The transport's close callback for one session: a connected child is withdrawn at once (its routes stay, calls
+        get the reconnecting answer), then the session is torn down. Safe to call more than once."""
+        def closed() -> None:
+            if self.state == CONNECTED and not lost.is_set():
+                self.state = RECONNECTING
+                self._on_lost(self.config.server_id)
+            lost.set()
+        return closed
 
     async def _refresh_tools(self, client: Client) -> dict[str, Tool]:
         """List the child's tools and store them; the lock keeps stored listings in request order."""
