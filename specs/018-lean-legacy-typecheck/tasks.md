@@ -43,7 +43,7 @@ Conventions: `[T]` writes or changes a test first; `[US1]`..`[US3]` map to the s
 - [x] T040 `/speckit-converge`; mark finished tasks.
 - [x] T041 `/code-review` of the branch diff against `master`; fix valid findings.
 - [x] T042 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` pass (AC-5).
-- [ ] T043 Ask the maintainer whether to raise the version (`docs/versioning.md`); push or open a PR only when asked.
+- [x] T043 Ask the maintainer whether to raise the version (`docs/versioning.md`); push or open a PR only when asked.
 
 ## Dependencies
 
