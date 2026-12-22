@@ -16,6 +16,8 @@ One owner for each intent. A playbook is a `hub__plan` call with that `playbook`
 | a ticket to analyze, implement or write tests for | flow | `flow__start` (`analyze-ticket`, then `ticket-to-pr`) |
 | a pull request URL | flow | `flow__start` (`review-pr`) |
 
+`ticket-review` questions the requirements before coding (questions for Product, BE, DB, FE and QC, and what the change could break in other features or tickets, on the client's own model); `analyze-ticket` compares a ticket with the code to prepare its implementation (the Hub's agents, which need their models in `config/private/agents.json`).
+
 Where the flow tools are missing (plain stdio), use the `pr-review` playbook for a pull request, and a plan of your own for an open question (see "Plan first").
 
 ## Common rules
@@ -123,6 +125,6 @@ Use direct child tools for a narrow request to read one ticket or query one log 
 
 ## About this file
 
-Version: 2026-12-14.3. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
+Version: 2026-12-23.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
 
 These rules apply in any workspace where the `batonworks` MCP server is connected. The Hub also sends them as its server instructions. Step 7 of `docs/connecting-a-client.md` in the batonworks repo installs them as an always-on client rule. The file has no machine-specific paths; its relative links are for readers in this repository.

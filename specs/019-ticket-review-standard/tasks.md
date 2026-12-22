@@ -39,17 +39,18 @@ Conventions: `[T]` writes or changes a test first (it must fail before the code 
 
 All tasks in `../mcp-jira-sync` on branch `feat/ticket-review-data`, invented fixtures only.
 
-- [ ] T030 [T] [US6] `tests/test_sync.py`: a synced ticket's `ticket.md` has a Comments section (newest first, author, date, text), fix versions, components, sprint, a Custom fields section (non-empty only, display names, bounded), link statuses and an Epic siblings section; `history.md` has a bounded diff for a description edit.
-- [ ] T031 [T] [US6] `tests/test_sync.py`: a forbidden epic search writes "unavailable" and the sync succeeds; a ticket cached by an older format makes `jira_read_ticket` answer with the sync phrase, and the next sync renders it again without downloading unchanged attachments.
-- [ ] T032 [US6] `core/jira_client.py`: `search_children(parent_key, exclude_key, limit)` on `/rest/api/3/search/jql`.
-- [ ] T033 [US6] `core/sync_service.py`: helpers for comments, custom fields, description diff and siblings; meta fields; link status; `FORMAT_VERSION` in the catalog and in `_unchanged_result`; `server.py`: the old-format reply in `jira_read_ticket`; `jira_instructions()`.
-- [ ] T034 [US6] Docs: `docs/FEATURES.md`, `docs/AI_CONTEXT_FORMAT.md`, `docs/JIRA_ACCESS.md` (search scope); batonworks `contracts/mcp-jira-sync/skills.md`.
-- [ ] T035 Gate: `python utils/env_check.py` and `python -m unittest discover tests` pass in the child (hygiene included); `/code-review` of the child diff; commit in the child (noreply email checked).
+- [x] T030 [T] [US6] `tests/test_sync.py`: a synced ticket's `ticket.md` has a Comments section (newest first, author, date, text), fix versions, components, sprint, a Custom fields section (non-empty only, display names, bounded), link statuses and an Epic siblings section; `history.md` has a bounded diff for a description edit.
+- [x] T031 [T] [US6] `tests/test_sync.py`: a forbidden epic search writes "unavailable" and the sync succeeds; a ticket cached by an older format makes `jira_read_ticket` answer with the sync phrase, and the next sync renders it again without downloading unchanged attachments.
+- [x] T032 [US6] `core/jira_client.py`: `search_children(parent_key, exclude_key, limit)` on `/rest/api/3/search/jql`.
+- [x] T033 [US6] `core/sync_service.py`: helpers for comments, custom fields, description diff and siblings; meta fields; link status; `FORMAT_VERSION` in the catalog and in `_unchanged_result`; `server.py`: the old-format reply in `jira_read_ticket`; `jira_instructions()`.
+- [x] T034 [US6] Docs: `docs/FEATURES.md`, `docs/AI_CONTEXT_FORMAT.md`, `docs/JIRA_ACCESS.md` (search scope); batonworks `contracts/mcp-jira-sync/skills.md`.
+- [x] T034a (from the child review) Comments: the newest page is read again when the issue read returned only part, and a missing comment field is `unavailable`; affects versions, due date, resolution and environment are added (section 6 is `Other Fields`); an object without a readable name is compact JSON; a cut sibling list says so; a failed parent search makes the next sync a full one; the header carries the sync time. Child commit `f35dcd8` on `feat/ticket-review-data`.
+- [x] T035 Gate: `python utils/env_check.py` and `python -m unittest discover tests` pass in the child (hygiene included); `/code-review` of the child diff; commit in the child (noreply email checked).
 
 ## Phase 5 - Routing and docs (AC-6)
 
-- [ ] T040 `docs/client-rules.md`: one sentence on `ticket-review` versus `analyze-ticket`; raise its `Version:` line; `README.md` row; `docs/usage-policy.md` §Ticket requirements review.
-- [ ] T041 Gate: `run_tests.py --changed`, `/code-review`, `package_qc.py`; commit `docs: route ticket reviews and analyses`.
+- [x] T040 `docs/client-rules.md`: one sentence on `ticket-review` versus `analyze-ticket`; raise its `Version:` line; `README.md` row; `docs/usage-policy.md` §Ticket requirements review.
+- [x] T041 Gate: `run_tests.py --changed`, `/code-review`, `package_qc.py`; commit `docs: route ticket reviews and analyses`.
 
 ## Phase 6 - Polish
 
