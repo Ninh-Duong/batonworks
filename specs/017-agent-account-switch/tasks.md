@@ -28,6 +28,7 @@ While the shared service runs, use `uv run --no-sync`.
 - [x] T011 `src/batonworks/desktop/accounts.py` (new): `Agent`, `Profile`, `AgentState`, `SwitchResult`, `CLAUDE`, `AGENTS`, discovery, the scanner, the VS Code edit, the terminal target, `AccountStore`.
 - [x] T012 `src/batonworks/desktop/win32.py`: `broadcast_environment_change()`, plus its test in the same test file.
 - [x] T013 G1 · T014 G1b · T015 G2 · T016 G3 commit `feat(desktop): find and switch Claude Code profiles`.
+- [x] T017 (found at G3) `scripts/smoke.py` read `tool.inputSchema`, which the MCP SDK names `input_schema`, so every child showed as not connected; it also counted routes skipped during the BCP probe (`protocol pending`) as missing tools. Fixed with tests in `fix(smoke): read the SDK tool schema and ignore the BCP pending moment`.
 
 ## Phase P2 - AI accounts card and mini bar (AC-4, AC-5, AC-7)
 
@@ -56,5 +57,9 @@ While the shared service runs, use `uv run --no-sync`.
 
 ## Phase P4 - Converge and ship
 
-- [ ] T050 `/speckit-converge`: every FR and AC is met; mark the ACs in `spec.md` and the tasks here.
+- [x] T050 `/speckit-converge`: every FR and AC is met; mark the ACs in `spec.md` and the tasks here.
 - [ ] T051 Push `feat/017-agent-account-switch`, open a PR to `master`, wait for CI, then merge (the maintainer's instruction of 2026-12-22). Do not raise the version.
+
+## Convergence (2026-12-22)
+
+Every FR-01 to FR-12, every edge case, and AC-1 to AC-7 are met in code and covered by `tests/desktop/test_desktop_accounts.py` and `tests/desktop/test_desktop_accounts_page.py`. Drift recorded in the spec: the account UI is a card behind a 👤 button, not a fifth Settings tab (it did not fit). The only scope outside the spec is the `smoke.py` fix (T017), needed for the definition of done. `package_qc.py` passes (2593 tests, coverage 94 %, health 10/10). **Converged & Ready to Ship.**

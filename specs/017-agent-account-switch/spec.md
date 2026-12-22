@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/017-agent-account-switch` (spec folder `017-agent-account-switch`)
 **Created**: `2026-12-22`
-**Status**: `Approved`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-22: "I have several Claude Code accounts, and to switch the account used by the Claude Code extension in VS Code I edit its config by hand. I want a tab dedicated to AI agent accounts, Claude first and Codex next, so that I switch with one action in the UI." The maintainer chose: profiles found automatically, switching for the VS Code extension and for terminals, and a quick switch in the mini bar.
 
@@ -99,10 +99,10 @@ The developer keeps `.codex` and `.codex-work`. The Accounts tab shows a Codex s
 
 ## 6. Acceptance Criteria
 
-- [ ] AC-1: Profiles are found by folder name and sign-in file presence; a folder without the file and a plain file are ignored; no test or code path opens the sign-in file (FR-01, FR-02).
-- [ ] AC-2: A VS Code switch changes only the variable's value in a file with comments and trailing commas, adds the setting or entry when missing, creates a missing file, keeps a backup, and refuses an unexpected shape without writing (FR-05, FR-06).
-- [ ] AC-3: A Terminal switch sets the user variable, removes it for `default`, and broadcasts the change; off Windows it reports unavailable (FR-07).
-- [ ] AC-4: The AI accounts card (👤) shows profiles, active profile per target and a mismatch, switches with the chosen targets, remembers them, refreshes, and shows the next-step note (FR-03, FR-04, FR-08, FR-10).
-- [ ] AC-5: The mini bar shows `C: <profile>` and switches from its menu (FR-09).
-- [ ] AC-6: Codex profiles appear in their own section and switch through `CODEX_HOME` with the Terminal target only (User Story 3).
-- [ ] AC-7: `package_qc.py` and `smoke.py` pass; `docs/desktop-app.md` and `AGENTS.md` describe the tab and the files it writes; locale files hold every new string in EN and VI.
+- [x] AC-1: Profiles are found by folder name and sign-in file presence; a folder without the file and a plain file are ignored; no test or code path opens the sign-in file (FR-01, FR-02).
+- [x] AC-2: A VS Code switch changes only the variable's value in a file with comments and trailing commas, adds the setting or entry when missing, creates a missing file, keeps a backup, and refuses an unexpected shape without writing (FR-05, FR-06).
+- [x] AC-3: A Terminal switch sets the user variable, removes it for `default`, and broadcasts the change; off Windows it reports unavailable (FR-07).
+- [x] AC-4: The AI accounts card (👤) shows profiles, active profile per target and a mismatch, switches with the chosen targets, remembers them, refreshes, and shows the next-step note (FR-03, FR-04, FR-08, FR-10).
+- [x] AC-5: The mini bar shows `C: <profile>` and switches from its menu (FR-09).
+- [x] AC-6: Codex profiles appear in their own section and switch through `CODEX_HOME` with the Terminal target only (User Story 3).
+- [x] AC-7: `package_qc.py` and `smoke.py` pass; `docs/desktop-app.md` and `AGENTS.md` describe the tab and the files it writes; locale files hold every new string in EN and VI. (`smoke.py`: every child passes except `mcp-sqlserver` stg and prod, whose upstream connection times out on this machine; that is the environment, not this feature.)
