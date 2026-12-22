@@ -45,6 +45,8 @@ class RenderMixin:
                           frozenset(self.config_busy), tuple(sorted(self.config_feedback.items())),
                           self._loaded_gaps()),
              self._render_settings),
+            ("accounts", (language, self.account_states, self.account_targets, self.account_busy, self.account_feedback),
+             self._render_accounts),
             ("icon", snapshot.tone if snapshot else "wait", self._render_icon),
         )
 
@@ -52,10 +54,12 @@ class RenderMixin:
         for widget, key in self._texts:
             widget.setText(self.t(key))
         for widget, key in ((self.settings_button, "desktop.settings.open"), (self.compact_button, "desktop.compact.on"),
-                            (self.mini.expand_button, "desktop.compact.off"), (self.refresh_button, "desktop.refresh")):
+                            (self.mini.expand_button, "desktop.compact.off"), (self.refresh_button, "desktop.refresh"),
+                            (self.accounts_button, "desktop.accounts.open")):
             widget.setToolTip(self.t(key))
             widget.setAccessibleName(self.t(key))
         self.settings.retranslate(self.t)
+        self.accounts_page.retranslate(self.t)
 
     def _render_icon(self, _hub: str | None) -> None:
         # The taskbar icon is a dot in the Hub's tone, so the state is visible without opening the window.

@@ -1,4 +1,4 @@
-"""Windows integration of the desktop app: window styling (DWM, acrylic), single instance, theme, screen capture.
+"""Windows integration of the desktop app: window styling (DWM, acrylic), single instance, theme, screen capture, environment broadcast.
 
 Every function degrades to a harmless default off Windows or on older builds, so the app still runs.
 """
@@ -29,6 +29,11 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 ACCENT_FLAG_GRADIENT_COLOR = 2
 SRCCOPY = 0x00CC0020
+# Tells running programs (Explorer, which starts new terminals) that the user environment changed.
+HWND_BROADCAST = 0xFFFF
+WM_SETTINGCHANGE = 0x001A
+SMTO_ABORTIFHUNG = 0x0002
+BROADCAST_TIMEOUT_MS = 5000
 
 
 def acquire_single_instance(kernel32: Any = None, last_error: Callable[[], int] | None = None) -> Any:
@@ -52,6 +57,24 @@ def set_app_id(shell32: Any = None) -> bool:
             return False
         shell32 = ctypes.WinDLL("shell32")
     return shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID) == 0
+
+
+def broadcast_environment_change(user32: Any = None) -> bool:
+    """Announce a changed user environment, so programs started afterwards see it; False off Windows or on failure.
+
+    A program that hangs is skipped (SMTO_ABORTIFHUNG), and each one has at most BROADCAST_TIMEOUT_MS to answer.
+    """
+    if user32 is None:
+        if not hasattr(ctypes, "WinDLL"):
+            return False
+        user32 = ctypes.WinDLL("user32")
+        user32.SendMessageTimeoutW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
+                                               wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t))
+        user32.SendMessageTimeoutW.restype = ctypes.c_size_t
+    result = ctypes.c_size_t()
+    sent = user32.SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, "Environment", SMTO_ABORTIFHUNG,
+                                      BROADCAST_TIMEOUT_MS, ctypes.byref(result))
+    return bool(sent)
 
 
 def system_theme(read_value: Callable[[], int] | None = None) -> str:

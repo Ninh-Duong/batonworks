@@ -16,7 +16,7 @@ from collections.abc import Callable
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from . import win32
+from . import accounts, win32
 from .hub_api import HubSettings, ServerSwitch
 from .status import ChildRow, HubSnapshot
 from .update import Release
@@ -56,7 +56,8 @@ UPDATE_STATES = ("update",)
 # The settings states show the running sample with one Settings tab open.
 SETTINGS_TABS = {"settings": "appearance", "settings-hub": "hub", "settings-mcps": "mcps", "settings-config": "config"}
 # `compact` shows the `ui` sample as the pinned mini bar.
-STATES = (*SAMPLES, *SETTINGS_TABS, "compact")
+# `accounts` shows the running sample with the Accounts card open.
+STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", "compact")
 SAMPLE_HUB_SETTINGS = HubSettings(
     activity_ui=False,
     servers=(
@@ -93,6 +94,26 @@ class SampleSettings:
 
     def set_server_enabled(self, _server_id: str, _enabled: bool) -> None:
         return None
+
+
+def _sample_profiles(agent: accounts.Agent, *folders: str) -> tuple[accounts.Profile, ...]:
+    return tuple(accounts.Profile(accounts.profile_name(agent, folder), Path("sample") / folder) for folder in folders)
+
+
+SAMPLE_ACCOUNTS = (
+    accounts.AgentState(accounts.CLAUDE, _sample_profiles(accounts.CLAUDE, ".claude", ".claude-acc2"), "acc2", "default"),
+    accounts.AgentState(accounts.CODEX, _sample_profiles(accounts.CODEX, ".codex", ".codex-work"), None, "work"),
+)
+
+
+class SampleAccounts:
+    """Fixed agent profiles for screenshots; a switch changes nothing on the machine."""
+
+    def read_states(self) -> tuple[accounts.AgentState, ...]:
+        return SAMPLE_ACCOUNTS
+
+    def switch(self, agent_id: str, name: str, _targets: object) -> accounts.SwitchResult:
+        return accounts.SwitchResult(agent_id, name, SAMPLE_ACCOUNTS, ())
 
 
 def window_image(window: Any, screen_capture: bool | None = None) -> QImage:
@@ -138,6 +159,8 @@ def capture_all(
     """Save `<state>-<language>-<theme>.png` for every combination; returns the paths written."""
     directory.mkdir(parents=True, exist_ok=True)
     window.show_for_capture()
+    window.load_accounts()  # the mini bar shows the sample profile; the window is never started
+    window.process_results()
     saved: list[Path] = []
     for theme_name in themes:
         window.set_theme(theme_name)
@@ -149,6 +172,7 @@ def capture_all(
                 window.preview_usage(sample_usage(window.now()) if state in ("ui", "compact") else UsageBoard())
                 window.preview_update(SAMPLE_RELEASE if state in UPDATE_STATES else None)
                 _show_settings(window, SETTINGS_TABS.get(state))
+                window.show_accounts(state == "accounts")
                 settle(window)
                 path = directory / f"{state}-{language}-{theme_name}.png"
                 capture(window, path)

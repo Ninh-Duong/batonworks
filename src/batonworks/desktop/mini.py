@@ -2,7 +2,8 @@
 
 While the Hub runs it shows one dot per child (blue while an AI client calls it), the connected
 count, and the AI-client count, so the dots always match the count. Otherwise it shows the Hub's dot
-and state word instead. Tooltips carry the names; dragging the bar moves the window.
+and state word instead. When Claude Code profiles exist, a small button shows the active one (`C: acc2`) and
+opens a menu that switches it. Tooltips carry the names; dragging the bar moves the window.
 """
 from __future__ import annotations
 
@@ -12,8 +13,8 @@ from . import theme
 from .widgets import Card, dot_icon, icon_button, label
 from collections.abc import Callable
 from typing import Any
-from PySide6.QtGui import QPixmap
-from qfluentwidgets import FluentIcon
+from PySide6.QtGui import QAction, QPixmap
+from qfluentwidgets import FluentIcon, RoundMenu, TransparentPushButton
 from .widgets import current_palette, tone_pixmap
 
 
@@ -28,8 +29,11 @@ def _pixmap(tone: str) -> QPixmap:
 
 
 class MiniBar(Card):
-    def __init__(self, *, on_expand: Callable[[], None]) -> None:
+    def __init__(self, *, on_expand: Callable[[], None], on_account: Callable[[str], None] | None = None) -> None:
         super().__init__(None)
+        self.on_account = on_account or (lambda _name: None)
+        self.account_names: tuple[str, ...] = ()
+        self.account_current: str | None = None
         self.content.setContentsMargins(theme.SPACE_M, theme.SPACE_XS, theme.SPACE_XS, theme.SPACE_XS)
         row = QHBoxLayout()
         row.setSpacing(theme.SPACE_S)
@@ -39,10 +43,13 @@ class MiniBar(Card):
         self.dots_row.setSpacing(theme.SPACE_XS)
         self.count, self.clients = label(role="caption"), label(role="caption")
         self.expand_button = icon_button(FluentIcon.FULL_SCREEN, on_expand)
+        self.account_button = TransparentPushButton(self)
+        self.account_button.clicked.connect(self.open_account_menu)
+        self.account_button.hide()
         row.addWidget(self.hub_dot)
         row.addWidget(self.hub_word)
         row.addLayout(self.dots_row)
-        for widget in (self.count, self.clients, self.expand_button):
+        for widget in (self.count, self.clients, self.account_button, self.expand_button):
             row.addWidget(widget)
         self.content.addLayout(row)
         self.dots: dict[str, QLabel] = {}
@@ -72,6 +79,30 @@ class MiniBar(Card):
         self.count.setText(count)
         self.clients.setText(clients)
         self.clients.setVisible(bool(clients))
+
+    def show_account(self, text: str | None, names: tuple[str, ...], current: str | None, tooltip: str) -> None:
+        """The Claude Code profile in use (`text`), or nothing when no profile exists (`text` None)."""
+        self.account_names, self.account_current = names, current
+        self.account_button.setVisible(text is not None)
+        self.account_button.setText(text or "")
+        self.account_button.setToolTip(tooltip)
+        self.account_button.setAccessibleName(tooltip)
+
+    def account_menu(self) -> RoundMenu:
+        """One checkable item per profile; choosing another one switches to it."""
+        menu = RoundMenu(parent=self)
+        for name in self.account_names:
+            action = QAction(name, menu, checkable=True, checked=name == self.account_current)
+            action.triggered.connect(lambda _checked=False, chosen=name: self._choose_account(chosen))
+            menu.addAction(action)
+        return menu
+
+    def open_account_menu(self) -> None:
+        self.account_menu().exec(self.account_button.mapToGlobal(QPoint(0, self.account_button.height())))
+
+    def _choose_account(self, name: str) -> None:
+        if name != self.account_current:
+            self.on_account(name)
 
     def _paint(self, dot: QLabel, tone: str, tooltip: str) -> None:
         dot.setPixmap(_pixmap(tone))
@@ -110,8 +141,10 @@ class MiniMixin:
         # Read before show(): showing the recreated window reports a move that would overwrite it.
         target = self._compact_pos if on else self._full_pos
         self.compact = on
-        for card in (*self.cards, self.settings):
-            card.setVisible(not on and (card is not self.settings or self.settings_button.isChecked()))
+        # Settings and Accounts reopen with the full window only when their button was left on.
+        toggled = {self.settings: self.settings_button, self.accounts_card: self.accounts_button}
+        for card in (*self.cards, *toggled):
+            card.setVisible(not on and (card not in toggled or toggled[card].isChecked()))
         self.update_card.setVisible(not on and self.update_release is not None)
         self.mini.setVisible(on)
         margin = 0 if on else theme.SPACE_S

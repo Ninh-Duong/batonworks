@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QGuiApplication
-from . import prefs, screenshot, status, theme, update, win32
+from . import accounts, prefs, screenshot, status, theme, update, win32
 from .i18n import LANGUAGES, Translator, system_language
 
 
@@ -45,6 +45,7 @@ def run_screenshots(args: argparse.Namespace) -> int:
         stream=lambda _put, _stop: None,
         processing_stream=lambda _put, _stop: None,
         updater=update.Updater(screenshot.SAMPLE_CURRENT, lambda: None),
+        accounts_store=screenshot.SampleAccounts(),
     )
     try:
         saved = screenshot.capture_all(window, Path(args.screenshot), args.states, args.lang, args.theme)
@@ -84,6 +85,8 @@ def main(argv: list[str] | None = None) -> int:
         appearance=appearance_from(saved),
         prefs_path=prefs.PREFS_PATH,
         updater=update.default_updater(),
+        accounts_store=accounts.AccountStore(),
+        account_targets=saved.get("account_targets", accounts.TARGETS),
     )
     window.show()
     window.restore_compact(saved, lambda x, y: QGuiApplication.screenAt(QPoint(x, y)) is not None)

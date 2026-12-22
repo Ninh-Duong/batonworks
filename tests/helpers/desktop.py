@@ -51,3 +51,38 @@ class DesktopFakeResponse:
 
     def read(self) -> bytes:
         return self.body
+
+
+class FakeKey:
+    def __enter__(self) -> FakeKey:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+
+class FakeRegistry:
+    """winreg stand-in for one HKCU key (the Run key, the user Environment)."""
+
+    HKEY_CURRENT_USER, REG_SZ = "HKCU", 1
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def OpenKey(self, _root: str, _key: str) -> FakeKey:  # noqa: N802 - winreg API
+        return FakeKey()
+
+    CreateKey = OpenKey
+
+    def QueryValueEx(self, _key: FakeKey, name: str) -> tuple[str, int]:  # noqa: N802
+        if name not in self.values:
+            raise FileNotFoundError(name)
+        return self.values[name], self.REG_SZ
+
+    def SetValueEx(self, _key: FakeKey, name: str, _reserved: int, _kind: int, value: str) -> None:  # noqa: N802
+        self.values[name] = value
+
+    def DeleteValue(self, _key: FakeKey, name: str) -> None:  # noqa: N802
+        if name not in self.values:
+            raise FileNotFoundError(name)
+        del self.values[name]

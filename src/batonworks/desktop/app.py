@@ -14,7 +14,7 @@ import queue
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import datetime, UTC
 from pathlib import Path
@@ -23,7 +23,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon
-from . import gates, hub_api, status, system, theme, update, usage, win32, processing
+from . import accounts, gates, hub_api, status, system, theme, update, usage, win32, processing
+from .accounts_page import AccountsPage
 from .config_page import ConfigPage, Feedback
 from .gate_dialog import GateDialog
 from .hub_page import ChildrenPage, HubPage
@@ -34,6 +35,7 @@ from .update_card import READY, UpdateCard
 from .widgets import Card, ProcessingLog, Row, UsageRow, button, icon_button, label
 
 
+from .accounts_controller import AccountsMixin
 from .appearance import AppearanceMixin
 from .actions import ActionsMixin
 from .gates_controller import GatesMixin
@@ -87,7 +89,8 @@ def set_autostart(target: str, enabled: bool) -> dict[str, bool | None]:
     return autostart_state()
 
 
-class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin, UpdateMixin, MiniMixin, QWidget):
+class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin,
+                   UpdateMixin, MiniMixin, QWidget):
     def __init__(
         self,
         translator: Translator,
@@ -106,6 +109,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
         processing_stream: Callable = processing.stream_processing,
         now: Callable[[], datetime] = utc_now,
         updater: update.Updater | None = None,
+        accounts_store: accounts.AccountStore | None = None,
+        account_targets: Collection[str] = accounts.TARGETS,
     ) -> None:
         super().__init__()
         self.t = translator
@@ -120,6 +125,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
         appearance = appearance or theme.Appearance()
         self.appearance = appearance if appearance.theme in theme.THEMES else replace(appearance, theme="light")
         self._init_state()
+        self._init_accounts(accounts_store, account_targets)
         self.poll_timer = QTimer(self, interval=theme.POLL_INTERVAL_MS, timeout=self.refresh)
         self.update_timer = QTimer(self, interval=theme.POLL_INTERVAL_MS, timeout=self.refresh_update)
         self.update_check_timer = QTimer(self, interval=60 * 60 * 1000, timeout=self.check_updates)
@@ -201,6 +207,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
         self._build_settings()
         self.settings.hide()
         outer.addWidget(self.settings)
+        self._build_accounts_card(outer)
         self.children_count, self.children_list = self._list_card(outer, "desktop.section.children", refresh=True)
         self.gates_card, self.gates_count, self.gates_list = self._build_gates_card(outer)
         self.clients_count, self.clients_list = self._list_card(outer, "desktop.section.clients")
@@ -209,7 +216,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
         outer.addWidget(self.update_card)
         self._build_action_card(outer)
         self.outer = outer
-        self.mini = MiniBar(on_expand=lambda: self.set_compact(False))
+        self.mini = MiniBar(on_expand=lambda: self.set_compact(False),
+                            on_account=lambda name: self.switch_account(accounts.CLAUDE.id, name))
         self.mini.hide()
         outer.addWidget(self.mini)
 
@@ -228,6 +236,18 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
                  "config": self.config_page}
         self.settings = SettingsPanel(theme.WINDOW_WIDTH, pages, on_tab=self.load_tab, on_restart=self.restart_hub)
 
+    def _build_accounts_card(self, outer: QVBoxLayout) -> None:
+        """The AI agent accounts card, opened by its own button in the Hub card (a fifth Settings tab would not fit)."""
+        self.accounts_card = Card(theme.WINDOW_WIDTH)
+        title = label(role="section")
+        self.accounts_page = AccountsPage(on_switch=self.switch_account, on_target=self.set_account_target,
+                                          on_refresh=self.load_accounts)
+        self.accounts_card.content.addWidget(title)
+        self.accounts_card.content.addWidget(self.accounts_page)
+        self._texts.append((title, "desktop.section.accounts"))
+        self.accounts_card.hide()
+        outer.addWidget(self.accounts_card)
+
     def _card(self, outer: QVBoxLayout) -> Card:
         card = Card(theme.WINDOW_WIDTH)
         outer.addWidget(card)
@@ -240,6 +260,9 @@ class StatusWindow(AppearanceMixin, ActionsMixin, GatesMixin, LiveFeedsMixin, Po
         self.hub_row = Row(role="headline", detail_right=False)
         self.compact_button = icon_button(FluentIcon.MINIMIZE, lambda: self.set_compact(True))
         self.hub_row.layout_.addWidget(self.compact_button)
+        self.accounts_button = icon_button(FluentIcon.PEOPLE, self.toggle_accounts)
+        self.accounts_button.setCheckable(True)
+        self.hub_row.layout_.addWidget(self.accounts_button)
         self.settings_button = icon_button(FluentIcon.SETTING, self.toggle_settings)
         self.settings_button.setCheckable(True)
         self.hub_row.layout_.addWidget(self.settings_button)
