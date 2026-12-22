@@ -1,6 +1,6 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "pins", "migrate", "uninstall")]
+    [ValidateSet("install", "status", "start", "stop", "restart", "preflight", "app", "autostart", "update", "pins", "uninstall")]
     [string]$Command = "status",
     # start, restart, install: run activity and connected-client tracking for this start,
     # even when the saved mode (desktop app: Settings > Hub > Track AI clients) is fast.
@@ -35,12 +35,6 @@ $taskName = "batonworks"
 $statusAppKey = "HKCU:\Software\batonworks-status"
 # Written by Inno Setup: the installed version and the uninstaller of the desktop app.
 $statusAppUninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{10E2C381-6C43-42AD-B74C-5A98EC2AA2E8}_is1"
-# The names before the rename to batonworks (spec 011). Move-FromMcpHub moves an installation away from them; nothing
-# else in this script uses them.
-$oldTaskName = "mcp-hub"
-$oldStatusAppTaskName = "mcp-hub-status"
-$oldStatusAppKey = "HKCU:\Software\mcp-hub-status"
-$oldStatusAppProcess = "mcp-hub-status.exe"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $startScript = Join-Path $PSScriptRoot "start.ps1"
 $venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
@@ -388,74 +382,6 @@ function Register-HubTask {
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
     Write-SetupLine -Text "Registered the Hub's sign-in task."
-}
-
-function Stop-OldHub {
-    # The old service stops the way the new one does: through its own shutdown request (its own connection file and
-    # task name), never by ending the task. Nothing runs when the old Hub left no connection file.
-    $connection = Join-Path $env:LOCALAPPDATA "mcp-hub\connection.json"
-    if (-not (Test-Path -LiteralPath $connection -PathType Leaf)) { return }
-    $previous = $env:BATONWORKS_CONNECTION_FILE
-    $env:BATONWORKS_CONNECTION_FILE = $connection
-    $taskName = $oldTaskName
-    try { Stop-HubTask } finally { $env:BATONWORKS_CONNECTION_FILE = $previous }
-}
-
-function Stop-OldStatusApp {
-    $installPath = (Get-ItemProperty -Path $oldStatusAppKey -Name InstallPath -ErrorAction SilentlyContinue).InstallPath
-    if ($installPath) {
-        Stop-InstalledStatusApp -Executable (Join-Path $installPath $oldStatusAppProcess) -ProcessName $oldStatusAppProcess | Out-Null
-    }
-}
-
-function Move-HubTask {
-    # Registers the new sign-in task (keeping an autostart the user turned off), then removes the old tasks.
-    if (Get-ScheduledTask -TaskName $oldTaskName -ErrorAction SilentlyContinue) {
-        $autostart = Test-Autostart -Name $oldTaskName
-        Register-HubTask
-        if (-not $autostart) { Set-Autostart -Name $taskName -Enabled $false }
-        Unregister-ScheduledTask -TaskName $oldTaskName -Confirm:$false
-        Write-SetupLine -Text "Moved the Hub's sign-in task to its new name."
-    }
-    if (Get-ScheduledTask -TaskName $oldStatusAppTaskName -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $oldStatusAppTaskName -Confirm:$false
-    }
-}
-
-function Get-RenameHint {
-    # The GitHub rename step, as lines to print, when origin still has the old name; nothing otherwise. It changes the
-    # remote repository, so the user does it.
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return @() }
-    $origin = [string](& git -C $repoRoot remote get-url origin 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $origin -notmatch '/mcp-hub(\.git)?$') { return @() }
-    return @(
-        "The GitHub repository still has the old name. In GitHub: Settings > General > Repository name = batonworks, and update the About description.",
-        ("Then run: git remote set-url origin " + ($origin -replace '/mcp-hub(\.git)?$', '/batonworks$1'))
-    )
-}
-
-function Move-FromMcpHub {
-    # The machine side of the move from mcp-hub (specs/011-batonworks-restructure/contracts/migration.md): stop the old task and status app, move the data
-    # folders and the AI client settings (ops/migrate.py), then register the task under its new name and remove the old
-    # ones. Setup's install step starts the Hub and the status app afterwards. Safe to run again.
-    Stop-OldHub
-    Stop-OldStatusApp
-    if (-not (Test-HubEnvironment)) {
-        # A folder that was renamed leaves a .venv whose editable install still points at the old path.
-        $script:statusAppWasRunning = Stop-StatusApp
-        Stop-VenvProcesses
-        $sync = Invoke-SubStep -Name "Install Python and the Hub libraries" -Usual "1-5 minutes" -Action { Sync-HubEnvironment }
-        if ($sync.Status -eq "FAILED") { throw "The Hub environment could not be prepared; the reason is shown above." }
-        Restore-StatusApp
-    }
-    $arguments = '-m batonworks.ops.migrate "{0}"' -f $repoRoot
-    $result = Invoke-Streamed -FilePath $venvPython -Arguments $arguments -WorkingDirectory $repoRoot -Label "Move from mcp-hub"
-    if ($result.ExitCode -ne 0) { throw "Moving from mcp-hub failed (exit code $($result.ExitCode)); the reason is shown above." }
-    foreach ($line in $result.Lines) {
-        if ($line -match '^\s+manual\s') { Write-SetupLine -Level WARN -Text ("Change this by hand: " + $line.Trim()) }
-    }
-    Move-HubTask
-    foreach ($line in Get-RenameHint) { Write-SetupLine -Text $line }
 }
 
 function Get-InstalledStatusApp {
@@ -881,10 +807,6 @@ switch ($Command) {
         Write-Autostart
     }
     "pins" { Invoke-AcceptPins }
-    "migrate" {
-        if (-not $env:BATONWORKS_SETUP_LOG) { Write-Output ("Log: " + (Start-SetupLog)) }
-        Move-FromMcpHub
-    }
     "uninstall" { Invoke-Uninstall }
 }
 } catch {

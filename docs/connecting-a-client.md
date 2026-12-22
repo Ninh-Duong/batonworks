@@ -179,17 +179,6 @@ Every client file has the same sections: 1 MCP entry, 2 always-on rule, 3 `/bato
 
 ---
 
-## Moving from mcp-hub
-
-The Hub was named `mcp-hub` before 2026-12-05. On Windows, Setup moves every client it finds (step 1, `batonctl migrate`; see [Moving from mcp-hub](manual-setup.md#moving-from-mcp-hub)), once the repository folder is named `batonworks`; it never edits a workspace `.mcp.json`. Do the same by hand, or for a client Setup does not know:
-
-- Rename the server entry `mcp-hub` to `batonworks`, and replace the old folder name in its paths (`<root>/mcp-hub/scripts/start.ps1` becomes `<root>/batonworks/scripts/start.ps1`). Rename `MCP_HUB_*` variables to `BATONWORKS_*`.
-- Replace the skill or command `mcp-hub` with the `batonworks` one (§3 of the client's file), and the always-on rule import or copy (§2).
-- Rename allow-list entries such as `mcp__mcp-hub__hub__plan` to `mcp__batonworks__hub__plan`.
-- Rename the GitHub repository to `batonworks` (Settings → General → Repository name, and update the About description), then run `git remote set-url origin https://github.com/<owner>/batonworks.git`.
-
----
-
 ## 5. After connecting
 
 - **Tool names change.** Hub tools are `<prefix>__<child tool>`. The mapping for each child is in `contracts/<server-id>/skills.md`. Rules or prompts in other repos that use the old names (e.g. `query_logs`, `jira_check_connection`) should be updated to `logs__query_logs`, `jira__check_connection`.

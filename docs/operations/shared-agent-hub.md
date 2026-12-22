@@ -64,8 +64,6 @@ Run from the Hub repository in a normal, non-administrator PowerShell session:
 .\scripts\batonctl.ps1 stop
 ```
 
-`batonctl migrate` is the machine side of the move from the old name (mcp-hub): it stops the old Hub through its own shutdown request and the old status app, prepares the environment when it is missing or stale, runs `python -m batonworks.ops.migrate` (data folders and AI client settings, with backups), moves the sign-in task to its new name, and prints the GitHub rename step. Setup runs it as step 1 and it is safe to run again ([Moving from mcp-hub](../manual-setup.md#moving-from-mcp-hub)).
-
 `batonctl uninstall` undoes what Setup installed (the Hub and its sign-in task, the status app, and the `.venv`, `.tools`, `.uv-cache` and `logs` folders) and keeps `config\private`, the child repositories and the data under `%LOCALAPPDATA%`; `-WhatIf` lists what it would remove ([details](../manual-setup.md)).
 
 The per-user scheduled task `batonworks` runs the prepared environment through `pythonw.exe`, which starts the `batonworks-service.exe` process without a console. The Hub opens no window and stays in the background when a PowerShell or Windows Terminal window closes. The task is allowed to start and continue on battery. Run `batonctl install` again after changing the Python version or task setup.

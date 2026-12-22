@@ -17,9 +17,9 @@ $batonctl = Join-Path $PSScriptRoot "batonctl.ps1"
 $hubPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $setupLogDirectory = Join-Path $repoRoot "logs"
-$stepCount = 7
+$stepCount = 6
 # Longest a program may run before it and its children are stopped (setup-common.ps1, Invoke-Streamed).
-$limits = @{ Clone = 300; Winget = 900; Migrate = 900; StatusApp = 600; Install = 1500; Check = 600 }
+$limits = @{ Clone = 300; Winget = 900; StatusApp = 600; Install = 1500; Check = 600 }
 # AI clients that docs/clients/ covers: a command on PATH or a folder in the user profile shows it is installed.
 $aiClients = [ordered]@{
     "Claude Code"       = @{ Commands = @("claude"); Folders = @(".claude") }
@@ -149,7 +149,7 @@ function Get-UnreachableChildren {
 }
 
 function Resolve-CheckStatus {
-    # OK, WARN or FAILED for step 5. Setup installed the Hub; a child whose own service did not answer (a wrong or expired
+    # OK, WARN or FAILED for step 4. Setup installed the Hub; a child whose own service did not answer (a wrong or expired
     # account, a VPN that is off) is a warning with its own advice, not a failed install.
     param([int]$ExitCode, [string[]]$Lines)
     if ($ExitCode -eq 0) { return "OK" }
@@ -250,16 +250,16 @@ function Get-SetupTodo {
     param([object[]]$Rows, [string[]]$FailedChildren, [string[]]$Files = @())
     $todo = @()
     foreach ($row in @($Rows | Where-Object { $_.Status -eq "FAILED" })) {
-        if ($row.Number -eq 2 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
+        if ($row.Number -eq 1 -and $FailedChildren.Count) { $todo += ("Run Setup again later to download: {0}." -f ($FailedChildren -join ", ")) }
         else { $todo += ("Fix the problem shown for step {0} ({1}), then run Setup again." -f $row.Number, $row.Title) }
     }
-    if (@($Rows | Where-Object { $_.Number -eq 5 -and $_.Status -eq "WARN" }).Count) {
-        $todo += "Check the account or the network of the children named in step 5 (a wrong token, a VPN that is off), then run the check again."
+    if (@($Rows | Where-Object { $_.Number -eq 4 -and $_.Status -eq "WARN" }).Count) {
+        $todo += "Check the account or the network of the children named in step 4 (a wrong token, a VPN that is off), then run the check again."
     }
     foreach ($file in $Files) { $todo += ("Fill {0} (yourself, never through Setup or an AI chat)." -f $file) }
     if (-not $Files.Count) { $todo += "Run Setup again once the Hub is installed: it creates and lists the config files you fill in." }
     $todo += ("Restart the Hub: {0}" -f (Get-BatonctlCommand "restart"))
-    $todo += "Open each AI client you want to use and paste the message copied in step 6 (Ctrl+V)."
+    $todo += "Open each AI client you want to use and paste the message copied in step 5 (Ctrl+V)."
     return $todo
 }
 
@@ -288,36 +288,28 @@ function Initialize-PrivateConfigFiles {
 }
 
 function Invoke-SetupSteps {
-    Invoke-SetupStep 1 "Move from mcp-hub (only when an old installation is found)" "Move from mcp-hub" {
-        # batonctl migrate stops the old task and status app, moves the data and the AI client settings, and moves the
-        # sign-in task. Its warnings (an item to change by hand) make this one WARN.
-        Invoke-SubStep -Name "Move an old installation to batonworks" -Usual "under a minute; longer when Python is installed first" -Action {
-            $script:BatonctlWarnings = 0
-            if (-not (Invoke-Batonctl @("migrate") -TimeoutSeconds $limits.Migrate)) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
-        }
-    }
-    Invoke-SetupStep 2 "Download the default child MCPs that are missing" "Download child MCPs" {
+    Invoke-SetupStep 1 "Download the default child MCPs that are missing" "Download child MCPs" {
         Invoke-SubStep -Name "Download the missing child MCPs" -Usual "1-3 minutes" -Action {
             $script:FailedChildren = @(Get-ChildRepositories)
             if ($script:FailedChildren.Count) { "FAILED" }
         }
     }
-    Invoke-SetupStep 3 "Install or refresh the status app" "Install the status app" {
+    Invoke-SetupStep 2 "Install or refresh the status app" "Install the status app" {
         Invoke-SubStep -Name "Install or refresh the status app" -Usual "under a minute" -Action { Install-StatusApp }
     }
-    Invoke-SetupStep 4 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)" "Install and start the Hub" {
+    Invoke-SetupStep 3 "Install and start the Hub (it installs Python, Node.js, and what each child needs; Windows may ask for permission)" "Install and start the Hub" {
         # batonctl prints its own sub-steps (and its own Why and Next); its warnings make this one WARN.
         Invoke-SubStep -Name "Install and start the Hub" -Usual "3-10 minutes" -Action {
             $script:BatonctlWarnings = 0
             if (-not (Invoke-Batonctl @("install") -TimeoutSeconds $limits.Install)) { "FAILED" } elseif ($script:BatonctlWarnings -gt 0) { "WARN" }
         }
     }
-    $hub = $script:SetupRows | Where-Object { $_.Number -eq 4 }
+    $hub = $script:SetupRows | Where-Object { $_.Number -eq 3 }
     if ($hub.Status -eq "FAILED") {
-        Skip-SetupStep 5 "Check every child MCP, then the Hub" "Check the children and the Hub" "the Hub was not installed (step 4)."
-        Skip-SetupStep 6 "Connect your AI clients" "Connect your AI clients" "the Hub was not installed (step 4)."
+        Skip-SetupStep 4 "Check every child MCP, then the Hub" "Check the children and the Hub" "the Hub was not installed (step 3)."
+        Skip-SetupStep 5 "Connect your AI clients" "Connect your AI clients" "the Hub was not installed (step 3)."
     } else {
-        Invoke-SetupStep 5 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
+        Invoke-SetupStep 4 "Check every child MCP, then the Hub (a missing account is only a warning)" "Check the children and the Hub" {
             Invoke-SubStep -Name "Check every child MCP and the Hub" -Usual "1-3 minutes" -Action {
                 $script:CheckLines = @()
                 $exit = Show-Check
@@ -325,9 +317,9 @@ function Invoke-SetupSteps {
                 if ($status -ne "OK") { $status }
             }
         }
-        Invoke-SetupStep 6 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
+        Invoke-SetupStep 5 "Connect your AI clients" "Connect your AI clients" { Copy-ClientPrompt -Clients @(Find-AiClients) }
     }
-    Invoke-SetupStep 7 "Your accounts" "Your accounts" {
+    Invoke-SetupStep 6 "Your accounts" "Your accounts" {
         Invoke-SubStep -Name "Create the private config files and list what to fill" -Usual "a few seconds" -Action { Initialize-PrivateConfigFiles }
         Show-AccountNextSteps -Files $script:FilesToFill
     }
