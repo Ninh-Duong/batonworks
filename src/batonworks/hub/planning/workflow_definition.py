@@ -37,7 +37,7 @@ _SCHEMA = {
     "required": ["entry", "inputs", "nodes"],
 }
 SOURCE_ROLES = frozenset({"be_project", "db_project", "fe_project"})
-REVIEW_SELECTION = SOURCE_ROLES | {"related_issue_keys", "changed_paths"}
+REVIEW_SELECTION = SOURCE_ROLES | {"related_issue_keys", "changed_paths", "baseline_env"}
 INPUTS = frozenset({"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until", "related_issue_keys", "changed_paths",
                     "baseline_env"}) | SOURCE_ROLES
 REQUIREMENTS = INPUTS | {"window", "log_target", "source_selection"}

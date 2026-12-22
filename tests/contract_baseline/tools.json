@@ -281,6 +281,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "baseline_env": {
+          "type": "string"
+        },
         "be_project": {
           "type": "string"
         },

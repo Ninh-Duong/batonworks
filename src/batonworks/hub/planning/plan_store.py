@@ -132,7 +132,7 @@ def restore_workflow(raw: Any, playbook: Any, catalog: Any, target: Any) -> Work
     if target is not None:
         context.update(organization=target.organization, stream=target.stream, field=target.rcid_field)
     stage = str(raw.get("stage") or "")
-    if stage not in playbook.workflow.nodes and stage not in TERMINALS:
+    if stage and stage not in playbook.workflow.nodes and stage not in TERMINALS:
         raise ValueError("unknown workflow stage")  # the playbook changed since the snapshot: drop the plan, plan again
     settings = catalog.policy_settings
     workflow = Workflow(

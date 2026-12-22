@@ -26,9 +26,9 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.temp.cleanup)
         self.runtime, self.client = runtime_fixture(Path(self.temp.name))
         for alias in ("backend", "database", "frontend", "unselected"):
-            self.runtime.projects[alias] = ProjectConfig(alias, ("dev",), "dev")
+            self.runtime.projects[alias] = ProjectConfig(alias, ("dev", "prod"), "dev")
         self.pid = await create_plan(self.runtime, task="Review ticket requirements", playbook="ticket-review", issue_key="EX-123",
-                                     project=None, env=None, rcid=None, since=None, until=None)
+                                     project=None, env="dev", rcid=None, since=None, until=None)
 
     async def tool(self, name, **arguments):
         return await call(self.runtime, name, {"hub_plan_id": self.pid, **arguments})
@@ -69,11 +69,12 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         return json.loads(result.content[0].text)
 
     async def impacts(self, *projects):
-        """One callers read per alias in the impact stage, which must cover every confirmed alias."""
+        """Per alias, a callers read on the target (dev) and on the baseline (prod) branch, in the impact stage."""
         refs = []
         for project in projects:
             self.client.result = CallToolResult(content=[TextContent(type="text", text=f"Callers in {project}")])
-            refs.append(self.ref(await self.tool("source__callers", project=project, symbol="Orders.Save")))
+            for env in ("dev", "prod"):
+                refs.append(self.ref(await self.tool("source__callers", project=project, symbol="Orders.Save", env=env)))
         return refs
 
     async def impact_and_gate(self, decision="findings_confirmed", projects=("backend",)):
@@ -210,8 +211,36 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         callers = self.ref(await self.tool("source__callers", project="backend", symbol="App.Save", env="dev"))
         self.assertEqual((await self.report("baseline_skipped", [callers]))["active_stage"], "confirm_findings")
 
-    async def test_a_failed_baseline_read_is_a_limitation_not_a_stuck_stage(self):
-        """Spec 019 edge case: a baseline branch the project lacks fails the read; the attempt counts, the stage goes on."""
+    async def test_a_plan_without_env_gets_its_target_at_gate_1(self):
+        """A review needs a target branch: a plan without an environment fills `env` before sources_confirmed."""
+        self.pid = await create_plan(self.runtime, task="Review without an environment", playbook="ticket-review", issue_key="EX-123",
+                                     project=None, env=None, rcid=None, since=None, until=None)
+        await self.ticket()
+        await self.select(be_project="backend")
+        self.assertIn("env", json.loads((await self.op()).content[0].text)["missing_inputs"])
+        self.assertTrue((await self.op("report", decision="sources_confirmed", refs=[])).is_error)
+        await self.select(env="dev")
+        await self.confirm()
+        self.assertEqual(self.runtime.plans.get(self.pid).env, "dev")
+        self.assertTrue((await self.tool("source__search", project="backend", query="TicketField", env="prod")).is_error)
+
+    async def test_the_baseline_is_corrected_at_gate_1_and_never_added_after(self):
+        await self.ticket()
+        await self.select(be_project="backend", baseline_env="dev")
+        await self.select(baseline_env="prod")
+        await self.confirm()
+        self.assertTrue((await self.op("provide_input", inputs={"baseline_env": "dev"})).is_error)
+        self.assertEqual(self.runtime.plans.get(self.pid).workflow.context["baseline_env"], "prod")
+        self.pid = await create_plan(self.runtime, task="Review, baseline later", playbook="ticket-review", issue_key="EX-123",
+                                     project=None, env="dev", rcid=None, since=None, until=None)
+        await self.ticket()
+        await self.select(be_project="backend")
+        await self.confirm()
+        self.assertIn("Review scope is confirmed", (await self.op("provide_input", inputs={"baseline_env": "prod"})).content[0].text)
+
+    async def test_a_missing_baseline_branch_is_skipped_by_saying_so(self):
+        """Spec 019 edge case: a baseline branch the alias lacks fails the read. A failed read is no comparison, so the
+        review goes on with baseline_skipped and names the limitation."""
         self.runtime.projects["backend"] = ProjectConfig("backend", ("dev", "prod"), "dev")
         self.pid = await create_plan(self.runtime, task="Review without a prod branch", playbook="ticket-review", issue_key="EX-123",
                                      project="orders", env="dev", rcid=None, since=None, until=None)
@@ -225,7 +254,8 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("baseline branch", (await self.op("report", decision="impact_analyzed", refs=[target])).content[0].text)
         self.client.result = CallToolResult(content=[TextContent(type="text", text="Unknown environment 'prod'")], is_error=True)
         self.assertTrue((await self.tool("source__callers", project="backend", symbol="App.Save", env="prod")).is_error)
-        self.assertEqual((await self.report("impact_analyzed", [target]))["active_stage"], "confirm_findings")
+        self.assertTrue((await self.op("report", decision="impact_analyzed", refs=[target])).is_error)
+        self.assertEqual((await self.report("baseline_skipped", [target]))["active_stage"], "confirm_findings")
 
     async def test_a_confirmed_baseline_is_the_only_other_branch_impact_may_read(self):
         for alias in ("backend", "database"):
@@ -376,7 +406,7 @@ class TicketReviewExecutionRoutingTest(unittest.IsolatedAsyncioTestCase):
             policy=PolicySettings(mode="enforce", confirm_playbook="off", confirm_execution="always"),
         )
         for alias in ("backend", "database"):
-            self.runtime.projects[alias] = ProjectConfig(alias, ("dev",), "dev")
+            self.runtime.projects[alias] = ProjectConfig(alias, ("dev", "prod"), "dev")
 
     def _ctx(self) -> SimpleNamespace:
         return SimpleNamespace(
@@ -422,7 +452,7 @@ class TicketReviewExecutionRoutingTest(unittest.IsolatedAsyncioTestCase):
                           confirm_status["execution"]["recommended_model"]), ("orchestrate", False, "pro"))
 
         await self.call_agy("hub__workflow", {
-            "hub_plan_id": pid, "action": "provide_input", "inputs": {"be_project": "backend"},
+            "hub_plan_id": pid, "action": "provide_input", "inputs": {"be_project": "backend", "env": "dev"},
         })
         compare_status = json.loads((await self.call_agy("hub__workflow", {
             "hub_plan_id": pid, "action": "report", "decision": "sources_confirmed", "refs": [],
@@ -441,10 +471,11 @@ class TicketReviewExecutionRoutingTest(unittest.IsolatedAsyncioTestCase):
         })).content[0].text)
         self.assertEqual((impact_status["active_stage"], impact_status["execution"]["active_tier"],
                           impact_status["execution"]["delegate_stage"]), ("impact", "execute", True))
-        callers = await self.call_agy("source__callers", {"hub_plan_id": pid, "project": "backend", "symbol": "App.Save"})
+        callers = [await self.call_agy("source__callers", {"hub_plan_id": pid, "project": "backend", "symbol": "App.Save", "env": env})
+                   for env in ("dev", "prod")]
         gate_status = json.loads((await self.call_agy("hub__workflow", {
             "hub_plan_id": pid, "action": "report", "decision": "impact_analyzed",
-            "refs": [callers.meta[WORKFLOW_META]["receipt_id"]],
+            "refs": [result.meta[WORKFLOW_META]["receipt_id"] for result in callers],
         })).content[0].text)
         self.assertEqual((gate_status["active_stage"], gate_status["execution"]["active_tier"],
                           gate_status["execution"]["recommended_model"]), ("confirm_findings", "orchestrate", "pro"))

@@ -153,7 +153,7 @@ _PLAN_SCHEMA: dict[str, Any] = {
     "properties": {
         "task": {"type": "string", "description": "The user's request, in one or two sentences."},
         "rcid": {"type": "string", "description": "Required request/correlation ID for rcid-bug workflow."},
-        **{name: {"type": "string"} for name in ("issue_key", "pr_url", "service", "query", "glob", "path", "be_project", "db_project", "fe_project", "related_issue_keys", "changed_paths")},
+        **{name: {"type": "string"} for name in ("issue_key", "pr_url", "service", "query", "glob", "path", "be_project", "db_project", "fe_project", "related_issue_keys", "changed_paths", "baseline_env")},
         "continue_from": {"type": "string", "description": "Same-scope predecessor after the user permits exact additional cache-refresh writes."},
         "servers": {**_STRING_LIST, "minItems": 1, "description": "Child server IDs this task needs (see hub__status)."},
         "env": {"type": "string", "description": "The environment the user named (dev, stg, prod); keep it for the task."},

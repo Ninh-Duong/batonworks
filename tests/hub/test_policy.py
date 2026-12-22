@@ -1026,6 +1026,7 @@ class PlanPersistenceTest(unittest.TestCase):
             plan_store.restore_workflow({"stage": "compare", "context": {}}, book, catalog, None)
         for stage in ("map_current", "ready"):
             self.assertEqual(plan_store.restore_workflow({"stage": stage, "context": {}}, book, catalog, None).stage, stage)
+        self.assertEqual(plan_store.restore_workflow({"context": {}}, book, catalog, None).stage, "ticket")  # no stage: the entry
 
     def test_workflow_execution_and_window_metadata_round_trip(self) -> None:
         from batonworks.core.client_profiles import SessionExecution
