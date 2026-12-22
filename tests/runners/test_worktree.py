@@ -71,6 +71,11 @@ class WorktreeTestCase(GitTestCase):
 
 
 class CreateTest(WorktreeTestCase):
+    def test_git_runs_no_background_maintenance_in_the_tests(self) -> None:
+        # A detached `git maintenance --auto` wrote a lock file while a template repository was copied (macOS CI).
+        self.assertEqual(git(self.repo, "config", "--get", "maintenance.auto"), "false")
+        self.assertEqual(git(self.repo, "config", "--get", "gc.auto"), "0")
+
     async def test_create_makes_a_worktree_on_a_new_branch(self) -> None:
         worktree = await self.create()
         self.assertEqual(worktree.branch, "baton/ABC-1")

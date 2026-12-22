@@ -703,7 +703,9 @@ function Invoke-AcceptPins {
 function Test-InsideRepo {
     # True only for a path below this repository (never the repository itself).
     param([string]$Path)
-    $prefix = $repoRoot.TrimEnd("\") + "\"
+    # Both sides through GetFullPath: Windows PowerShell expands an 8.3 short name (RUNNER~1) there, so a root
+    # given in short form would otherwise never match.
+    $prefix = [IO.Path]::GetFullPath($repoRoot).TrimEnd("\") + "\"
     return [IO.Path]::GetFullPath($Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
 }
 

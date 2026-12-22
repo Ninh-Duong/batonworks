@@ -18,6 +18,7 @@ from contextlib import suppress
 from pathlib import Path
 from unittest import mock
 
+GLOBAL_CONFIG = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
 AUTHOR_NAME = "Test Author"
 AUTHOR_EMAIL = "author@example.com"
 _IDENTITY_VARIABLES = (
@@ -182,7 +183,9 @@ class GitTestCase(unittest.IsolatedAsyncioTestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         home = self.tmp / "home"
         home.mkdir()
-        (home / "gitconfig").write_text("", encoding="utf-8")
+        # No background `git maintenance --auto` or auto gc after a commit: on macOS it wrote `objects/maintenance.lock`
+        # while `init_repo` copied a template, and the copy failed.
+        (home / "gitconfig").write_text(GLOBAL_CONFIG, encoding="utf-8")
         self.enterContext(mock.patch.dict(os.environ, {
             "GIT_CONFIG_GLOBAL": str(home / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
             "HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home),
