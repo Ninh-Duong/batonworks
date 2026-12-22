@@ -1234,6 +1234,16 @@ class UninstallTest(unittest.TestCase):
         self.assertTrue((self.repo / ".venv/Lib/x.py").exists())
         self.assertNotIn("STEP=", output)
 
+    def test_a_root_given_as_an_8_3_short_name_still_lists_its_folders(self) -> None:
+        # CI's TEMP holds an 8.3 short name (RUNNER~1): GetFullPath expands it, so both sides of the check must be expanded.
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(str(self.repo), buffer, len(buffer))
+        if "~" not in buffer.value:
+            self.skipTest("8.3 names are off on this volume")
+        output = run_batonctl(f"$repoRoot = '{ps_quote(buffer.value)}'; {self.FAKES}$WhatIf = $true; Invoke-Uninstall")
+        self.assertIn("  .venv", output.splitlines())
+
     def test_it_stops_the_hub_removes_the_task_and_the_app_then_the_folders_and_keeps_the_rest(self) -> None:
         output = self.run_uninstall()
         self.assertEqual(re.findall(r"STEP=(\w+)", output), ["hub", "task", "app", "processes"])
