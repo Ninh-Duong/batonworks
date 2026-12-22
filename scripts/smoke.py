@@ -137,7 +137,7 @@ def add_declared_checks(tools: list) -> None:
     declared: dict[str, tuple] = {}
     for tool in tools:
         meaning = (tool.meta or {}).get(TOOL_META_KEY, {})
-        if meaning.get("kind") == "check" and meaning.get("server") and not (tool.inputSchema or {}).get("required"):
+        if meaning.get("kind") == "check" and meaning.get("server") and not (tool.input_schema or {}).get("required"):
             declared[meaning["server"]] = (*declared.get(meaning["server"], ()), (tool.name, tool.name, {}, _envelope_ok))
     for server_id, checks in declared.items():
         CHECKS.setdefault(server_id, checks)
@@ -267,7 +267,8 @@ def _report(
     for e in mine:
         if e["event"] in ("server.connect.failed", "server.list_tools.failed"):
             return "FAIL", f"not connected: {e['event']} ({e.get('error_type', '?')})"
-    skipped = [str(e.get("tool")) for e in mine if e["event"] == "route.skipped"]
+    # `protocol pending` is the moment between connect and the BCP probe; a child stuck there fails its check call instead.
+    skipped = [str(e.get("tool")) for e in mine if e["event"] == "route.skipped" and e.get("reason") != "protocol pending"]
     count = next((e.get("tools_count") for e in mine if e["event"] == "server.connected"), None)
     if server_id not in connected:
         return "FAIL", f"no exposed tools: {', '.join(skipped)}" if skipped else "not connected (no Hub events; see logs)"

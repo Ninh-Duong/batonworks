@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 
 from scripts.smoke import (CHECKS, DURATIONS, RULES_MARK, _envelope_ok, _has_organizations, add_declared_checks, _has_project_aliases, _hub_report,
                            _is_connected, _not_set, _plan_checks, _probe, _report, _stale_client_copies, main)
@@ -18,7 +18,9 @@ class SmokeChecksTest(unittest.TestCase):
     def test_a_child_not_in_checks_is_checked_by_its_declared_check_tool(self) -> None:
         def tool(name, server, kind, required=()):
             meta = {"batonworks/tool": {"server": server, "kind": kind}}
-            return SimpleNamespace(name=name, meta=meta, inputSchema={"required": list(required)})
+            # A real SDK Tool: its schema attribute is `input_schema`, not the wire name `inputSchema`.
+            return Tool.model_validate({"name": name, "_meta": meta,
+                                        "inputSchema": {"type": "object", "required": list(required)}})
 
         listed = [tool("new__ping", "new-child", "check"), tool("new__read", "new-child", "read"),
                   tool("new__env_ping", "new-child", "check", ["env"]), tool("jira__extra", "mcp-jira-sync", "check")]
@@ -159,6 +161,15 @@ class SmokeChecksTest(unittest.TestCase):
         )
         self.assertEqual(state, "PASS")
         self.assertEqual(detail, "12 tools, logs__list_openobserve_organizations dev=ok stg=ok prod=ok")
+
+    def test_report_ignores_routes_skipped_only_while_the_protocol_probe_runs(self) -> None:
+        events = [{"server": "mcp-read-source", "event": "server.connected", "tools_count": 14},
+                  {"server": "mcp-read-source", "event": "route.skipped", "tool": "source__read", "reason": "protocol pending"}]
+        calls = {"mcp-read-source": {"projects": True}}
+        self.assertEqual(_report("mcp-read-source", {"mcp-read-source"}, calls, events)[0], "PASS")
+        events.append({"server": "mcp-read-source", "event": "route.skipped", "tool": "source__map", "reason": "protocol rejected"})
+        state, detail = _report("mcp-read-source", {"mcp-read-source"}, calls, events)
+        self.assertEqual((state, detail), ("FAIL", "14 tools, tool not found: source__map"))
 
     def test_report_fails_when_one_environment_is_unavailable(self) -> None:
         state, detail = _report(
