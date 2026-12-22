@@ -399,39 +399,16 @@ class SecretsTest(JobCase):
 
 
 class LegacyJobsTest(JobCase):
-    async def test_a_job_an_earlier_version_stored_can_still_be_read_and_cancelled(self) -> None:
+    async def test_a_job_id_that_is_not_a_run_is_unknown_to_every_job_tool_and_its_row_is_left_alone(self) -> None:
+        """A job an earlier version stored under its own ID is no longer read, answered, cancelled or settled (spec 018)."""
         self.build()
         old = insert_legacy_job(self.store, project="orders", question="old", env="dev")
-        self.store.transition_job(old, "running", event="job.started")
-        self.store.append_event(old, "tool.call.succeeded", agent="logs", tool="logs__query", source_id="logs-1")
-        self.store.save_encrypted_result(old, "logs-1", {"rows": 1})
-        self.store.save_summary(old, "the old summary")
-        job = await self.call("hub__get_job", job_id=old)
-        self.assertEqual((job["state"], job["summary"]), ("running", "the old summary"))
-        self.assertEqual([ref["source_id"] for ref in job["evidence_refs"]], ["logs-1"])
-        page = await self.call("hub__get_job_detail", job_id=old, source_id="logs-1", offset=0, limit=100)
-        self.assertEqual(json.loads(page["content"]), {"rows": 1})
-        self.assertEqual(await self.call("hub__cancel_job", job_id=old), {"job_id": old, "cancelled": True, "status": "cancelled"})
-        self.assertEqual(await self.call("hub__cancel_job", job_id=old), {"job_id": old, "cancelled": False, "status": "cancelled"})
-
-    async def test_input_for_an_old_job_says_to_submit_it_again(self) -> None:
-        self.build()
-        old = insert_legacy_job(self.store, project="orders", question="old", state="awaiting_input")
-        self.assertIn("Submit the investigation again", await self.refused("hub__provide_job_input", job_id=old, env="dev"))
-
-    async def test_old_queued_and_waiting_jobs_end_as_failed_at_start_and_running_ones_are_left_alone(self) -> None:
-        jobs = self.build()
-        queued = insert_legacy_job(self.store, project="orders", question="q", env="dev")
-        waiting = insert_legacy_job(self.store, project="orders", question="w", state="awaiting_input")
-        running = insert_legacy_job(self.store, project="orders", question="r", env="dev")
-        self.store.transition_job(running, "running", event="job.started")
-        self.assertEqual(jobs.settle_legacy_jobs(), 2)
-        for job_id in (queued, waiting):
-            job = self.store.get_job(job_id)
-            self.assertEqual(job["state"], "failed")
-            self.assertIn("earlier version", job["summary"])
-        self.assertEqual(self.store.get_job(running)["state"], "running")
-        self.assertEqual(jobs.settle_legacy_jobs(), 0)
+        for tool, extra in (("hub__get_job", {}), ("hub__get_job_detail", {"source_id": "logs-1"}),
+                            ("hub__provide_job_input", {"env": "dev"}), ("hub__cancel_job", {})):
+            with self.subTest(tool=tool):
+                self.assertEqual(await self.refused(tool, job_id=old, **extra), "Unknown job")
+        row = self.store._connection.execute("SELECT state FROM jobs WHERE job_id=?", (old,)).fetchone()
+        self.assertEqual(row["state"], "queued")
 
 
 class EvidenceListTest(JobCase):

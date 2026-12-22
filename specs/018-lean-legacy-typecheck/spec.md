@@ -84,6 +84,7 @@ A client asks for a job ID that an earlier version stored.
 
 ## 5. Non-Goals (Out of Scope)
 
+- A static type check in the quality gate: pyright (basic) on `core` and `hub` reported 352 errors (plan R1), above the threshold of 40, so it is not adopted; 301 of them are undeclared mixin attributes.
 - Replacing the mixins with composition; running flow agents in a separate process; a sweep of broad exception handlers; changes to the Windows service model; deduplicating `tool.definition.changed` log lines; removing playbooks.
 
 ## 6. Acceptance Criteria

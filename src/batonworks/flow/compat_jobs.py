@@ -2,7 +2,7 @@
 
 A job is a run, and its `job_id` is the run ID. The tool names, arguments and result keys are the ones clients already
 use; only what is behind them changed. The Planner chooses the readers (no fixed roles), and the Analyst writes the
-summary. A job an earlier version stored under its own ID can still be read, but it is never run again.
+summary. A job ID that is not a run ID (one an earlier version stored) is refused as unknown.
 """
 from __future__ import annotations
 
@@ -51,8 +51,6 @@ JOB_TOOLS: tuple[tuple[str, str, dict[str, Any], tuple[str, ...], bool], ...] = 
      JOB_ID_SCHEMA, ("job_id",), False),
 )
 _UNAVAILABLE = "The investigate pipeline is not available. Check the skills and pipelines folders with scripts/check_agents.py."
-_LEGACY_SUMMARY = "This investigation was started by an earlier version and was not run. Submit it again."
-_LEGACY_INPUT = "This job was started by an earlier version and cannot continue. Submit the investigation again."
 _STEP_EVENTS = {"ok": "agent.completed", "failed": "agent.failed", "running": "agent.started", "queued": "agent.started"}
 
 
@@ -157,8 +155,7 @@ class CompatJobs:
         return {"job_id": started["run_id"], "status": job_status(await store_call(self.store.get_run, started["run_id"]))}
 
     async def get_job(self, job_id: str) -> dict[str, Any]:
-        if not job_id.startswith(RUN_PREFIX):
-            return await store_call(self._legacy_job, job_id)
+        _require_run(job_id)
         run = await store_call(self.store.get_run, job_id)
         steps = await store_call(self.store.list_steps, job_id)
         evidence = await store_call(self.store.list_evidence, job_id)
@@ -174,13 +171,11 @@ class CompatJobs:
         return job
 
     async def get_job_detail(self, job_id: str, source_id: str, offset: int, limit: int) -> dict[str, Any]:
-        if not job_id.startswith(RUN_PREFIX):
-            return await store_call(self.store.get_detail_page, job_id, source_id, offset=offset, limit=limit)
+        _require_run(job_id)
         return await store_call(self.store.get_evidence_page, job_id, source_id, offset=offset, limit=limit)
 
     async def provide_input(self, job_id: str, env: str) -> dict[str, str]:
-        if not job_id.startswith(RUN_PREFIX):
-            raise ValueError(_LEGACY_INPUT)
+        _require_run(job_id)
         run = await store_call(self.store.get_run, job_id)
         if run["state"] != "awaiting_input":
             raise ValueError("Job is not waiting for input")
@@ -196,8 +191,7 @@ class CompatJobs:
         return {"job_id": job_id, "status": job_status(await store_call(self.store.get_run, job_id))}
 
     async def cancel_job(self, job_id: str) -> dict[str, Any]:
-        if not job_id.startswith(RUN_PREFIX):
-            return await store_call(self._cancel_legacy, job_id)
+        _require_run(job_id)
         status = job_status(await store_call(self.store.get_run, job_id))
         if status in TERMINAL_STATES:
             return {"job_id": job_id, "cancelled": False, "status": status}
@@ -209,18 +203,6 @@ class CompatJobs:
 
     def agent_status(self) -> dict[str, dict[str, str | bool | None]]:
         return {name: self._agent_status(config) for name in AGENT_NAMES if (config := self.agents.get(name)) is not None}
-
-    # --- the service ---------------------------------------------------------------------------------------------
-
-    def settle_legacy_jobs(self) -> int:
-        """Jobs an earlier version queued, or left waiting for input, cannot run here: they end as failed and say so."""
-        settled = 0
-        for state in ("queued", "awaiting_input"):
-            for job_id in self.store.list_job_ids_by_state(state):
-                self.store.save_summary(job_id, _LEGACY_SUMMARY)
-                self.store.transition_job(job_id, "failed", event="job.abandoned")
-                settled += 1
-        return settled
 
     # --- helpers -------------------------------------------------------------------------------------------------
 
@@ -255,20 +237,12 @@ class CompatJobs:
             return run["question"]["text"]
         return None
 
-    def _legacy_job(self, job_id: str) -> dict[str, Any]:
-        """A job an earlier version stored under its own ID: read as it was."""
-        job = self.store.get_job(job_id)
-        job["events"] = self.store.list_events(job_id, limit=EVENT_PAGE_LIMIT)
-        job["evidence_refs"] = self.store.list_evidence_refs(job_id)
-        job["agents"] = self.agent_status()
-        return job
 
-    def _cancel_legacy(self, job_id: str) -> dict[str, Any]:
-        state = self.store.get_job(job_id)["state"]
-        if state in TERMINAL_STATES:
-            return {"job_id": job_id, "cancelled": False, "status": state}
-        self.store.transition_job(job_id, "cancelled", event="job.cancelled")
-        return {"job_id": job_id, "cancelled": True, "status": "cancelled"}
+
+def _require_run(job_id: str) -> None:
+    """Only runs are jobs: an ID an earlier version stored is unknown, and its row is never read."""
+    if not job_id.startswith(RUN_PREFIX):
+        raise ValueError("Unknown job")
 
 
 def _events(run: Mapping[str, Any], status: str, steps: list[dict[str, Any]], evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -60,10 +60,10 @@ class RunStoreTest(unittest.TestCase):
         connection.close()
         store = JobStore(old, protector=FakeProtector(), clock=self.clock)
         self.addCleanup(store.close)
-        self.assertEqual(store.get_job("old-job")["state"], "completed")
         reader = sqlite3.connect(old)
         try:
             tables = {row[0] for row in reader.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertEqual(reader.execute("SELECT state FROM jobs WHERE job_id='old-job'").fetchall(), [("completed",)])
         finally:
             reader.close()
         self.assertTrue({"runs", "run_steps", "run_evidence", "run_gates"} <= tables)
@@ -311,8 +311,7 @@ class RunStoreTest(unittest.TestCase):
         job_id = insert_legacy_job(self.store, project="orders", question="why", env="dev")
         self.clock.now += timedelta(days=31)
         self.assertEqual(self.store.purge_expired(), 1)
-        with self.assertRaises(KeyError):
-            self.store.get_job(job_id)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM jobs WHERE job_id=?", job_id), [(0,)])
 
 
 if __name__ == "__main__":

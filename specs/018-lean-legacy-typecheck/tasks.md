@@ -24,19 +24,19 @@ Conventions: `[T]` writes or changes a test first; `[US1]`..`[US3]` map to the s
 
 ## Phase 3 - Remove the legacy job paths [US2] (AC-2, AC-4)
 
-- [ ] T020 [T] [US2] `tests/flow/test_compat_jobs.py`: replace the legacy-job tests with one test: `get_job`, `get_job_detail`, `provide_input` and `cancel_job` with a non-run ID raise `ValueError("Unknown job")` and leave the stored row unchanged (FR-010).
-- [ ] T021 [US2] `src/batonworks/flow/compat_jobs.py`: add `_require_run(job_id)` and call it first in the four methods; delete `_legacy_job`, `_cancel_legacy`, `settle_legacy_jobs`, `_LEGACY_SUMMARY`, `_LEGACY_INPUT`.
-- [ ] T022 [US2] `src/batonworks/app/service.py`: remove the calls to `settle_legacy_jobs` and `mark_running_interrupted`.
-- [ ] T023 [US2] `src/batonworks/flow/store.py`: delete the members listed in R3 (keep `_SCHEMA`, `TERMINAL_STATES`, `purge_expired`, `close` without the detail cache); delete unused imports.
-- [ ] T024 [T] [US2] `tests/flow/test_job_store.py`, `tests/flow/test_job_platform.py`, `tests/flow/test_run_store.py`, `tests/helpers/legacy_jobs.py`: delete tests of the removed members; keep one test that an old row is still purged when it expires and that a store with a `pending_calls` table opens (FR-011, FR-012); delete helpers with no caller left.
-- [ ] T025 [US2] Docs: `docs/architecture.md` (`compat_jobs`, `store.py` rows, the job-limits paragraph; the one sentence on playbooks and flow pipelines in Responsibilities, FR-030); `docs/security-and-logging.md` (events no longer written).
-- [ ] T026 Gate: `uv run python scripts/run_tests.py --changed` passes.
-- [ ] T027 Gate: `/code-review` of the phase diff; fix valid findings.
-- [ ] T028 Gate: `uv run python scripts/package_qc.py` passes; commit `refactor(flow): drop jobs from before the flow engine`.
+- [x] T020 [T] [US2] `tests/flow/test_compat_jobs.py`: replace the legacy-job tests with one test: `get_job`, `get_job_detail`, `provide_input` and `cancel_job` with a non-run ID raise `ValueError("Unknown job")` and leave the stored row unchanged (FR-010).
+- [x] T021 [US2] `src/batonworks/flow/compat_jobs.py`: add `_require_run(job_id)` and call it first in the four methods; delete `_legacy_job`, `_cancel_legacy`, `settle_legacy_jobs`, `_LEGACY_SUMMARY`, `_LEGACY_INPUT`.
+- [x] T022 [US2] `src/batonworks/app/service.py`: remove the calls to `settle_legacy_jobs` and `mark_running_interrupted`.
+- [x] T023 [US2] `src/batonworks/flow/store.py`: delete the members listed in R3 (keep `_SCHEMA`, `TERMINAL_STATES`, `purge_expired`, `close` without the detail cache); delete unused imports.
+- [x] T024 [T] [US2] `tests/flow/test_job_store.py`, `tests/flow/test_job_platform.py`, `tests/flow/test_run_store.py`, `tests/helpers/legacy_jobs.py`: delete tests of the removed members; keep one test that an old row is still purged when it expires and that a store with a `pending_calls` table opens (FR-011, FR-012); delete helpers with no caller left.
+- [x] T025 [US2] Docs: `docs/architecture.md` (`compat_jobs`, `store.py` rows, the job-limits paragraph; the one sentence on playbooks and flow pipelines in Responsibilities, FR-030); `docs/security-and-logging.md` (events no longer written).
+- [x] T026 Gate: `uv run python scripts/run_tests.py --changed` passes.
+- [x] T027 Gate: `/code-review` of the phase diff; fix valid findings.
+- [x] T028 Gate: `uv run python scripts/package_qc.py` passes; commit `refactor(flow): drop jobs from before the flow engine`.
 
 ## Phase 4 - Type check decision [US3] (AC-3)
 
-- [ ] T030 [US3] `spec.md` §5: record "type check measured at 352 errors (plan R1); not adopted". No change to `scripts/package_qc.py`.
+- [x] T030 [US3] `spec.md` §5: record "type check measured at 352 errors (plan R1); not adopted". No change to `scripts/package_qc.py`.
 
 ## Phase 5 - Polish
 
