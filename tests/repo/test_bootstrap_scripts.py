@@ -244,7 +244,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         # The running service locks its entry-point exe, so it stops before the environment sync.
         self.assertLess(install.index("Stop-HubTask"), install.index("Initialize-HubEnvironment"))
         self.assertLess(install.index("Start-HubTask"), install.index("Open-StatusApp"))
-        self.assertIn('"preflight", "app", "autostart", "update", "pins", "migrate"', script)
+        self.assertIn('"preflight", "app", "autostart", "update", "pins", "uninstall"', script)
         self.assertNotIn("approvals", script)
         self.assertIn('if ($Install) { Install-StatusApp } else { Open-StatusApp; Write-StatusAppHint }', script)
 
@@ -309,7 +309,7 @@ class BootstrapScriptsTest(unittest.TestCase):
         trigger = script[script.index("function New-LogonTrigger"):script.index("function Register-HubTask")]
         self.assertIn("New-ScheduledTaskTrigger -AtLogOn -User $UserId", trigger)
         self.assertIn("$trigger.Enabled = -not $wasOff", trigger)
-        hub = script[script.index("function Register-HubTask"):script.index("function Stop-OldHub")]
+        hub = script[script.index("function Register-HubTask"):script.index("function Get-InstalledStatusApp")]
         self.assertIn("New-LogonTrigger -Name $taskName", hub)
         command = script[script.index('"autostart" {'):]
         self.assertLess(command.index("Set-Autostart"), command.index("Write-Autostart"))
@@ -1137,7 +1137,7 @@ class SetupReliabilityHelpersTest(unittest.TestCase):
 
     def test_each_long_batonctl_step_says_what_it_is_doing_before_and_after(self) -> None:
         script = BATONCTL.read_text(encoding="utf-8")
-        register = script[script.index("function Register-HubTask"):script.index("function Stop-OldHub")]
+        register = script[script.index("function Register-HubTask"):script.index("function Get-InstalledStatusApp")]
         self.assertLess(register.index("Registering the Hub's sign-in task"), register.index("Register-ScheduledTask"))
         self.assertLess(register.index("Register-ScheduledTask"), register.index("Registered the Hub's sign-in task"))
         start = script[script.index("function Start-HubTask"):script.index("function Wait-HubHealthy")]
@@ -1286,109 +1286,6 @@ class UninstallTest(unittest.TestCase):
             self.run_uninstall("function Read-Host { 'no' }")
         self.assertIn("Cancelled: nothing was removed", str(refused.exception))
         self.assertTrue((self.repo / ".venv").exists())
-
-
-@unittest.skipUnless(POWERSHELL, "Windows PowerShell only")
-class MoveFromOldNameTest(unittest.TestCase):
-    """`batonctl migrate` (Move-FromMcpHub): the machine side of the rename, with every cmdlet faked (spec 011 T037)."""
-
-    FAKES = r"""
-$script:log = @()
-$script:tasks = @{ 'mcp-hub' = 'Running'; 'mcp-hub-status' = 'Ready' }
-$script:autostart = $true
-$script:envOk = $true
-$script:origin = 'https://github.com/o/mcp-hub.git'
-function Write-SetupLine { param([string]$Text, [string]$Level = 'INFO', [string]$Context) $script:log += "$Level|$Text" }
-function Get-ScheduledTask { param($TaskName) if ($script:tasks.ContainsKey($TaskName)) { [pscustomobject]@{ State = $script:tasks[$TaskName] } } }
-function Stop-HubTask { $script:log += "stophub:$env:BATONWORKS_CONNECTION_FILE|$taskName" }
-function Unregister-ScheduledTask { param($TaskName, $Confirm) $script:log += "unregister:$TaskName"; $script:tasks.Remove($TaskName) }
-function Register-HubTask { $script:log += 'register' }
-function Test-Autostart { param($Name) return $script:autostart }
-function Set-Autostart { param($Name, $Enabled) $script:log += "autostart:$Name=$Enabled" }
-function Get-ItemProperty { param($Path, $Name) $null }
-function Test-HubEnvironment { return $script:envOk }
-function Stop-StatusApp { return $false }
-function Stop-VenvProcesses { }
-function Restore-StatusApp { }
-function Sync-HubEnvironment { $script:log += 'sync' }
-function Invoke-Streamed {
-    param($FilePath, $Arguments, $WorkingDirectory, $Label)
-    $script:log += "run:$Arguments"
-    return [pscustomobject]@{ ExitCode = $script:exit; Tail = @(); Warnings = 0; Lines = @(
-        '  changed       client:Cursor:config           renamed', '  manual        client:Codex:config            change it by hand') }
-}
-function git { $global:LASTEXITCODE = 0; return $script:origin }
-$script:exit = 0
-"""
-
-    def run_move(self, setup: str = "", *, old_hub: bool = True) -> list[str]:
-        local = tempfile.TemporaryDirectory()
-        self.addCleanup(local.cleanup)
-        if old_hub:  # the old Hub's connection file, as an earlier version left it
-            (Path(local.name) / "mcp-hub").mkdir()
-            (Path(local.name) / "mcp-hub" / "connection.json").write_text("{}", encoding="utf-8")
-        body = (f"$env:LOCALAPPDATA = '{local.name}'; " + self.FAKES + setup
-                + "\nMove-FromMcpHub\n$script:log += 'ENV=' + [string]$env:BATONWORKS_CONNECTION_FILE\n$script:log -join \"`n\"")
-        return run_batonctl(body).splitlines()
-
-    def test_the_old_hub_is_stopped_through_its_own_connection_file_and_task_name(self) -> None:
-        log = self.run_move()
-        self.assertRegex(log[0], r"^stophub:.*mcp-hub[\\/]connection\.json\|mcp-hub$")
-        self.assertEqual(log[-1], "ENV=")  # the override of the connection file does not outlive the stop
-        self.assertFalse(any(line.startswith("stophub:") for line in self.run_move(old_hub=False)))
-
-    def test_the_old_status_app_is_stopped_through_its_old_install_key_before_the_files_move(self) -> None:
-        stop = 'function Stop-InstalledStatusApp { param($Executable, $ProcessName) $script:log += "stopapp:$Executable|$ProcessName" }; '
-        installed = ('function Get-ItemProperty { param($Path, $Name) $script:log += "key:$Path|$Name"; '
-                     "[pscustomobject]@{ InstallPath = '\\fake\\old-app' } }; ")
-        log = self.run_move(stop + installed)
-        self.assertEqual([line for line in log if line.startswith("key:")], ["key:HKCU:\\Software\\mcp-hub-status|InstallPath"])
-        stopped = "stopapp:\\fake\\old-app\\mcp-hub-status.exe|mcp-hub-status.exe"
-        self.assertEqual([line for line in log if line.startswith("stopapp:")], [stopped])
-        self.assertLess(log.index(stopped), next(i for i, line in enumerate(log) if line.startswith("run:")))
-        self.assertFalse(any(line.startswith("stopapp:") for line in self.run_move(stop)))  # no old install key, nothing to stop
-
-    def test_the_old_task_is_stopped_the_migration_runs_and_the_task_moves(self) -> None:
-        log = self.run_move()
-        self.assertIn('run:-m batonworks.ops.migrate "' + str(HUB_ROOT), "\n".join(log))
-        order = [log.index(entry) for entry in ("register", "unregister:mcp-hub", "unregister:mcp-hub-status")]
-        self.assertEqual(order, sorted(order))
-        self.assertGreater(order[0], next(i for i, line in enumerate(log) if line.startswith("run:")))  # files first, tasks after
-        self.assertNotIn("sync", log)  # a working environment is not synced for this step
-        self.assertFalse(any(line.startswith("autostart:") for line in log))
-
-    def test_an_autostart_the_user_turned_off_stays_off(self) -> None:
-        log = self.run_move("$script:autostart = $false")
-        self.assertIn("autostart:batonworks=False", log)
-        self.assertLess(log.index("register"), log.index("autostart:batonworks=False"))
-
-    def test_a_manual_item_becomes_a_warning_with_the_change(self) -> None:
-        log = self.run_move()
-        self.assertIn("WARN|Change this by hand: manual        client:Codex:config            change it by hand", log)
-
-    def test_a_stale_environment_is_synced_first(self) -> None:
-        log = self.run_move("$script:envOk = $false")
-        self.assertLess(log.index("sync"), next(i for i, line in enumerate(log) if line.startswith("run:")))
-
-    def test_the_github_rename_is_printed_and_never_run(self) -> None:
-        log = self.run_move()
-        self.assertIn("INFO|Then run: git remote set-url origin https://github.com/o/batonworks.git", log)
-        self.assertTrue(any("Settings > General > Repository name = batonworks" in line for line in log))
-
-    def test_a_machine_with_nothing_old_changes_no_task_and_prints_no_hint(self) -> None:
-        log = self.run_move("$script:tasks = @{}; $script:origin = 'https://github.com/o/batonworks.git'", old_hub=False)
-        self.assertEqual([line for line in log if not line.startswith(("run:", "WARN|"))], ["ENV="])
-
-    def test_a_failed_migration_stops_before_any_task_changes(self) -> None:
-        with self.assertRaises(AssertionError) as raised:
-            self.run_move("$script:exit = 4")
-        self.assertIn("Moving from mcp-hub failed (exit code 4)", str(raised.exception))
-
-    def test_migrate_is_a_command_of_the_script(self) -> None:
-        script = BATONCTL.read_text(encoding="utf-8")
-        self.assertIn('"pins", "migrate", "uninstall")]', script)
-        self.assertIn('"migrate" {', script)
-        self.assertIn('"uninstall" { Invoke-Uninstall }', script)
 
 
 class DesktopPackagingTest(unittest.TestCase):

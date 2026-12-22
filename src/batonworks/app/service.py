@@ -52,7 +52,6 @@ async def run_http() -> None:
                     engine=flow.engine if flow else None, store=job_store, projects=projects, agents=agent_configs,
                     limits=settings.jobs,
                 )
-                job_runner.settle_legacy_jobs()
                 extensions = install_extensions(requested, runtime, job_store, audit, root=HUB_ROOT)
                 tokens = (service_config.token, admin_token)
                 await _serve(runtime, job_runner, extensions, service_config.host, service_config.port, tokens, job_store, flow)
@@ -148,9 +147,8 @@ def _publish_connection(service_config: Any, admin_token: str, audit: AuditLog) 
 
 
 def _open_job_store(retention_days: int) -> JobStore:
-    """Open the job store and settle work left over from a previous run."""
+    """Open the job store and drop what has expired."""
     job_store = JobStore(retention_days=retention_days)
-    job_store.mark_running_interrupted()
     job_store.purge_expired()
     return job_store
 

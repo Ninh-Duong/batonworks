@@ -2,6 +2,8 @@
 
 The repository was restructured into parts (Phase A of spec 011) and then renamed. The spec is `specs/011-batonworks-restructure/`.
 
+Spec 018 removed the migration (`batonctl migrate` and its Setup step). To move an older installation, check out the tag `v0.19.0`, run its `Setup.cmd` once, then update to the current version.
+
 ## What was renamed
 
 | Old | New |

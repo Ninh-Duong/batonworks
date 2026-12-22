@@ -4,7 +4,7 @@ Use your AI client to review tickets, investigate bugs, review pull requests, in
 
 **Agents: read [AGENTS.md](AGENTS.md) before working in this repository.**
 
-**Former name: mcp-hub.** The package, service, status app, and environment variables are named batonworks since 2026-12-05 (the tool prefix `hub__` is unchanged). Renaming the GitHub repository and the local folder is a manual step. Setup moves an existing installation for you; see [moving from mcp-hub](docs/manual-setup.md#moving-from-mcp-hub) and the [rename record](docs/history/2026-12-05-rename-from-mcp-hub.md).
+**Former name: mcp-hub.** The package, service, status app, and environment variables are named batonworks since 2026-12-05 (the tool prefix `hub__` is unchanged). To move an older installation, see the [rename record](docs/history/2026-12-05-rename-from-mcp-hub.md).
 
 ## Get started
 

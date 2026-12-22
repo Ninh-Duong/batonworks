@@ -77,7 +77,7 @@ The approval gates of a `ticket-to-pr` run have four more admin routes (`hub/adm
 | `flow__cancel` | client token (shared service) | Cancel a run that has not finished. |
 | `hub__list_projects` | client token (shared service) | List registered project aliases, allowed environments, default environment, and optional SQL database hints, without local roots and without the code-change keys of a project (`repo`, the commands). |
 | `hub__submit_issue` | client token (shared service) | Start an asynchronous investigation: a run of the `investigate` pipeline, in which the Planner chooses the readers it needs (logs and source always; Jira, PR and SQL when the request needs them) and the Analyst writes the report. Returns the `job_id` (the run ID). At most `jobs.maxActive` investigations run at once; more are refused (`The investigation queue is full: ...`), and there is no queue. |
-| `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, and timeline events (and, for a job an earlier version stored, its pending approval metadata). |
+| `hub__get_job` | client token (shared service) | Get investigation state, summary, evidence references, agent status, and timeline events. |
 | `hub__get_job_detail` | client token (shared service) | Read one bounded page of an encrypted stored tool result by `job_id` and `source_id`. |
 | `hub__provide_job_input` | client token (shared service) | Supply a validated environment to an investigation job waiting in `awaiting_input`. |
-| `hub__cancel_job` | client token (shared service) | Cancel a queued, waiting, or running investigation job (a job an earlier version stored can be cancelled too). |
+| `hub__cancel_job` | client token (shared service) | Cancel a queued, waiting, or running investigation job. |

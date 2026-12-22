@@ -171,7 +171,7 @@ class SetupStepsTest(unittest.TestCase):
 
     def test_every_long_program_has_a_time_limit(self) -> None:
         text = SETUP.read_text(encoding="utf-8")
-        for call in ("Invoke-Batonctl @(\"migrate\") -TimeoutSeconds $limits.Migrate", "Invoke-Batonctl @(\"install\") -TimeoutSeconds $limits.Install",
+        for call in ("Invoke-Batonctl @(\"install\") -TimeoutSeconds $limits.Install",
                      "Invoke-Batonctl @(\"app\", \"-Install\") -TimeoutSeconds $limits.StatusApp", "-TimeoutSeconds $limits.Clone",
                      "-TimeoutSeconds $limits.Winget", "-TimeoutSeconds $limits.Check"):
             self.assertIn(call, text)
@@ -417,14 +417,13 @@ class SetupFlowTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def flow(self, *, failed: str = "@()", batonctl_ok: str = "$true", check_exit: int = 0, status_app: str = "",
-             migrate_ok: str = "$true", extra: str = "") -> list[str]:
+    def flow(self, *, failed: str = "@()", batonctl_ok: str = "$true", check_exit: int = 0, status_app: str = "", extra: str = "") -> list[str]:
         body = (
             f"$parent = '{self.tmp.name}'; $setupLogDirectory = '{self.tmp.name}'; $script:order = @(); "
             f"function Get-ChildRepositories {{ $script:order += 'clone'; {failed} }}; "
             f"function Install-StatusApp {{ $script:order += 'status'; {status_app} }}; "
             f"function Invoke-Batonctl {{ param($Arguments) $script:order += ('batonctl ' + $Arguments[0]); "
-            f"if ($Arguments[0] -eq 'migrate') {{ {migrate_ok} }} else {{ {batonctl_ok} }} }}; "
+            f"{batonctl_ok} }}; "
             f"function Show-Check {{ $script:order += 'check'; {check_exit} }}; "
             "function Find-AiClients { $script:order += 'find' }; function Copy-ClientPrompt { $script:order += 'prompt' }; "
             "function Invoke-PrivateConfigInit { $script:order += 'init'; [pscustomobject]@{ ExitCode = 0; "
@@ -437,7 +436,7 @@ class SetupFlowTest(unittest.TestCase):
         )
         return run_steps(body).splitlines()
 
-    FULL_ORDER = "ORDER=batonctl migrate,clone,status,batonctl install,check,find,prompt,init,accounts"
+    FULL_ORDER = "ORDER=clone,status,batonctl install,check,find,prompt,init,accounts"
 
     def test_everything_runs_in_order_without_a_prompt_and_exits_zero(self) -> None:
         lines = self.flow()
@@ -450,8 +449,8 @@ class SetupFlowTest(unittest.TestCase):
         self.assertIn(self.FULL_ORDER, lines)
 
     def test_every_failed_sub_step_prints_why_and_next_even_when_it_only_returned_failed(self) -> None:
-        """Steps 1 (the move), 2 (a clone), 4 (batonctl install) and 5 (smoke) report FAILED without throwing: each still explains itself."""
-        for name, kwargs in (("move", {"migrate_ok": "$false"}), ("download", {"failed": "@('mcp-jira-sync')"}),
+        """Steps 1 (a clone), 3 (batonctl install) and 4 (smoke) report FAILED without throwing: each still explains itself."""
+        for name, kwargs in (("download", {"failed": "@('mcp-jira-sync')"}),
                              ("hub", {"batonctl_ok": "$false"}), ("check", {"check_exit": 1})):
             with self.subTest(step=name):
                 text = "\n".join(self.flow(**kwargs))
@@ -478,30 +477,19 @@ class SetupFlowTest(unittest.TestCase):
         self.assertIn("CODE=1", lines)
         self.assertIn(self.FULL_ORDER, lines)
 
-    def test_a_failed_move_exits_one_but_the_rest_still_runs(self) -> None:
-        lines = self.flow(migrate_ok="$false")
-        self.assertIn("CODE=1", lines)
-        self.assertIn(self.FULL_ORDER, lines)
-
-    def test_manual_items_the_move_printed_make_its_row_a_warning(self) -> None:
-        text = "\n".join(self.flow(extra="function Invoke-Batonctl { param($Arguments) $script:order += ('batonctl ' + $Arguments[0]); "
-                                          "if ($Arguments[0] -eq 'migrate') { $script:BatonctlWarnings = 1 }; $true }; "))
-        self.assertRegex(text, r"\[1/7\] Move from mcp-hub\s+WARN")
-        self.assertIn("CODE=0", text)
-
-    def test_children_whose_own_service_does_not_answer_make_step_5_a_warning_and_the_run_still_succeeds(self) -> None:
+    def test_children_whose_own_service_does_not_answer_make_step_4_a_warning_and_the_run_still_succeeds(self) -> None:
         text = "\n".join(self.flow(extra=(
             "function Show-Check { $script:CheckLines = @('mcp-server-logs   FAIL  13 tools, logs__x dev=failed', "
             "'batonworks        PASS  hub__status ok, 5/5 children connected'); 1 }; ")))
-        self.assertRegex(text, r"\[5/7\] Check the children and the Hub\s+WARN")
+        self.assertRegex(text, r"\[4/6\] Check the children and the Hub\s+WARN")
         self.assertIn("CODE=0", text)
-        self.assertIn("Check the account or the network of the children named in step 5", text)
+        self.assertIn("Check the account or the network of the children named in step 4", text)
 
-    def test_a_child_that_does_not_work_keeps_step_5_failed(self) -> None:
+    def test_a_child_that_does_not_work_keeps_step_4_failed(self) -> None:
         text = "\n".join(self.flow(extra=(
             "function Show-Check { $script:CheckLines = @('mcp-jira-sync     FAIL  not connected: server.connect.failed (TimeoutError)'); "
             "$script:SetupLastTail = $script:CheckLines; 1 }; ")))
-        self.assertRegex(text, r"\[5/7\] Check the children and the Hub\s+FAILED")
+        self.assertRegex(text, r"\[4/6\] Check the children and the Hub\s+FAILED")
         self.assertIn("did not pass its check", text)  # the plain Why for a FAIL line, not "The step stopped with an error"
         self.assertIn("CODE=1", text)
 
@@ -514,13 +502,13 @@ class SetupFlowTest(unittest.TestCase):
     def test_a_hub_that_cannot_be_installed_skips_the_steps_that_need_it_and_exits_one(self) -> None:
         lines = self.flow(batonctl_ok="$false")
         self.assertIn("CODE=1", lines)
-        self.assertIn("ORDER=batonctl migrate,clone,status,batonctl install,init,accounts", lines)  # no check, no client prompt
+        self.assertIn("ORDER=clone,status,batonctl install,init,accounts", lines)  # no check, no client prompt
         self.assertFalse(any(line.startswith("THROWN") for line in lines))
-        self.assertTrue(any("Skipped: the Hub was not installed (step 4)" in line for line in lines))
+        self.assertTrue(any("Skipped: the Hub was not installed (step 3)" in line for line in lines))
 
     def test_warnings_batonctl_printed_make_the_hub_step_a_warning_not_a_failure(self) -> None:
         text = "\n".join(self.flow(batonctl_ok="$script:BatonctlWarnings = 2; $true"))
-        self.assertRegex(text, r"\[4/7\] Install and start the Hub\s+WARN")
+        self.assertRegex(text, r"\[3/6\] Install and start the Hub\s+WARN")
         self.assertIn("CODE=0", text)
 
     def test_a_child_that_could_not_be_downloaded_is_named_in_the_to_do_list(self) -> None:
@@ -530,10 +518,9 @@ class SetupFlowTest(unittest.TestCase):
     def test_the_summary_lists_every_step_with_its_status_and_a_numbered_to_do_list(self) -> None:
         text = "\n".join(self.flow(status_app="'WARN'"))
         self.assertRegex(text, r"Summary\s+Status\s+Time")
-        self.assertRegex(text, r"\[1/7\] Move from mcp-hub\s+OK\s+\d+s")
-        self.assertRegex(text, r"\[2/7\] Download child MCPs\s+OK\s+\d+s")
-        self.assertRegex(text, r"\[3/7\] Install the status app\s+WARN\s+\d+s")
-        self.assertRegex(text, r"\[4/7\] Install and start the Hub\s+OK")
+        self.assertRegex(text, r"\[1/6\] Download child MCPs\s+OK\s+\d+s")
+        self.assertRegex(text, r"\[2/6\] Install the status app\s+WARN\s+\d+s")
+        self.assertRegex(text, r"\[3/6\] Install and start the Hub\s+OK")
         self.assertIn("What to do now:", text)
         self.assertIn("Full log: ", text)
         self.assertIn("CODE=0", text)  # a warning never fails Setup
@@ -544,11 +531,11 @@ class SetupFlowTest(unittest.TestCase):
         self.assertRegex(text, r"\n\s+2\. Restart the Hub: powershell -ExecutionPolicy Bypass -File \".*batonctl\.ps1\" restart")
         self.assertNotIn("BITBUCKET_REPOSITORY", text)
 
-    def test_without_a_hub_environment_step_seven_warns_and_asks_for_another_run(self) -> None:
+    def test_without_a_hub_environment_step_six_warns_and_asks_for_another_run(self) -> None:
         text = "\n".join(self.flow(extra=(
             "function Invoke-PrivateConfigInit { [pscustomobject]@{ ExitCode = 2; Files = @() } }; "
             "function Show-AccountNextSteps { param($Files) Write-Host ('FILES=' + @($Files).Count) }; ")))
-        self.assertRegex(text, r"\[7/7\] Your accounts\s+WARN")
+        self.assertRegex(text, r"\[6/6\] Your accounts\s+WARN")
         self.assertIn("no Hub environment yet", text)
         self.assertIn("FILES=0", text)
         self.assertIn("Run Setup again once the Hub is installed", text)
@@ -559,17 +546,17 @@ class SetupFlowTest(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIn("Why: Windows Package Manager (winget) is not installed.", text)
         self.assertIn("Next: Install 'App Installer'", text)
-        self.assertRegex(text, r"\[2/7\] Download child MCPs\s+FAILED")
+        self.assertRegex(text, r"\[1/6\] Download child MCPs\s+FAILED")
         self.assertNotIn("At line:", text)
         self.assertNotIn("CategoryInfo", text)
         self.assertIn("CODE=1", lines)
         self.assertIn(self.FULL_ORDER, lines)
 
     def test_a_step_that_throws_outside_a_sub_step_still_reaches_the_summary_and_the_to_do_list(self) -> None:
-        """Steps 6 and 7 run no sub-step of their own for 6: an exception there must not end Setup with a stack trace."""
+        """Steps 5 and 6 run no sub-step of their own for 5: an exception there must not end Setup with a stack trace."""
         for name, extra in (
-            ("step 6", "function Copy-ClientPrompt { throw 'clipboard exploded' }; "),
-            ("step 7", "function Show-AccountNextSteps { throw 'listing exploded' }; "),
+            ("step 5", "function Copy-ClientPrompt { throw 'clipboard exploded' }; "),
+            ("step 6", "function Show-AccountNextSteps { throw 'listing exploded' }; "),
         ):
             with self.subTest(step=name):
                 lines = self.flow(extra=extra)
@@ -579,7 +566,7 @@ class SetupFlowTest(unittest.TestCase):
                 self.assertNotIn("CategoryInfo", text)
                 self.assertRegex(text, r"Why: The step stopped with an error")
                 self.assertIn("exploded", text)
-                self.assertRegex(text, r"\[[67]/7\] [^\n]+\s+FAILED")
+                self.assertRegex(text, r"\[[56]/6\] [^\n]+\s+FAILED")
                 self.assertIn("What to do now:", text)
                 self.assertIn("Full log: ", text)
                 self.assertIn("Fix the problem shown for step", text)
@@ -603,9 +590,9 @@ class SetupFlowTest(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         text = logs[0].read_text(encoding="utf-8")
         # the context is [<step>/<sub-step>]: the header carries the step, a sub-step line carries both
-        self.assertRegex(text, r"INFO \[2/-\] \[2/7\] Download the default child MCPs")
-        self.assertRegex(text, r"INFO \[2/Download the missing child MCPs\]   -> Download the missing child MCPs")
-        self.assertNotIn("[2/7] [2/7]", text)
+        self.assertRegex(text, r"INFO \[1/-\] \[1/6\] Download the default child MCPs")
+        self.assertRegex(text, r"INFO \[1/Download the missing child MCPs\]   -> Download the missing child MCPs")
+        self.assertNotIn("[1/6] [1/6]", text)
         self.assertIn("Full log: ", text)
 
     def test_what_setup_prints_at_the_end_is_in_the_log_too(self) -> None:

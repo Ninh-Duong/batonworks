@@ -13,6 +13,10 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+from unittest import mock
+
+from mcp.shared.exceptions import MCPError
+from mcp.types import CONNECTION_CLOSED
 
 from batonworks.core.audit import AuditLog, describe_exception
 from batonworks.hub.children.child_logs import CappedLog
@@ -119,6 +123,30 @@ class SupervisedChildTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.is_error)
         self.assertEqual(result.content[0].text, "naïve café 🌺 after")
         self.assertEqual([tool.name for tool in runtime.public_tools], ["hub__status", "hub__plan", "hub__batch", "hub__workflow", "fake__echo"])
+
+    async def test_a_call_that_finds_the_session_closed_ends_it_at_once(self) -> None:
+        """No window where status says connected while calls fail with "Connection closed" (health check H6)."""
+        runtime = await self.start(child("fake", FAKE_CHILD_HOOKS="1"), backoff=SLOW)
+        crashed = await self.echo(runtime, "fake", "exit", request_id="r-1")
+        # the crashing call keeps the plain failure: a write may have run, so it never suggests a retry
+        self.assertEqual(crashed.content[0].text, "Child MCP call failed. See Hub log request_id=r-1.")
+        self.assertEqual(runtime.child_states()["fake"], "reconnecting")
+        result = await self.echo(runtime, "fake", "next", request_id="r-2")
+        self.assertEqual(result.content[0].text, "Child MCP fake is reconnecting; retry shortly. request_id=r-2")
+
+    async def test_a_connection_closed_error_from_a_live_session_keeps_it(self) -> None:
+        """The code alone decides nothing: a live child (or one HTTP stream that ended) may answer with -32000."""
+        runtime = await self.start(child("fake"))
+        client = runtime.clients["fake"]
+
+        async def refused(*_args: Any, **_kwargs: Any) -> Any:
+            raise MCPError(CONNECTION_CLOSED, "SSE stream ended without a response")
+
+        with mock.patch.object(client, "call_tool", refused):
+            self.assertTrue((await self.echo(runtime, "fake", "x")).is_error)
+        self.assertIs(runtime.clients["fake"], client)
+        self.assertEqual(runtime.child_states()["fake"], "connected")
+        self.assertFalse((await self.echo(runtime, "fake", "after")).is_error)
 
     async def test_calls_while_reconnecting_fail_fast_as_unavailable(self) -> None:
         runtime = await self.start(child("fake", FAKE_CHILD_HOOKS="1"), backoff=SLOW)

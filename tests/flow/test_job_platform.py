@@ -16,7 +16,6 @@ from batonworks.flow.store import JobStore
 from batonworks.llm import providers
 from batonworks.llm.config import AGENT_NAMES, AgentConfig
 from batonworks.llm.providers import create_provider
-from tests.helpers.legacy_jobs import insert_legacy_job
 
 
 class _PlainProtector:
@@ -73,10 +72,9 @@ class WindowsOnlyJobsTest(_JobsCase):
             store = JobStore(Path(self.tmp.name) / "posix.sqlite3")
             self.addCleanup(store.close)
             self.assertTrue(store.encryption_available)
-            job_id = insert_legacy_job(store, project="orders", question="posix test")
-            store.save_summary(job_id, "posix summary")
-            self.assertEqual(store.get_job(job_id)["summary"], "posix summary")
-            raw = store._connection.execute("SELECT request_blob FROM jobs WHERE job_id=?", (job_id,)).fetchone()[0]
+            run_id = store.create_run("investigate", "posix test", project="orders", env="dev")
+            self.assertEqual(store.get_run(run_id)["request"], "posix test")
+            raw = store._connection.execute("SELECT request FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]
             self.assertNotIn(b"posix test", raw)
             self.assertIn("posix test", store.protector.unprotect(raw).decode("utf-8"))
 

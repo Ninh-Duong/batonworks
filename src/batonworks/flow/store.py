@@ -13,20 +13,10 @@ from .activity_store import ActivityStoreMixin
 from .run_store import RUN_SCHEMA, RunStoreMixin
 
 
-JOB_STATES = {
-    "queued", "awaiting_input", "running", "awaiting_approval",
-    "completed", "partial", "failed", "interrupted", "cancelled",
-}
 TERMINAL_STATES = {"completed", "partial", "failed", "interrupted", "cancelled"}
-TRANSITIONS = {
-    "queued": {"running", "awaiting_input", "cancelled", "failed"},
-    "awaiting_input": {"queued", "running", "cancelled", "failed"},
-    "running": {"awaiting_input", "awaiting_approval", "completed", "partial", "failed", "interrupted", "cancelled"},
-    "awaiting_approval": {"running", "partial", "failed", "cancelled"},
-    "completed": set(), "partial": set(), "failed": set(), "interrupted": set(), "cancelled": set(),
-}
 
-
+# The `jobs`, `events` and `details` tables hold only what versions before the flow engine wrote. Nothing reads or writes
+# them any more; they keep their schema so a store opens unchanged, and `purge_expired` empties them (spec 018).
 _SCHEMA = """
     CREATE TABLE IF NOT EXISTS jobs (
         job_id TEXT PRIMARY KEY,
@@ -79,12 +69,6 @@ _SCHEMA = """
     CREATE INDEX IF NOT EXISTS tool_calls_child_idx ON tool_calls(server_id, started_at DESC);
 """
 
-# a fixed 60 s, not a setting: it only bounds how long decrypted evidence stays in memory after a client paged it.
-_DETAIL_CACHE_SECONDS = 60.0
-_APPROVAL_RETIRED_SUMMARY = (
-    "This investigation waited for the approval of a write, which the Hub no longer supports; "
-    "the write was not run and the investigation did not resume."
-)
 
 
 class Protector(Protocol):
@@ -93,7 +77,7 @@ class Protector(Protocol):
 
 
 class JobStore(ActivityStoreMixin, RunStoreMixin):
-    """SQLite metadata with DPAPI-protected request, summary and tool-result blobs."""
+    """SQLite store of runs, their evidence and the activity log, with DPAPI-protected blobs."""
 
     def __init__(
         self,
@@ -109,11 +93,6 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
         self.clock = clock
         self.retention = timedelta(days=retention_days)
         self._lock = threading.RLock()
-        # The last decrypted detail blob: (job_id, source_id), its sealed bytes, its text. Paging a long result
-        # would otherwise decrypt all of it again for every page. The plaintext stays only `_DETAIL_CACHE_SECONDS`
-        # (a timer drops it), and a purge or `close` drops it at once.
-        self._detail_cache: tuple[tuple[str, str], bytes, str] | None = None
-        self._detail_timer: threading.Timer | None = None
         self._connection = sqlite3.connect(self.path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode=WAL")
@@ -133,189 +112,15 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
         event_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(events)")}
         if "source_id" not in event_columns:
             self._connection.execute("ALTER TABLE events ADD COLUMN source_id TEXT")
-        self._retire_pending_approvals()
         # Calls are now written once they finish; settle rows an older version left running.
         self._connection.execute(
             "UPDATE tool_calls SET state='interrupted', finished_at=started_at WHERE state='running'"
         )
         self._connection.commit()
 
-    def _retire_pending_approvals(self) -> None:
-        """Pending writes belonged to a job system that no longer makes them: settle the jobs that still wait, drop the table.
-
-        Runs once per store: a store that has no `pending_calls` table returns at once.
-        """
-        table = self._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_calls'").fetchone()
-        if table is None:
-            return
-        waiting = self._connection.execute("SELECT job_id,summary_blob FROM jobs WHERE state='awaiting_approval'").fetchall()
-        now = self._timestamp()
-        for row in waiting:
-            summary = row["summary_blob"] or self.protector.protect(_APPROVAL_RETIRED_SUMMARY.encode("utf-8"))
-            self._connection.execute(
-                "UPDATE jobs SET state='partial',summary_blob=?,updated_at=? WHERE job_id=?", (summary, now, row["job_id"]),
-            )
-            self._insert_event(row["job_id"], "approval.expired", None, None, None, "awaiting_approval", "partial")
-        self._connection.execute("DROP TABLE pending_calls")
-
     def close(self) -> None:
         with self._lock:
-            self._set_detail_cache(None)
             self._connection.close()
-
-    def get_job(self, job_id: str) -> dict[str, Any]:
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT job_id,created_at,updated_at,state,summary_blob FROM jobs WHERE job_id=?", (job_id,)
-            ).fetchone()
-            if row is None:
-                raise KeyError(job_id)
-            return self._job_row(row)
-
-    def list_job_ids_by_state(self, state: str) -> list[str]:
-        if state not in JOB_STATES:
-            raise ValueError("Unknown job state")
-        with self._lock:
-            rows = self._connection.execute(
-                "SELECT job_id FROM jobs WHERE state=? ORDER BY created_at", (state,),
-            ).fetchall()
-            return [row["job_id"] for row in rows]
-
-    def save_summary(self, job_id: str, summary: str) -> None:
-        now = self._timestamp()
-        with self._lock, self._connection:
-            cursor = self._connection.execute(
-                "UPDATE jobs SET summary_blob=?,updated_at=? WHERE job_id=?",
-                (self.protector.protect(summary.encode("utf-8")), now, job_id),
-            )
-            if cursor.rowcount == 0:
-                raise KeyError(job_id)
-
-    def save_encrypted_result(self, job_id: str, source_id: str, result: Any) -> None:
-        now = self._timestamp()
-        body = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        with self._lock, self._connection:
-            if self._connection.execute("SELECT 1 FROM jobs WHERE job_id=?", (job_id,)).fetchone() is None:
-                raise KeyError(job_id)
-            self._connection.execute(
-                "INSERT OR REPLACE INTO details(job_id,source_id,created_at,expires_at,result_blob) VALUES(?,?,?,?,?)",
-                (job_id, source_id, now, self._expiry(now), self.protector.protect(body)),
-            )
-
-    def get_detail_page(self, job_id: str, source_id: str, *, offset: int, limit: int) -> dict[str, Any]:
-        if offset < 0 or not 1 <= limit <= 10000:
-            raise ValueError("Detail page must use a non-negative offset and limit 1..10000")
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT result_blob FROM details WHERE job_id=? AND source_id=? AND expires_at>?",
-                (job_id, source_id, self._timestamp()),
-            ).fetchone()
-            if row is None:
-                raise KeyError(source_id)
-            text = self._detail_text((job_id, source_id), row["result_blob"])
-            end = min(len(text), offset + limit)
-            return {
-                "source_id": source_id, "offset": offset, "limit": limit,
-                "content": text[offset:end], "next_offset": end if end < len(text) else None,
-            }
-
-    def _detail_text(self, key: tuple[str, str], blob: bytes) -> str:
-        """The decrypted text of a detail blob; the last one is kept, and a replaced blob is never served stale."""
-        cached = self._detail_cache
-        if cached is not None and cached[0] == key and cached[1] == blob:
-            return cached[2]
-        text = self.protector.unprotect(blob).decode("utf-8")
-        self._set_detail_cache((key, blob, text))
-        return text
-
-    def _set_detail_cache(self, entry: tuple[tuple[str, str], bytes, str] | None) -> None:
-        """Keep `entry` for `_DETAIL_CACHE_SECONDS`, or drop the cache when it is None."""
-        if self._detail_timer is not None:
-            self._detail_timer.cancel()
-            self._detail_timer = None
-        self._detail_cache = entry
-        if entry is not None:
-            self._detail_timer = threading.Timer(_DETAIL_CACHE_SECONDS, self._expire_detail_cache, (entry,))
-            self._detail_timer.daemon = True
-            self._detail_timer.start()
-
-    def _expire_detail_cache(self, entry: tuple[tuple[str, str], bytes, str]) -> None:
-        with self._lock:
-            if self._detail_cache is entry:
-                self._set_detail_cache(None)
-
-    def append_event(
-        self,
-        job_id: str,
-        event: str,
-        *,
-        agent: str | None = None,
-        tool: str | None = None,
-        source_id: str | None = None,
-        duration_ms: int | None = None,
-    ) -> None:
-        with self._lock, self._connection:
-            if self._connection.execute("SELECT 1 FROM jobs WHERE job_id=?", (job_id,)).fetchone() is None:
-                raise KeyError(job_id)
-            self._insert_event(job_id, event, agent, tool, duration_ms, None, None, source_id)
-
-    def list_evidence_refs(self, job_id: str, *, agent: str | None = None) -> list[dict[str, Any]]:
-        """Every evidence (source) ID recorded for the job, optionally for one agent, in first-seen order."""
-        where, params = "job_id=? AND source_id IS NOT NULL", [job_id]
-        if agent is not None:
-            where, params = f"{where} AND agent=?", [job_id, agent]
-        with self._lock:
-            rows = self._connection.execute(
-                f"SELECT source_id,tool,agent,MIN(event_id) AS first_event FROM events WHERE {where} "
-                "GROUP BY source_id ORDER BY first_event",
-                params,
-            ).fetchall()
-            return [{"source_id": row["source_id"], "tool": row["tool"], "agent": row["agent"]} for row in rows]
-
-    def list_events(self, job_id: str, *, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
-        if not 1 <= limit <= 500 or offset < 0:
-            raise ValueError("Event page must use limit 1..500 and non-negative offset")
-        with self._lock:
-            rows = self._connection.execute(
-                "SELECT created_at,event,agent,tool,source_id,duration_ms,from_state,to_state FROM events "
-                "WHERE job_id=? ORDER BY event_id LIMIT ? OFFSET ?",
-                (job_id, limit, offset),
-            ).fetchall()
-            return [dict(row) for row in rows]
-
-    def transition_job(
-        self,
-        job_id: str,
-        state: str,
-        *,
-        event: str,
-        agent: str | None = None,
-        tool: str | None = None,
-        duration_ms: int | None = None,
-    ) -> None:
-        if state not in JOB_STATES:
-            raise ValueError("Unknown job state")
-        now = self._timestamp()
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
-            if row is None:
-                raise KeyError(job_id)
-            previous = row["state"]
-            if state not in TRANSITIONS[previous]:
-                raise ValueError(f"Invalid job state transition: {previous} -> {state}")
-            self._connection.execute("UPDATE jobs SET state=?,updated_at=? WHERE job_id=?", (state, now, job_id))
-            self._insert_event(job_id, event, agent, tool, duration_ms, previous, state)
-
-    def mark_running_interrupted(self) -> int:
-        now = self._timestamp()
-        with self._lock, self._connection:
-            rows = self._connection.execute("SELECT job_id FROM jobs WHERE state='running'").fetchall()
-            for row in rows:
-                self._connection.execute(
-                    "UPDATE jobs SET state='interrupted',updated_at=? WHERE job_id=?", (now, row["job_id"])
-                )
-                self._insert_event(row["job_id"], "job.interrupted", None, None, None, "running", "interrupted")
-            return len(rows)
 
     def purge_expired(self) -> int:
         now = self._timestamp()
@@ -324,32 +129,7 @@ class JobStore(ActivityStoreMixin, RunStoreMixin):
             cursor = self._connection.execute("DELETE FROM jobs WHERE expires_at<=?", (now,))
             self._connection.execute("DELETE FROM tool_calls WHERE started_at<?", (tool_call_cutoff,))
             self._purge_runs(now)
-            self._set_detail_cache(None)
             return cursor.rowcount
-
-
-    def _insert_event(
-        self, job_id: str, event: str, agent: str | None, tool: str | None,
-        duration_ms: int | None, from_state: str | None, to_state: str | None,
-        source_id: str | None = None,
-    ) -> None:
-        self._connection.execute(
-            "INSERT INTO events(job_id,created_at,event,agent,tool,duration_ms,from_state,to_state,source_id) VALUES(?,?,?,?,?,?,?,?,?)",
-            (job_id, self._timestamp(), event, agent, tool, duration_ms, from_state, to_state, source_id),
-        )
-
-    def _job_row(self, row: sqlite3.Row) -> dict[str, Any]:
-        """One job's metadata; a summary that cannot be decrypted is reported as unavailable, not raised."""
-        summary, unavailable = None, False
-        if row["summary_blob"]:
-            try:
-                summary = self.protector.unprotect(row["summary_blob"]).decode("utf-8")
-            except (OSError, ValueError):  # DPAPI failure, foreign blob, or invalid UTF-8
-                unavailable = True
-        return {
-            "job_id": row["job_id"], "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "state": row["state"], "summary": summary, "summary_unavailable": unavailable,
-        }
 
     def _timestamp(self) -> str:
         return self.clock().astimezone(UTC).isoformat()
