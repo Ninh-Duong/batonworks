@@ -59,7 +59,7 @@ All tasks in `../mcp-jira-sync` on branch `feat/ticket-review-data`, invented fi
 - [x] T051a (from the branch review) `confirm_sources` requires a target `env` (a plan without one gets it at gate 1); `baseline_env` is a review selection: correctable until `sources_confirmed`, never added after, accepted by `hub__plan` and carried by `continue_from`; a failed baseline read is no comparison, so a missing branch is reported with `baseline_skipped` (this replaces the counting of T055); a snapshot without a stage restores at the entry. Declined: other allowed branches in plans without a workflow (spec US1/AC1, FR-002), a baseline equal to the target (the refusal names `baseline_skipped`), odd `environments` shapes in smoke (a contract break fails the line).
 - [x] T052 `uv run python scripts/package_qc.py` and `uv run python scripts/smoke.py` (source WARN until the maintainer declares branches). Result 2026-12-23: package_qc passes; smoke: Hub, Jira and PR pass, source warns as expected, logs and SQL fail upstream (unreachable, as before this branch).
 - [ ] T053 After the maintainer declares branches (P0 of the plan): smoke shows the source line without the warning; one real review reports `env:branch@commit` for the target and baseline envs (AC-7).
-- [ ] T054 Ask the maintainer about versions (batonworks 0.21.0; the child's own scheme); push or open PRs only when asked.
+- [x] T054 Ask the maintainer about versions (batonworks 0.21.0; the child's own scheme); push or open PRs only when asked. Result 2026-12-23: the maintainer raised batonworks to 0.21.0; the child versions are unchanged (not asked; the Hub follows each child's default branch).
 
 ## Dependencies
 
