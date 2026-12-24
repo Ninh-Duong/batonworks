@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -203,7 +204,7 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         token = re.search(r"confirm_token: (\S+?)\.?$", offer.content[0].text, re.M)[1]
         first = await call(runtime, "hub__plan", {**args, "confirm_token": token})
         pid = re.search(r'hub_plan_id="([^"]+)"', first.content[0].text)[1]
-        again = await call(runtime, "hub__plan", {**args, "writes": ["pr__get_pr_context_pack"], "continue_from": pid})
+        again = await call(runtime, "hub__plan", {**args, "writes": ["jira__sync_ticket"], "continue_from": pid})
         self.assertFalse(again.is_error, again.content)
         self.assertIn("hub_plan_id=", again.content[0].text)
         self.assertNotIn("confirm_token", again.content[0].text)
@@ -213,6 +214,8 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         runtime, _ = runtime_fixture(root)
         runtime.client_profiles = load_client_profiles(private_root=root)
         runtime.shared_service = True
+        # Without its grant the playbook asks for the readers, like any playbook with a write-capable stage.
+        runtime.playbooks = {**runtime.playbooks, "pr-review": replace(runtime.playbooks["pr-review"], granted_by=None, granted_writes=())}
         runtime.settings = Settings(
             policy=PolicySettings(mode="enforce", confirm_playbook="off", confirm_execution="off"),
         )

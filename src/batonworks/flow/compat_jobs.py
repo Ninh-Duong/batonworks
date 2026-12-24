@@ -89,13 +89,18 @@ class CompatJobs:
 
     # --- the MCP surface -----------------------------------------------------------------------------------------
 
+    def _can_submit(self) -> bool:
+        return self.engine is not None and self.engine.readiness().get(PIPELINE) == []
+
     def tool_definitions(self) -> list[Tool]:
+        """The job tools; without `hub__submit_issue` when the investigate pipeline cannot run, so no client offers it."""
+        can_submit = self._can_submit()
         return [
             Tool(
                 name=name, description=description.format(max_active=self.limits.max_active),
                 inputSchema=object_schema(properties, required), annotations={"readOnlyHint": read_only},
             )
-            for name, description, properties, required, read_only in JOB_TOOLS
+            for name, description, properties, required, read_only in JOB_TOOLS if can_submit or name != "hub__submit_issue"
         ]
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> CallToolResult:

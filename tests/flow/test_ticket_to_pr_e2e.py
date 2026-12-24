@@ -623,10 +623,8 @@ class TestsOnlyTest(WriteCase):
         run_id = await self.to_tests_only_diff_gate()
         self.assertEqual((self.writer_calls, self.reviewer_calls), ([], []))
         self.assertEqual((await self.engine.status(run_id))["state"], "awaiting_gate")
-        refused = await self.choose("implement", key="AB-124")
-        status = await self.engine.status(refused)
-        self.assertEqual((status["state"], status["pipeline"]), ("awaiting_choice", "ticket-to-pr"))
-        self.assertIn("agent is not configured", status["question"]["text"])
+        with self.assertRaisesRegex(ValueError, "not one of the offered choices"):  # it needs both, so it is not offered
+            await self.choose("implement", key="AB-124")
 
     async def test_the_implement_choice_is_not_tests_only(self) -> None:
         run_id = await self.choose("implement")

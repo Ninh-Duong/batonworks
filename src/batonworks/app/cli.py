@@ -72,6 +72,10 @@ def decode(result: CallToolResult) -> dict[str, Any]:
     return payload
 
 
+NO_READY_FLOW = ("No flow is ready: its agents have no model. Add a provider and a model for them in config/private/agents.json, "
+                 "then restart the service.")
+
+
 class McpFlowClient:
     """The flow tools of the running service, over its MCP endpoint."""
 
@@ -94,6 +98,8 @@ class McpFlowClient:
         await self._stack.aclose()
 
     async def call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if tool == "flow__start" and tool not in {listed.name for listed in (await self._client.list_tools()).tools}:
+            raise CliError(NO_READY_FLOW)
         return decode(await self._client.call_tool(tool, arguments))
 
 

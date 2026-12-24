@@ -45,7 +45,7 @@ def workflow_tool() -> Tool:
         name=WORKFLOW_TOOL, description=(
             "Inspect a playbook workflow, provide missing user context, report findings with receipt refs, or finish. "
             "Follow status missing_inputs, required_writes, allowed_tools and report_options. Ask the user before "
-            "log time selection or write-capable cache reads/refresh. Fill locked context once; use continue_from "
+            "log time selection or a tool in required_writes. Fill locked context once; use continue_from "
             "in hub__plan after permission for additional refresh writes. Findings are client-reported. "
             "For ticket-review, select registered be_project/db_project/optional fe_project, optional related_issue_keys and baseline_env, "
             "wait for user confirmation, then report sources_confirmed before additional ticket or source reads. "

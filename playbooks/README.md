@@ -45,6 +45,7 @@ Create `playbooks/<id>.md`. The `id` must match the file name and use lowercase 
 | `servers` | yes | `[a, b]`: the child server IDs the playbook uses. A plan may name only these. |
 | `tools` | yes | `[a, b]`: the only Hub tools the plan may call. `hub__batch` is allowed when every call inside it is listed here. |
 | `max_limit` | no | The largest `limit` argument any call may pass. |
+| `granted_by`, `granted_writes` | no | A workflow input (such as `pr_url`) and the playbook's cache-refreshing readers that need no question once the plan is bound to it: the user gave that item to be read. Only cache refreshes are granted, never another write. |
 | `needs` | no | `[logs]`: log stages require a registered project/environment and targets. Workflow plans may wait for missing inputs; Jira can read its ticket before log targets exist. `[source]`: source access requires a registered project. |
 | `includes` | no | `[a, b]`: other playbooks whose servers, tools, and steps are added. Included playbooks cannot include others. |
 
@@ -85,7 +86,7 @@ Every step must document its tool, input provenance, required permission, expect
 | rcid-bug | Cache hit/miss/insufficient; request error/no error; optional service/source; missing time; access failure; timeline and change context. |
 | jira-ticket-bug | Cached/missing/stale ticket; refresh granted/declined; optional listed attachment; rcid/service branch; code-reference branch (`service-errors.source_search`); missing facts; conflicting env. |
 | service-errors | Cache hit/miss; service selection; window counts (`logs__list_openobserve_services` in the plan window); no errors (`no_errors` → `warning_logs`); selected error group; request/source follow-up; truncated data. |
-| pr-review | Missing URL; permission before write-capable readers; context/files/test changes/diffs; optional same-file context/threads; revision change; opt-in `check_ticket` and `check_impact` after the review; re-planning without a disconnected child; limited/no findings. |
+| pr-review | Missing URL; readers granted by the `pr_url`, and none before it is known; context/files/test changes/diffs; optional same-file context/threads; revision change; opt-in `check_ticket` and `check_impact` after the review; re-planning without a disconnected child; limited/no findings. |
 | source-search | Search (symbol or text mode), entry lookup or direct user path; symbol read, outline and trace in the read stage; locations/explanation/observed count; no matches; truncated/bounded search; unknown project. |
 | ticket-review | Requirement inventory and signal-driven gaps; cache permissions; gate 1 (aliases, related keys, target and baseline environments); related tickets; `map_current` (every alias read); `impact` (reverse-impact recipes, its own call required, baseline branch); gate 2 `confirm_findings` (answered or skipped). |
 | change-review | Optional Jira ticket/related-ticket context; git collection including staged, untracked and renamed files; `changed_paths` + multi-source impact scan (callers by bounded `source__search`, callees by `source__trace`, tests); Gate 1 risk confirmation (`confirm_risks`); `/ponytail` simplification scan (`ponytail_check`) awaiting approval; end-to-end Mermaid workflow diagram. |

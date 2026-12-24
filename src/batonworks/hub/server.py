@@ -771,7 +771,7 @@ def create_mcp_server(runtime: HubRuntime, providers: Sequence[ToolProvider] = (
 
     server = Server(
         "batonworks",
-        instructions=server_instructions(runtime, bool(providers)),
+        instructions=server_instructions(runtime, "hub__submit_issue" in owners, "flow__start" in owners),
         cache_hints={"tools/list": CacheHint(ttl_ms=runtime.settings.protocol.tools_list_ttl_ms)},
         on_list_tools=list_tools,
         on_call_tool=call_tool,

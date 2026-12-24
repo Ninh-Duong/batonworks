@@ -51,6 +51,29 @@ class FlowWiringTest(unittest.TestCase):
         self.assertEqual(wiring.engine.max_active, Settings().jobs.max_active)
         self.assertIs(wiring.engine.projects, PROJECTS)
 
+    def start_description(self, *names: str) -> str | None:
+        return next((t.description for t in self.build(names).tools.tool_definitions() if t.name == "flow__start"), None)
+
+    def test_flow_start_is_offered_only_with_a_pipeline_that_can_run(self) -> None:
+        for names in ((), ("pr", "code-reviewer", "analyst"), ("planner", "pr")):  # nothing, no planner, no whole pipeline
+            with self.subTest(names=names):
+                self.assertIsNone(self.start_description(*names))
+        kept = {t.name for t in self.build(()).tools.tool_definitions()}
+        self.assertEqual(kept, {"flow__status", "flow__detail", "flow__answer", "flow__cancel"})  # an earlier run stays readable
+
+    def test_flow_start_names_the_ready_pipelines_and_the_missing_agents(self) -> None:
+        text = self.start_description("planner", "ticket", "source", "analyst")
+        self.assertIn("Ready pipelines: analyze-ticket.", text)
+        self.assertIn("review-pr (no model for code-reviewer, pr)", text)
+        self.assertIn("Ready pipelines: review-pr.", self.start_description("planner", "pr", "code-reviewer", "analyst"))
+
+    def test_a_final_choice_is_offered_only_when_its_pipeline_can_run(self) -> None:
+        engine = self.build().engine  # ticket-to-pr lacks the test agent and the Writer; investigate lacks runtime
+        self.assertEqual([c for c in ("implement", "write-tests", "investigate-more", "stop") if engine._can_choose(c)], ["stop"])
+        engine = self.build(("planner", "ticket", "source", "analyst", "test", "runtime")).engine
+        self.assertEqual([c for c in ("implement", "write-tests", "investigate-more", "stop") if engine._can_choose(c)],
+                         ["write-tests", "investigate-more", "stop"])
+
     def test_only_the_configured_agents_get_a_provider_and_so_only_they_are_available(self) -> None:
         wiring = self.build(("planner", "ticket", "analyst"))
         self.assertEqual(sorted(self.made), ["analyst", "planner", "ticket"])

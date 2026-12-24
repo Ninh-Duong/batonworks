@@ -897,10 +897,11 @@ class PlaybookRuntimeTest(RuntimeGateTest):
 
 class SummaryTest(unittest.TestCase):
     def test_the_instruction_summary_fits_codex_and_names_the_plan(self) -> None:
-        from batonworks.hub.instructions import INSTRUCTIONS_SUMMARY
+        from batonworks.hub.instructions import INSTRUCTIONS_SUMMARY, NO_FLOW_SUMMARY
 
-        self.assertLessEqual(len(INSTRUCTIONS_SUMMARY), 512)
-        self.assertIn("hub__plan", INSTRUCTIONS_SUMMARY)
+        for summary in (INSTRUCTIONS_SUMMARY, NO_FLOW_SUMMARY):
+            self.assertLessEqual(len(summary), 512)
+            self.assertIn("hub__plan", summary)
 
 
 class SchemaRewriteReexportTest(unittest.TestCase):

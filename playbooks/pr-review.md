@@ -7,6 +7,9 @@ tools: [pr__list_synced_prs, pr__get_pr_sync_status, pr__get_pr_context_pack, pr
         jira__read_ticket, jira__read_asset, jira__sync_ticket,
         source__search, source__find_entry, source__read, source__read_symbol, source__outline, source__trace]
 max_limit: 200
+granted_by: pr_url
+granted_writes: [pr__get_pr_sync_status, pr__get_pr_context_pack, pr__get_pr_file_changes, pr__get_pr_file_context,
+                 pr__search_pr_files, pr__get_pr_comments, pr__get_pr_comment]
 ---
 ## Goal
 
@@ -16,7 +19,7 @@ Review one Bitbucket pull request for concrete correctness, test and maintenance
 
 1. **Servers.** The playbook uses the PR, Jira and source children. If `hub__plan` refuses because one is not connected, plan again with `servers` set to the connected ones (at least `mcp-pr-companion`) and skip the optional stages of the missing children.
 2. **Select.** Without a `pr_url`, `pr__list_synced_prs(repository, status, offset, limit)` lists local PRs (PR-R01); ask the user to pick one, bind it with `provide_input` and report `pr_selected`.
-3. **Permission.** Ask before the first write-capable PR reader (PR-R02). Declare the readers in `writes` with `continue_from`.
+3. **Permission.** None to ask for: the pull request the user gave or picked is the permission to read it (PR-R02), and the Hub adds its readers to the plan's `writes`. Start reading at once. Ask only for a tool that `required_writes` still lists.
 4. **Context.** `pr__get_pr_context_pack(pr_url, refresh=false)` gives the title, description, ticket key, build status, commits and risk (PR-R04); report `context_read`. A `refresh=true` needs the user's request and a new plan (COMMON-R07).
 5. **Files.** `pr__search_pr_files(pr_url, path/language/status filters, limit)` selects the relevant files; then `pr__search_pr_files(pr_url, change_kind: "test_only")` lists the test changes. Report `files_selected`. Never read every file by default.
 6. **Review.** `pr__get_pr_file_changes(pr_url, file_id, offset, max_chars)` reads bounded diffs, page by page until the evidence is there (PR-R03); `pr__get_pr_file_context` for the same `file_id` only when surrounding code matters. Read `pr__get_pr_comments` after the diffs when the discussion matters, and `pr__get_pr_comment` for a full body (PR-R03). Look at, in order: design; functionality (edge cases, errors, concurrency); complexity; tests (does changed behavior have a changed or new test?); naming, comments and docs; security (injection, authorization, secrets or personal data in logs). Compare the diff with the PR description.

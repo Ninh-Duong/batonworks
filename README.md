@@ -39,7 +39,7 @@ Use your configured project aliases in the examples below. Specify a timezone fo
 
 Or `baton "read ticket AB-123 and analyze it for me"` in a terminal. A team of agents reads the ticket and the code, compares them, and writes a report in your own format (`kb/standards/ticket-analysis.md`), citing evidence. It then asks what you want to do next. A read-only run needs no approval; it asks only for what it cannot find (project, environment, log time). See [agents and pipelines](docs/agents-and-pipelines.md); each agent needs a model in `config/private/agents.json`.
 
-`/batonworks` routes by what you give it, with one owner for each intent (the table in the [client rules](docs/client-rules.md)): a request ID, a service name, a Jira bug, a ticket review, a code search or git changes run the playbook of that name, as in the table above. An open question, a ticket to analyze or implement, and a pull request (`/batonworks review <PR_URL>`) run a flow, where the Planner picks the `investigate`, `analyze-ticket` or `review-pr` pipeline and the report follows `kb/standards/investigation.md`, `ticket-analysis.md` or `pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
+`/batonworks` routes by what you give it, with one owner for each intent (the table in the [client rules](docs/client-rules.md)): a request ID, a service name, a Jira bug, a ticket review, a code search, git changes or a pull request (`/batonworks review <PR_URL>`) run the playbook of that name, as in the table above. An open question and a ticket to analyze or implement run a flow, when its agents have models in `config/private/agents.json`; the Hub does not offer a flow that is not ready, and when `review-pr` is ready the AI asks once whether to use it instead of the playbook. In a flow, the Planner picks the `investigate`, `analyze-ticket` or `review-pr` pipeline and the report follows `kb/standards/investigation.md`, `ticket-analysis.md` or `pr-review.md`. The `hub__submit_issue` tool starts the same `investigate` pipeline. Neither posts anything to Jira or Bitbucket.
 
 ### Implement a ticket
 
@@ -109,7 +109,7 @@ Jira sync includes images and other attachments in its encrypted cache by defaul
 
 - **Choose a playbook:** each new task starts with your choice.
 - **Provide missing details:** for example, a log time, service name or PR URL. Supply only what is missing.
-- **Allow a cache refresh:** Jira sync and many PR readers can update the encrypted local cache. The AI asks before calling a write-capable tool. Declining means it must stop or explain the limitation.
+- **Allow a cache refresh:** Jira sync and many PR readers can update the encrypted local cache. The AI asks before calling a write-capable tool, except to read the pull request you gave it to review. Declining means it must stop or explain the limitation.
 - **Change the search scope:** a different environment, time window, project or request needs your confirmation and a new scoped plan.
 
 The answer should include evidence and any missing information. A limited search is not an exact count of the whole repository. A PR review with no findings is not proof that the PR is safe. Access failures must be reported; the AI must not use another route to bypass them.

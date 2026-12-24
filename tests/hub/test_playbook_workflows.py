@@ -168,19 +168,29 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
     async def pr_review(self, revision="one"):
         pid = await create_plan(self.runtime, playbook="pr-review", pr_url="https://example.com/pr/1",
                                 project=None, env=None, rcid=None, since=None, until=None)
-        self.assertIn("pr__get_pr_context_pack", json.loads((await self.operation(pid)).content[0].text)["required_writes"])
-        denied = await self.tool(pid, "pr__get_pr_context_pack", pr_url="https://example.com/pr/1")
-        self.assertTrue(denied.is_error)
-        self.assertEqual(self.client.calls, [])
-        writes = ["pr__get_pr_context_pack", "pr__search_pr_files", "pr__get_pr_file_changes", "pr__get_pr_file_context",
-                  "pr__get_pr_comments", "pr__get_pr_comment"]
-        pid = self.plan_id(await self.continuation(pid, writes))
+        self.assertEqual(json.loads((await self.operation(pid)).content[0].text)["required_writes"], [])
         self.data(source_commit=revision)
         ref = self.receipt(await self.tool(pid, "pr__get_pr_context_pack", pr_url="https://example.com/pr/1"))
         await self.report(pid, "context_read", ref)
         ref = self.receipt(await self.tool(pid, "pr__search_pr_files", pr_url="https://example.com/pr/1"))
         await self.report(pid, "files_selected", ref)
         return pid
+
+    async def test_the_given_pr_grants_only_its_own_readers(self):
+        pid = await create_plan(self.runtime, playbook="pr-review", pr_url="https://example.com/pr/1",
+                                project=None, env=None, rcid=None, since=None, until=None)
+        self.assertNotIn("jira__sync_ticket", self.runtime.plans.get(pid).writes)
+        for args in ({"pr_url": "https://example.com/pr/2"}, {"pr_url": "https://example.com/pr/1", "refresh": True}):
+            self.assertTrue((await self.tool(pid, "pr__get_pr_context_pack", **args)).is_error, args)
+        self.assertEqual(self.client.calls, [])
+        again = await self.continuation(pid, ["pr__get_pr_context_pack"])
+        self.assertIn("already allows", again.content[0].text)
+
+    async def test_no_reader_is_granted_before_a_pr_is_picked(self):
+        pid = await create_plan(self.runtime, playbook="pr-review", pr_url=None, since=None, until=None)
+        self.assertEqual(self.runtime.plans.get(pid).writes, frozenset())
+        await self.operation(pid, "provide_input", inputs={"pr_url": "https://example.com/pr/1"})
+        self.assertIn("pr__get_pr_context_pack", self.runtime.plans.get(pid).writes)
 
     async def test_pr_diff_context_order_and_revision_change(self):
         pid = await self.pr_review()
@@ -343,7 +353,7 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         pid = await create_plan(self.runtime, playbook="pr-review", pr_url="https://example.com/pr/1", servers=["mcp-pr-companion"],
                                 project=None, env=None, rcid=None, since=None, until=None)
         self.assertTrue((await self.tool(pid, "jira__read_ticket", issue_key="EX-1")).is_error)
-        self.assertIn("pr__get_pr_context_pack", json.loads((await self.operation(pid)).content[0].text)["required_writes"])
+        self.assertIn("pr__get_pr_context_pack", self.runtime.plans.get(pid).writes)
 
     async def test_continuation_refuses_scope_change_and_retains_old_on_failure(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1")

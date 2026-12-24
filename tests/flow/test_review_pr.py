@@ -147,7 +147,7 @@ class ReviewPullRequestEndToEnd(unittest.IsolatedAsyncioTestCase):
         status = json.loads((await self.tools.call_tool("flow__status", {"run_id": run_id})).content[0].text)
         self.assertEqual((status["state"], status["failed"], status["partial"]), ("awaiting_choice", False, False))
         self.assertEqual(status["step_states"], {"plan": "ok", "pr": "ok", "review": "ok", "analyze": "ok"})
-        self.assertEqual([c["id"] for c in status["question"]["choices"]], ["investigate-more", "stop"])
+        self.assertEqual([c["id"] for c in status["question"]["choices"]], ["stop"])  # investigate has no runtime or source agent here
         self.assertEqual(self.store.list_pending_gates(), [])
 
     async def test_the_reviewer_sees_only_the_diff_evidence_and_has_no_tools_and_no_session(self) -> None:

@@ -166,10 +166,10 @@ class AnalyzeTicketEndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertIn("## Other evidence\n\nNo finding.", report)
         self.assertNotIn("built-in", report)  # the kb standard was found
 
-    async def test_the_run_ends_with_the_four_choices_and_stop_closes_it(self) -> None:
+    async def test_the_run_offers_only_the_choices_whose_agents_are_configured_and_stop_closes_it(self) -> None:
         run_id, _ = await self.run_request()
         status = await self.call("flow__status", run_id=run_id)
-        self.assertEqual([c["id"] for c in status["question"]["choices"]], ["implement", "investigate-more", "write-tests", "stop"])
+        self.assertEqual([c["id"] for c in status["question"]["choices"]], ["stop"])  # no runtime, test or writer agent here
         self.assertEqual((await self.call("flow__answer", run_id=run_id, choice="stop"))["state"], "done")
 
     async def test_every_agent_call_is_audited_with_the_run_and_the_agent_and_none_asked_for_a_confirmation(self) -> None:

@@ -12,10 +12,14 @@ run follow their own skill files and the plan the engine builds for them. Its fr
     max_limit: 100
     needs: [logs]
     includes: [other-playbook]
+    granted_by: pr_url
+    granted_writes: [<cache-refreshing-tool>]
     ---
 
 `needs: [logs]` means the plan must name a project and an environment with log targets in
-`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. The shared
+`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. `granted_writes`
+are the cache-refreshing readers a plan may use without asking once it is bound to the `granted_by` input, because the
+user gave that item to be read. The shared
 standard in `shared/playbook-standard.md` is appended once to every final body. Pure parsing: the files are
 read once at start, never on the tool-call path.
 """
@@ -26,13 +30,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...core.config import PLAYBOOKS_ROOT, ConfigError
-from .workflow_definition import WorkflowDefinition, parse_definition, compile_definition
+from .workflow_definition import INPUTS, WorkflowDefinition, parse_definition, compile_definition
 
 PLAYBOOK_DIR = PLAYBOOKS_ROOT
 STANDARD_FILE = Path("shared") / "playbook-standard.md"
 NEEDS = frozenset({"logs", "source"})
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-_LIST_KEYS = ("servers", "tools", "needs", "includes")
+_LIST_KEYS = ("servers", "tools", "needs", "includes", "granted_writes")
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,8 @@ class Playbook:
     includes: tuple[str, ...]
     body: str
     workflow: WorkflowDefinition | None = None
+    granted_by: str | None = None
+    granted_writes: tuple[str, ...] = ()
 
 
 def load_playbooks(directory: Path = PLAYBOOK_DIR) -> dict[str, Playbook]:
@@ -84,9 +90,15 @@ def parse_playbook(text: str, file_id: str) -> Playbook:
         raise ConfigError(f"Playbook {file_id}: 'servers' and 'tools' must list at least one item")
     if set(lists["needs"]) - NEEDS:
         raise ConfigError(f"Playbook {file_id}: 'needs' may contain only: {', '.join(sorted(NEEDS))}")
+    granted_by = fields.get("granted_by") or None
+    if (granted_by is None) != (not lists["granted_writes"]) or (granted_by is not None and granted_by not in INPUTS):
+        raise ConfigError(f"Playbook {file_id}: 'granted_by' must name a workflow input and comes with 'granted_writes'")
+    if set(lists["granted_writes"]) - set(lists["tools"]):
+        raise ConfigError(f"Playbook {file_id}: 'granted_writes' may list only the playbook's own tools")
     return Playbook(
         playbook_id, fields["when"], lists["servers"], lists["tools"], _parse_limit(fields.get("max_limit"), file_id),
         lists["needs"], lists["includes"], body.strip(), parse_definition(body, file_id),
+        granted_by, lists["granted_writes"],
     )
 
 
@@ -136,8 +148,8 @@ def _merged(playbook: Playbook, all_playbooks: dict[str, Playbook]) -> Playbook:
     group = (playbook, *included)
     limits = [p.max_limit for p in group if p.max_limit is not None]
     body = "\n\n".join([playbook.body, *(f"# Included: {p.id}\n\n{p.body}" for p in included)])
-    return Playbook(playbook.id, playbook.when, _union(group, "servers"), _union(group, "tools"),
-                    min(limits) if limits else None, _union(group, "needs"), playbook.includes, body, playbook.workflow)
+    return replace(playbook, servers=_union(group, "servers"), tools=_union(group, "tools"),
+                   max_limit=min(limits) if limits else None, needs=_union(group, "needs"), body=body)
 
 
 def _union(group: tuple[Playbook, ...], attr: str) -> tuple[str, ...]:

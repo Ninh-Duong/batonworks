@@ -72,6 +72,15 @@ class LoadPlaybooksTest(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_playbooks(self.root)
 
+    def test_a_grant_needs_a_known_input_and_the_playbooks_own_tools(self) -> None:
+        tool = parse_playbook(BASIC, "basic").tools[0]
+        granted = parse_playbook(BASIC.replace("max_limit: 40", f"max_limit: 40\ngranted_by: pr_url\ngranted_writes: [{tool}]"), "basic")
+        self.assertEqual((granted.granted_by, granted.granted_writes), ("pr_url", (tool,)))
+        for bad in (f"granted_writes: [{tool}]", "granted_by: pr_url", f"granted_by: nope\ngranted_writes: [{tool}]",
+                    "granted_by: pr_url\ngranted_writes: [other__tool]"):
+            with self.subTest(bad), self.assertRaises(ConfigError):
+                parse_playbook(BASIC.replace("max_limit: 40", f"max_limit: 40\n{bad}"), "basic")
+
     def test_a_missing_directory_has_no_playbooks(self) -> None:
         self.assertEqual(load_playbooks(self.root / "none"), {})
 

@@ -73,10 +73,10 @@ class ToolProviderTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "p__same"):
             create_mcp_server(self.runtime, [_Provider("p__same"), _Provider("p__same")])
 
-    def test_instructions_describe_the_job_tools_only_when_a_provider_is_installed(self) -> None:
+    def test_instructions_describe_the_job_tools_only_when_submit_is_served(self) -> None:
         plain = create_mcp_server(self.runtime).instructions
-        with_provider = create_mcp_server(self.runtime, [_Provider("p__one")]).instructions
-        job_sentence = "Shared investigation tools:"  # the summary names the job tools only when a provider serves them
+        with_provider = create_mcp_server(self.runtime, [_Provider("hub__submit_issue")]).instructions
+        job_sentence = "Shared investigation tools:"  # the summary names the job tools only when an investigation can be submitted
         self.assertNotIn(job_sentence, plain)
         self.assertIn(job_sentence, with_provider)
 

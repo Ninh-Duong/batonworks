@@ -150,12 +150,12 @@ class FlowEngine(WriteMixin):
         projects: Mapping[str, ProjectConfig] | None = None, audit: Any = None, clock: Callable[[], float] = time.monotonic,
         closing_seconds: float = JobSettings().coordinator_seconds, max_window_hours: int = JobSettings().max_window_hours,
         max_active: int = JobSettings().max_active, follow_up: FollowUpFn | None = None, workspace: Path | None = None,
-        planner_timeout: float = FlowSettings().planner_timeout_seconds,
+        planner_timeout: float = FlowSettings().planner_timeout_seconds, planner_ready: bool = True,
     ) -> None:
         self.store, self.pipelines, self.agents, self.planner = store, pipelines, agents, planner
         self.projects, self.audit, self.clock = projects, audit, clock
         self.closing_seconds, self.max_window_hours, self.max_active = closing_seconds, max_window_hours, max_active
-        self.follow_up, self.planner_timeout = follow_up, planner_timeout
+        self.follow_up, self.planner_timeout, self.planner_ready = follow_up, planner_timeout, planner_ready
         self.workspace = workspace or HUB_ROOT  # the worktrees of write runs live under `<workspace>/.batonworks/worktrees`
         self._writer_lock = asyncio.Lock()  # one Writer session at a time, across runs
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -164,6 +164,24 @@ class FlowEngine(WriteMixin):
     @property
     def active_runs(self) -> int:
         return len(self._planning) + sum(1 for task in self._tasks.values() if not task.done())
+
+    # --- what can run --------------------------------------------------------------------------------------------
+
+    def _absent(self, pipeline: Pipeline, *, tests_only: bool = False) -> list[str]:
+        """The agents the pipeline needs that cannot run; a tests-only run never starts the Writer or the reviewer."""
+        unused = {"writer", "code-reviewer"} if tests_only else set()
+        return sorted({s.agent for s in pipeline.steps if s.agent and s.agent != PLANNER_AGENT} - set(self.agents) - unused)
+
+    def readiness(self) -> dict[str, list[str]]:
+        """Each pipeline a request can start (the read-only ones) -> the agents it still lacks; an empty list means ready."""
+        planner = [] if self.planner_ready else [PLANNER_AGENT]
+        return {name: planner + self._absent(pipeline) for name, pipeline in self.pipelines.items() if not pipeline.writes}
+
+    def _can_choose(self, choice: str) -> bool:
+        """False for a final choice that would start a pipeline whose agents are not configured: it is not offered."""
+        target = self.pipelines.get(CHOICE_TARGETS.get(choice, ""))
+        tests_only = CHOICE_INPUTS.get(choice, {}).get("mode") == TESTS_ONLY
+        return target is None or not self._absent(target, tests_only=tests_only)
 
     # --- the calls a client makes ----------------------------------------------------------------------------
 
@@ -302,8 +320,7 @@ class FlowEngine(WriteMixin):
         await store_call(self.store.set_run_pipeline, run_id, pipeline.id)
         await self._save_workflow(run_id, plan)
         await store_call(self.store.save_step, run_id, "plan", agent=PLANNER_AGENT, state="ok", input_text=request, output=plan.to_json())
-        unused = {"writer", "code-reviewer"} if is_tests_only(plan) else set()  # a tests-only run never starts them
-        absent = sorted({s.agent for s in pipeline.steps if s.agent and s.agent != PLANNER_AGENT} - set(self.agents) - unused)
+        absent = self._absent(pipeline, tests_only=is_tests_only(plan))
         if absent:
             return await self._ask_choice(run_id, f"The {', '.join(absent)} agent is not configured, so this pipeline cannot run. "
                                                   "Add a provider and a model for it in config/private/agents.json.", ("stop",))
@@ -629,6 +646,7 @@ class FlowEngine(WriteMixin):
         choices = ctx.pipeline.final_choices
         if progress.stopped:
             choices = tuple(c for c in CHOICES_AFTER_A_PARTIAL_RUN if c in choices) or ("stop",)
+        choices = tuple(choice for choice in choices if self._can_choose(choice))
         await self._ask_choice(ctx.run_id, text, choices, partial=progress.partial and not progress.failed, failed=progress.failed)
 
     async def _ask_choice(self, run_id: str, text: str, choices: tuple[str, ...], *, partial: bool = False, failed: bool = False) -> None:

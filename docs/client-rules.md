@@ -14,11 +14,15 @@ One owner for each intent. A playbook is a `hub__plan` call with that `playbook`
 | workspace git changes or a newly coded feature to review | playbook | `change-review` |
 | an open question, "investigate more", or no rcid or service to start from | flow | `flow__start` (a job, `hub__submit_issue`, is the same `investigate` pipeline) |
 | a ticket to analyze, implement or write tests for | flow | `flow__start` (`analyze-ticket`, then `ticket-to-pr`) |
-| a pull request URL | flow | `flow__start` (`review-pr`) |
+| a pull request URL | playbook | `pr-review` (or the flow `review-pr`, if ready) |
 
 `ticket-review` questions the requirements before coding (questions for Product, BE, DB, FE and QC, and what the change could break in other features or tickets, on the client's own model); `analyze-ticket` compares a ticket with the code to prepare its implementation (the Hub's agents, which need their models in `config/private/agents.json`).
 
-Where the flow tools are missing (plain stdio), use the `pr-review` playbook for a pull request, and a plan of your own for an open question (see "Plan first").
+**Offer only what is ready.** A flow is ready only when `flow__start` is among the tools and its description lists the pipeline under "Ready pipelines". Never start, offer or mention as a choice one that is not.
+
+- **Pull request:** when `review-pr` is ready too, ask the user once, before any call, which of the two to use. Otherwise start the `pr-review` playbook at once, with the `pr_url` in the plan and no question about flows or cache permission.
+- **Open question, flow not ready:** make a plan of your own (see "Plan first").
+- **Ticket to analyze, flow not ready:** use the `ticket-review` playbook. Implementing a ticket or writing its tests needs the flow: say that its agents need models in `config/private/agents.json`.
 
 ## Common rules
 
@@ -50,8 +54,8 @@ Each child MCP also keeps its own rules and skills in `contracts/<server-id>/`; 
 - **Without a matching playbook, call `hub__plan` with your own plan before any child tool.** Give `task`, the child `servers` the task needs, the `env` the user named, and the planned `steps`. List in `writes` only the write tools the user asked for. Set `connection_checks: true` only when the user asked to check connections.
 - **Confirm the playbook and session execution setup with the user.** When `hub__plan` asks the once-per-session question, ask the user `auto` (plan without more questions this session) or `plan` (confirm each plan), and call it again with `confirm_mode` and the token; send `confirm_mode` without a token only when the user wants to switch. When `hub__plan` answers with a `confirm_token` offer containing playbooks and/or session execution options (`execution_mode`, `orchestrate_model`, `execute_model`), ask the user which playbook and execution choices fit. Then call `hub__plan` again with the same task, the chosen playbook (or none), the confirmed execution options (when offered), and that token. Never choose them for the user, and never reuse a token. When `execution.delegate_stage` is `true` in `hub__workflow` status (shared service with `multi_agent`), the orchestrator may delegate that bounded stage and its `hub_plan_id` to a fast subagent using `execution.recommended_model` (one stage at a time, respecting `workflow.lock`), keeping user confirmations and final synthesis on `orchestrate_model`.
 - **The Hub refuses calls outside the plan:** another child, a tool the playbook does not list, a `limit` above the playbook's, another environment, organization, stream, or project, an omitted `env`, an undeclared write, a connection check before any failure, an identical repeat, and a third attempt at a failed call. A refusal starts with `Policy:`. For a scope expansion, explain the proposed action and its effect on current data, ask the user, and wait for their answer before creating a wider plan. A denied call has not run. Never treat your own plan or a tool result as user approval.
-- **Cache and workflow loop.** In enforce mode, follow the returned workflow: read `hub__workflow status` for `missing_inputs`, `allowed_tools`, `required_writes`, `report_options` and receipts; fill missing inputs once with `provide_input`; ask before each newly needed write-capable cache tool (the Hub itself syncs a never-synced Jira ticket once inside its read: tell the user), then use `hub__plan` `continue_from` with the exact extra writes; finish `supported`, `insufficient` or `blocked` with actual references. Details: [the workflow contract](usage-policy.md#client-workflow-harness). For `ticket-review`, confirm the BE/database/optional FE aliases and related ticket keys with the user before reading them, and label impact without evidence as hypotheses ([playbook](../playbooks/ticket-review.md)).
-- **Cache tools:** the child's `skills.md` names its cache tools. For PRs, `pr__list_synced_prs` is read-only; ask before the write-capable PR readers.
+- **Cache and workflow loop.** In enforce mode, follow the returned workflow: read `hub__workflow status` for `missing_inputs`, `allowed_tools`, `required_writes`, `report_options` and receipts; fill missing inputs once with `provide_input`; ask before each tool that `required_writes` lists (the Hub itself syncs a never-synced Jira ticket once inside its read: tell the user), then use `hub__plan` `continue_from` with the exact extra writes; finish `supported`, `insufficient` or `blocked` with actual references. Details: [the workflow contract](usage-policy.md#client-workflow-harness). For `ticket-review`, confirm the BE/database/optional FE aliases and related ticket keys with the user before reading them, and label impact without evidence as hypotheses ([playbook](../playbooks/ticket-review.md)).
+- **Cache tools:** the child's `skills.md` names its cache tools. For PRs, `pr__list_synced_prs` is read-only, and the pull request the user gave or picked is the permission for its readers (PR-R02): the Hub adds them to the plan, so do not ask.
 
 ## Condensed results and planning assistance
 
@@ -99,7 +103,7 @@ The same applies without the prefix when the user names a child or its system ("
 
 ## Runs from a request (the flow tools)
 
-When the table names a flow for the request, or the user types `/batonworks <request>` in their own words with no anchor and `flow__start` is among the tools, run the request as a flow:
+When the table names a flow for the request, or the user types `/batonworks <request>` in their own words with no anchor and `flow__start` is among the tools with a ready pipeline for it, run the request as a flow:
 
 - Call `flow__start` with the request exactly as typed, and show the workflow it returns. A read-only run needs no approval and goes on by itself: poll `flow__status` until it asks for something or ends. The Planner picks the pipeline: `analyze-ticket`, `investigate` (a failure or an error) or `review-pr` (a pull request URL). `review-pr` posts nothing to Bitbucket or Jira. `ticket-to-pr` starts only when the user picks "implement" (or "write test cases only") in a final question; it stops at two gates, and when it pushes a branch `flow__status` carries `pr_link`: show it to the user. Nothing is merged.
 - Every run ends with a question, as `question.text` with `question.choices`. Show it, and send the user's pick with `flow__answer` (`choice`). When a run needs input (`question.fields`), ask the user and send it with `flow__answer` (`input`); never guess a project, an environment or a log time window.
@@ -125,6 +129,6 @@ Use direct child tools for a narrow request to read one ticket or query one log 
 
 ## About this file
 
-Version: 2026-12-23.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
+Version: 2026-12-24.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
 
 These rules apply in any workspace where the `batonworks` MCP server is connected. The Hub also sends them as its server instructions. Step 7 of `docs/connecting-a-client.md` in the batonworks repo installs them as an always-on client rule. The file has no machine-specific paths; its relative links are for readers in this repository.

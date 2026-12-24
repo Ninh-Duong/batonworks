@@ -344,7 +344,9 @@ class PlanBook:
         if not previous.writes <= plan.writes:
             raise PolicyRefused("Continuation may only add cache-refresh write permissions.")
         added = plan.writes - previous.writes
-        if not added or not all(_refreshes(catalog, name) for name in added):
+        if not added:
+            raise PolicyRefused("The plan already allows those writes: go on with it, no continuation is needed.")
+        if not all(_refreshes(catalog, name) for name in added):
             raise PolicyRefused("Continuation must add only explicitly permitted cache-refresh tools.")
         plan.workflow = copy.copy(old)
         plan.workflow.lock = asyncio.Lock()
@@ -432,6 +434,17 @@ def provide_workflow_input(plan: Plan, inputs: dict[str, Any], catalog: PlanCata
     plan.project, plan.env, plan.window = context.get("project"), context.get("env"), workflow.window
     plan.target = project.logs.get(plan.env) if project else None
     plan.sql_target = project.sql.get(plan.env) if project else None
+    plan.writes |= _granted_writes(plan, catalog)
+
+
+def _granted_writes(plan: Plan, catalog: PlanCatalog) -> frozenset[str]:
+    """The cache-refreshing readers the playbook grants once the plan is bound to its `granted_by` input. The workflow
+    keeps every call on that one item and refuses a forced refresh, so nothing else becomes writable."""
+    playbook = plan.playbook
+    if playbook is None or playbook.granted_by is None or not plan.workflow.context.get(playbook.granted_by):
+        return frozenset()
+    return frozenset(name for name in playbook.granted_writes if name in catalog.tools and not catalog.tools[name].read_only
+                     and catalog.tools[name].server_id in plan.servers and _refreshes(catalog, name))
 
 
 def _check_source_envs(context: dict[str, Any], catalog: PlanCatalog) -> None:

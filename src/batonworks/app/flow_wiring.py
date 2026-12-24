@@ -60,7 +60,7 @@ def build_flow(
     engine = FlowEngine(
         store, pipelines, team.agents(), team.plan, projects=projects, audit=audit, closing_seconds=jobs.coordinator_seconds,
         max_window_hours=jobs.max_window_hours, max_active=jobs.max_active, follow_up=team.follow_up,
-        planner_timeout=settings.flow.planner_timeout_seconds,
+        planner_timeout=settings.flow.planner_timeout_seconds, planner_ready="planner" not in team.unavailable,
     )
     gates = GateController(store, engine, wait=timedelta(minutes=settings.flow.gate_wait_minutes))
     return FlowWiring(engine, FlowTools(engine, store), sessions, gates)

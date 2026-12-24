@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.error import HTTPError, URLError
 
 from batonworks.app import cli
@@ -528,6 +529,15 @@ class AdminClientTest(unittest.TestCase):
         absent = self.path.with_name("absent.json")
         cli.main(["status"], out=lines.append, admin_factory=lambda: AdminClient(opener=AdminOpener({}), connection_file=absent))
         self.assertNotIn(ADMIN_TOKEN, "\n".join(lines))
+
+
+class ReadyFlowTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_run_without_a_ready_flow_says_what_to_configure_and_calls_nothing(self) -> None:
+        client = cli.McpFlowClient()
+        client._client = SimpleNamespace(list_tools=AsyncMock(return_value=SimpleNamespace(tools=[])), call_tool=AsyncMock())
+        with self.assertRaisesRegex(CliError, "agents.json"):
+            await client.call("flow__start", {"request": "x"})
+        client._client.call_tool.assert_not_awaited()
 
 
 if __name__ == "__main__":

@@ -158,6 +158,13 @@ class ToolsTest(JobCase):
                          {"hub__list_projects": True, "hub__submit_issue": False, "hub__get_job": True, "hub__get_job_detail": True,
                           "hub__provide_job_input": False, "hub__cancel_job": False})
 
+    async def test_submit_is_listed_only_when_the_investigation_can_run(self) -> None:
+        for configured in ((), ("runtime", "source", "analyst"), ("planner", "source", "analyst")):
+            with self.subTest(configured=configured):
+                names = {tool.name for tool in self.build(configured=configured).tool_definitions()}
+                self.assertNotIn("hub__submit_issue", names)
+                self.assertIn("hub__list_projects", names)
+
     async def test_project_discovery_returns_aliases_and_environments_not_roots(self) -> None:
         self.build()
         listed = await self.call("hub__list_projects")

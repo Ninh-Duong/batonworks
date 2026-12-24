@@ -11,7 +11,7 @@ from pathlib import Path
 from tests.helpers.bcp import connect
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HUB_ROOT, HubConfig, ServerConfig, ToolRoute
-from batonworks.hub.instructions import INSTRUCTIONS_SUMMARY
+from batonworks.hub.instructions import INSTRUCTIONS_SUMMARY, NO_FLOW_SUMMARY
 from batonworks.hub.server import HubRuntime, server_instructions
 from batonworks.core.settings import Settings
 
@@ -36,7 +36,7 @@ class InstructionsTest(unittest.TestCase):
         return runtime
 
     def test_instructions_start_with_the_summary_and_list_the_tools(self) -> None:
-        text = server_instructions(self.runtime(), with_jobs=False)
+        text = server_instructions(self.runtime(), with_jobs=False, with_flow=True)
         self.assertTrue(text.startswith(INSTRUCTIONS_SUMMARY))
         self.assertIn("- child: child__tool0, child__tool1", text)
 
@@ -50,12 +50,12 @@ class InstructionsTest(unittest.TestCase):
         self.assertNotIn("Detected siblings", after)
 
     def test_instructions_stay_within_the_budget_with_many_tools(self) -> None:
-        text = server_instructions(self.runtime(tool_count=400), with_jobs=True)
+        text = server_instructions(self.runtime(tool_count=400), with_jobs=True, with_flow=True)
         self.assertLessEqual(len(text), 4096)
         self.assertTrue(text.startswith(INSTRUCTIONS_SUMMARY))
 
     def test_the_routing_table_and_the_first_common_rule_survive_the_cut_with_a_real_tool_list(self) -> None:
-        text = server_instructions(self.runtime(tool_count=50, long_names=True), with_jobs=True)
+        text = server_instructions(self.runtime(tool_count=50, long_names=True), with_jobs=True, with_flow=True)
         rules = (HUB_ROOT / "docs" / "client-rules.md").read_text(encoding="utf-8")
         start = rules.index("## Where a request goes")
         table = [line for line in rules[start:rules.index("## Common rules")].splitlines() if line.startswith("|")]
@@ -64,6 +64,13 @@ class InstructionsTest(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn("COMMON-R01", text)
         self.assertIn("flow__start", text[:512])  # Codex reads only the first 512 characters
+
+    def test_without_a_ready_flow_the_summary_offers_none(self) -> None:
+        text = server_instructions(self.runtime(), with_jobs=False)
+        self.assertTrue(text.startswith(NO_FLOW_SUMMARY))
+        self.assertNotIn("flow__start", NO_FLOW_SUMMARY)
+        self.assertIn("No flow is configured", text[:512])  # Codex reads only the first 512 characters
+        self.assertNotIn("hub__submit_issue starts", text)
 
     def test_a_cut_rules_section_names_client_rules_not_the_tool_list(self) -> None:
         text = server_instructions(self.runtime(), with_jobs=True)

@@ -28,11 +28,18 @@ class FlowTools:
         self.store = store
 
     def tool_definitions(self) -> list[Tool]:
+        """The five tools; without `flow__start` when no pipeline can run, so that no client offers one. The others stay:
+        a run from before a configuration change can still be read and answered."""
+        readiness = self.engine.readiness() if self.engine is not None else {}
+        tools = self._definitions(_readiness_note(readiness))
+        return tools if self.engine is None or not all(readiness.values()) else [t for t in tools if t.name != "flow__start"]
+
+    def _definitions(self, note: str) -> list[Tool]:
         run_id = {"run_id": {"type": "string"}}
         return [
             _tool("flow__start", "Start a run from the user's request, typed as it is. The Planner chooses a pipeline and the workflow comes back for "
                   "you to show (pipeline, scope, agents in order, budget, gates, and the optional agents that are not available). "
-                  "A read-only run then goes on by itself: poll flow__status.",
+                  "A read-only run then goes on by itself: poll flow__status." + note,
                   {"request": {"type": "string", "minLength": 1, "maxLength": _REQUEST_CHARS}, "project": {"type": "string"},
                    "env": {"type": "string"}}, ("request",), read_only=False),
             _tool("flow__status", "The state of a run: its steps, whether it is partial or failed, the question it asks, and a gate "
@@ -112,6 +119,15 @@ class FlowTools:
             return {"part": "evidence", "items": pages}
         except KeyError as missing:
             raise ValueError(f"Unknown source ID {missing}.") from None
+
+
+def _readiness_note(readiness: dict[str, list[str]]) -> str:
+    """Which pipelines can run now, for the description of `flow__start`: a client offers only those."""
+    if not readiness:
+        return ""
+    ready = [name for name, missing in readiness.items() if not missing]
+    blocked = [f"{name} (no model for {', '.join(missing)})" for name, missing in readiness.items() if missing]
+    return f" Ready pipelines: {', '.join(ready)}." + (f" Not ready, do not offer or start: {'; '.join(blocked)}." if blocked else "")
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: tuple[str, ...], *, read_only: bool) -> Tool:
