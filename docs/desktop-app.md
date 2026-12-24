@@ -15,10 +15,10 @@ A resizable frosted-glass window (Qt), installed on its own with `batonworks-sta
     - **Track AI clients**, the activity UI saved for every start (see [Hub settings](#hub-settings)).
     - **BitNet (local AI)**, plan requests and condense large results on this PC. While it is not installed the tab shows **Install BitNet**; see [BitNet install](#bitnet-install).
     - **Start Hub at sign-in** (the Hub's task, changed through the Hub's API) and **Open this app at sign-in** (the app's own entry in the user's Run key; only in the installed app).
-  - **MCPs:** each child MCP on or off.
+  - **MCPs:** each child MCP on or off; the arrow of a row opens what that child may do, per environment (see [Access switches](#access-switches)).
   - **Config:** `projects.json` and `agents.json`, then each child MCP's required settings and the state of its requirements file (see [Child config files](#child-config-files)). The edit button of each row opens its private file in the user's editor; the app never reads its values.
 
-  The Hub keeps these settings, so the Hub and MCPs tabs show them only while it runs (otherwise `desktop.settings.needsHub`); the Config tab keeps its file rows while the Hub is stopped (see [Child config files](#child-config-files)). Changes are saved by the Hub to `config/private/hub.json`: toggling a child MCP (`servers.<id>.enabled`) live-reloads that child via `HubRuntime.reload_server`, while tracking and BitNet extension changes apply at the next Hub start (the card shows **Restart Hub**).
+  The Hub keeps these settings, so the Hub and MCPs tabs show them only while it runs (otherwise `desktop.settings.needsHub`); the Config tab keeps its file rows while the Hub is stopped (see [Child config files](#child-config-files)). Changes are saved by the Hub to `config/private/hub.json`: toggling a child MCP (`servers.<id>.enabled`) live-reloads that child via `HubRuntime.reload_server`, an access switch applies from the next call, while tracking and BitNet extension changes apply at the next Hub start (the card shows **Restart Hub**).
 - **Update card.** The card reports updates for the Hub and enabled child MCPs, and stays compact: the title with **What's new** beside it, one status sentence, one summary line (`done/total done`, then only the components that are not finished, with their state or error; the tooltip lists every component), and a rolling log of the newest progress line per component (three rows, newest on top, each older row fainter, fixed height). One main button shows at a time: **Update**, or **Retry** for failed components; a ⟳ button checks now. The status sentence is red only when installing the app itself failed. The app installer runs last when a newer release exists (see [Updates](#updates)).
 - **Waiting for you (approval gates).** A pipeline such as `ticket-to-pr` stops at two gates, **plan** and **diff**, that only the user may approve, here or with the `baton` CLI. While runs wait, a **Waiting for you** card appears on the Overview (hidden when none wait), the Overview entry shows how many wait, and the card lists each run: pipeline, which gate, and a one-line summary. The list is read on the same 5-second poll as the status (`GET /dashboard/api/runs?state=awaiting_gate`; an older Hub without that route shows nothing). **Review** opens a dialog, because a card is too narrow for a diff:
   - The plan or diff shows one page at a time (`GET /dashboard/api/runs/{run_id}/gates/{gate}?offset=…&limit=4000`), read on a worker thread so the window never freezes; **Next page** follows `next_offset` until it is empty. A diff uses a fixed-width font without wrapping. Text from the Hub is shown as plain text, never as markup.
@@ -86,11 +86,28 @@ How releases, numbering, and upgrades of the other parts work is in [versioning.
 The Hub and MCPs tabs call the Hub's settings API (`hub/admin/settings_api.py`, see [Architecture](#architecture)). The Hub then changes `config/private/hub.json` through `src/batonworks/hub/hub_settings.py`, the only writer of these values:
 
 - **`servers.<id>.enabled`.** The MCPs tab lists the children found next to the Hub (`../<id>`) or listed in `hub.json`. It never offers a missing repository, which would stop the Hub from starting. A child whose private config still holds `<SET_BY_USER>` shows "needs credentials". Toggling a child saves `hub.json` and live-reloads that child (`HubRuntime.reload_server`, returning `reloaded` in the API response).
+- **`servers.<id>.access`.** What the child may do: [Access switches](#access-switches).
 - **Top-level `extensions`.** `["activity-ui"]` and/or `["bitnet"]` keep those extensions on for every start, logon starts included, until turned off. The service starts the union of this list and the one-shot `launch.json` that `batonctl ... -Ui` writes. `load_config` ignores the key.
 
-Writes are atomic and keep every other key as it is. Only booleans and the extension list are written, so `hub.json` stays free of secrets. With `BATONWORKS_CONFIG` set, the file belongs to the user: the API refuses changes (409) and the Hub, MCPs, and Config tabs show the values read-only.
+Writes are atomic and keep every other key as it is. Only booleans, access group and environment names, and the extension list are written, so `hub.json` stays free of secrets. With `BATONWORKS_CONFIG` set, the file belongs to the user: the API refuses changes (409) and the Hub, MCPs, and Config tabs show the values read-only.
 
 Restart and Stop disconnect AI clients for a moment, so they need a second click within `CONFIRM_MS` (4 s); the armed button turns `red` and reads `desktop.settings.confirm`.
+
+### Access switches
+
+Each row of the MCPs tab opens a panel with one line per access group of that child: Read, Read schema, Read data, Sync cache, Export files, Execute. The child declares its groups ([child-protocol.md → Access groups](child-protocol.md#access-groups)), so the app and the Hub hold no list per child, and a new child shows the right switches by itself.
+
+- **Environments.** A group whose tools take an environment has a switch for DEV, STG and PROD; another group has one switch. A group the child lists as `unsupported` shows `desktop.settings.access.unsupported` and no switch.
+- **Saved at once.** A click sends `POST /dashboard/api/settings/servers/{server_id}/access`. The Hub writes the value to `hub.json` and uses it from the next call, without a restart. When it cannot save, nothing changes: the switch goes back and the footer shows `desktop.error.settings`.
+- **Defaults.** A switch the user never clicked is not in the file: every group is on, except Execute, which is off everywhere.
+
+  ```json
+  "mcp-sqlserver": { "enabled": true, "access": { "data": { "prod": false } } }
+  ```
+
+- **By hand.** An edit of `access` in the file is read at the next Hub start; a value of the wrong type is a config error, never "on".
+- **Not connected.** The Hub knows the groups only from a connected child; until then the panel says `desktop.settings.access.notConnected`.
+- **What it stops.** Every call that goes through the Hub: direct, in a batch, in a workflow, and by the agents of a run ([usage-policy.md → Access switches](usage-policy.md#access-switches)). It does not stop a client that connects to a child without the Hub, or a program on this PC that edits `hub.json`.
 
 ## Child config files
 
@@ -173,7 +190,8 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/accounts_page.py` | `AccountsPage`, the content of the AI accounts card: the two target switches, ⟳, one `AgentSection` per agent, and the note. `active_text` and `active_profile` build the caption and the profile in use. |
 | `desktop/accounts_controller.py` | `AccountsMixin`: the worker read and switch, the remembered targets, and the mini bar button. |
 | `desktop/settings.py` | `SettingsPanel`, the Settings card (title, tab row, one visible page, restart notice), and `AppearancePage`. Pages report choices through callbacks and show the current ones through `sync`; `StatusWindow` applies and saves them. |
-| `desktop/hub_page.py` | `HubPage` (Hub control, Track AI clients, BitNet switch, the two sign-in switches) and `ChildrenPage` (one On/Off row per child). Both show `desktop.settings.needsHub` while the Hub is not running. |
+| `desktop/hub_page.py` | `HubPage` (Hub control, Track AI clients, BitNet switch, the two sign-in switches) and `ChildrenPage` (one On/Off row per child, which opens its `AccessPanel`). Both show `desktop.settings.needsHub` while the Hub is not running. |
+| `desktop/access_panel.py` | `AccessPanel`: the access switches of one child, rebuilt only when its groups change. |
 | `desktop/config_page.py` | `ConfigPage`, the Config tab: one row per child with its requirements state and the edit button. `config_status` maps a child's settings to a tone and a locale key. |
 | `desktop/update.py` | Logic, no Qt. `check_latest` (one request to the latest Release; any failure is `None`), `update_blocked` (the health gate), `download_verified` (the SHA-256 is compared before anything runs), `launch_update` (the hidden PowerShell that waits, installs silently, and reopens the app), `install`, and the `Updater` the window takes (a fake in tests). |
 | `desktop/update_card.py` | `UpdateCard`: the card above the actions, with its note line (version in use, the gate, progress, or the one fixed failure sentence). |
@@ -385,6 +403,7 @@ The app's own keys:
 - `desktop.bitnet.step.{prepare,runtime,model,extract}`
 - `desktop.bitnet.error.{platform,cpu,disk,network,release,checksum,extract,cancelled,unexpected,request}`
 - `desktop.bitnet.state.{not_installed,off,installing,starting,ready,restarting,unavailable,stopped}`
+- `desktop.settings.access.{read,schema,data,sync,export,execute,unsupported,notConnected,show,hide}`
 - `desktop.usage.{line,detail,now,justNow,minutesAgo}`
 - `desktop.processing.{line,sourceLine}`
 - `desktop.processing.operation.{plan,child_call,condense}`
@@ -461,6 +480,8 @@ The tests skip with a reason only if Qt cannot load; the CI Linux job installs t
 `tests/hub/test_settings_api.py` covers the Hub's settings API: the payload, the bearer requirement, changes, bad bodies, unknown children, a custom config, unreadable settings, and the Hub's sign-in task. `tests/hub/test_service_config.py` covers the connection file: written once, read back by the app, its path overrides, and the service logging only the error type.
 
 `tests/hub/test_hub_settings.py` covers the `hub.json` writes: kept keys, a missing file, refused children, the saved mode, credentials, the read-only explicit config, and failed writes.
+
+`tests/desktop/test_desktop_access.py` covers the access switches in the window, and `tests/hub/test_access_runtime.py` the Hub's gate behind them.
 
 `tests/repo/test_bootstrap_scripts.py` covers:
 - that `batonctl install` registers no task for the app, and `batonctl app` opens the installed exe or else runs from source;

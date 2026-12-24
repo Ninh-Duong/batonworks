@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/021-mcp-access-switches` (spec folder `021-mcp-access-switches`)
 **Created**: `2026-12-24`
-**Status**: `In progress`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-24: in Settings → MCPs, show what each MCP can do and turn it on or off, for DEV, STG and PROD. When something is off, the Hub refuses the AI agent's call and says it is not turned on.
 

@@ -111,6 +111,8 @@ Create the folder `contracts/<id>/` with `rules.md`, `skills.md` and `setup.md`,
 2. After the user confirms, set `"enabled": true` for the server and the feature in `hub.json`.
 3. Restart the MCP client that runs the Hub (`scripts/start.ps1` / `scripts/start.sh`, see [manual-setup.md → Run](manual-setup.md#run)). Config is read only at startup.
 
+4. Tell the user which access groups the child has (batonworks Status > Settings > MCPs). A child without a manifest starts with its write tools off, because they count as Execute. Never write `access` in `hub.json` yourself.
+
 ## 6. Verify
 
 Check the newest events in `logs/batonworks.jsonl`:
