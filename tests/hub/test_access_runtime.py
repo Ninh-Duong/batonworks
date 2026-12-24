@@ -20,6 +20,7 @@ from batonworks.core.child_protocol import error_kind_of
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.core.hub_client import internal_scope
 from batonworks.core.settings import PolicySettings, Settings
+from batonworks.hub.admin.api import DashboardHandlers
 from batonworks.hub.children.access_runtime import AccessMixin
 from batonworks.hub.resources import namespace_uri
 from batonworks.hub.results.full_results import FullResultStore
@@ -121,6 +122,17 @@ class AccessGateTest(unittest.IsolatedAsyncioTestCase):
         runtime.apply_access("shop", Access({"data": {"prod": True}}))
         self.assertFalse((await self.call(runtime, "shop__rows", env="prod")).is_error)
         runtime.apply_access("gone", DATA_OFF_IN_PROD)  # a child that is not running: nothing to apply
+
+    async def test_a_reloaded_config_keeps_the_switches_in_use(self) -> None:
+        runtime = self.runtime(Access())
+        read_before_the_click = runtime.config
+        runtime.apply_access("shop", DATA_OFF_IN_PROD)
+        self.assertEqual(runtime._keep_live_access(read_before_the_click).servers["shop"].access, DATA_OFF_IN_PROD)
+
+    async def test_the_settings_api_uses_the_running_hub(self) -> None:
+        handlers = DashboardHandlers(self.runtime()).settings
+        self.assertEqual([item["group"] for item in handlers.access_groups()["shop"]],
+                         ["schema", "data", "sync", "export", "execute"])
 
     async def test_a_batch_refuses_only_the_call_that_is_off(self) -> None:
         calls = [{"tool": "shop__rows", "arguments": {"env": env}} for env in ("dev", "prod")]

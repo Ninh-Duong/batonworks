@@ -13,7 +13,7 @@ from typing import Any
 from mcp.types import CallToolResult
 
 from ...core.access import DATA, ENVS, GROUPS, LABELS, READ, SCHEMA, Access, ToolAccess, tool_access
-from ...core.config import ToolRoute
+from ...core.config import HubConfig, ToolRoute
 from ..planning.policy import CallFacts
 from ..results.runtime import error_result
 
@@ -109,6 +109,13 @@ class AccessMixin:
             if tools:
                 found[server_id] = groups
         return found
+
+    def _keep_live_access(self, new_config: HubConfig) -> HubConfig:
+        """A reloaded config with the switches now in use for the children that run: one may have been clicked while it
+        was read, and a change made by hand waits for a Hub restart."""
+        return replace(new_config, servers={
+            server_id: replace(server, access=self.config.servers.get(server_id, server).access)
+            for server_id, server in new_config.servers.items()})
 
     def apply_access(self, server_id: str, access: Access) -> None:
         """Use the saved switches from the next call on. Turning something off also forgets stored results, so the rest of

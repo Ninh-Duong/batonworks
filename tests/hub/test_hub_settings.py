@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -64,6 +65,29 @@ class HubSettingsTest(unittest.TestCase):
         self.assertIn(ServerSwitch("mcp-server-logs", False), hub_settings.read_settings().servers)
         self.assertNotIn("mcp-server-logs", config.load_config().servers)
         self.assertEqual(list(self.private.glob(".hub-*")), [])
+
+    def test_an_access_switch_saves_only_what_was_clicked_and_loads_back(self) -> None:
+        self.write_hub_json({"version": 1, "servers": {"mcp-server-logs": {"enabled": True, "note": "kept"}}, "features": {}})
+        hub_settings.set_access("mcp-server-logs", "read", "prod", False)
+        saved = hub_settings.set_access("mcp-server-logs", "sync", None, False)
+        entry = json.loads(self.hub_json.read_text(encoding="utf-8"))["servers"]["mcp-server-logs"]
+        self.assertEqual(entry, {"enabled": True, "note": "kept", "access": {"read": {"prod": False}, "sync": False}})
+        self.assertEqual(config.load_config().servers["mcp-server-logs"].access, saved)
+
+    def test_a_malformed_access_is_refused_and_left_as_it_is(self) -> None:
+        self.write_hub_json({"version": 1, "servers": {"mcp-server-logs": {"access": {"read": "off"}}}, "features": {}})
+        with self.assertRaisesRegex(config.ConfigError, "mcp-server-logs access.read"):
+            hub_settings.set_access("mcp-server-logs", "read", "prod", True)
+        self.assertIn('"off"', self.hub_json.read_text(encoding="utf-8"))
+
+    def test_two_switches_clicked_at_once_are_both_saved(self) -> None:
+        with ThreadPoolExecutor(6) as pool:
+            for env in ("dev", "stg", "prod"):
+                pool.submit(hub_settings.set_access, "mcp-server-logs", "read", env, False)
+                pool.submit(hub_settings.set_access, "mcp-jira-sync", "read", env, False)
+        servers = json.loads(self.hub_json.read_text(encoding="utf-8"))["servers"]
+        off = {"access": {"read": {"dev": False, "stg": False, "prod": False}}}
+        self.assertEqual(servers, {"mcp-server-logs": off, "mcp-jira-sync": off})
 
     def test_a_missing_config_is_created_with_only_the_change(self) -> None:
         hub_settings.set_server_enabled("mcp-jira-sync", False)
@@ -143,7 +167,8 @@ class HubSettingsTest(unittest.TestCase):
             self.assertTrue(settings.activity_ui)
             self.assertEqual(settings.servers, (ServerSwitch("mcp-server-logs", False),))
             for change in (lambda: hub_settings.set_extension(ACTIVITY_UI, False),
-                           lambda: hub_settings.set_server_enabled("mcp-server-logs", True)):
+                           lambda: hub_settings.set_server_enabled("mcp-server-logs", True),
+                           lambda: hub_settings.set_access("mcp-server-logs", "read", None, True)):
                 with self.assertRaises(config.ConfigError):
                     change()
 

@@ -1,22 +1,26 @@
-"""Hub settings the desktop app may change: child MCPs on or off, and the saved activity-UI mode.
+"""Hub settings the desktop app may change: child MCPs on or off, their access switches, and the saved extensions.
 
-Only `servers.<id>.enabled` booleans and the top-level `extensions` list are ever written to
+Only `servers.<id>.enabled`, `servers.<id>.access` and the top-level `extensions` list are ever written to
 `config/private/hub.json`, so the file stays free of secrets; every other key is kept as it is.
-Changes apply at the next Hub start.
+This module only saves: the settings API applies a child's switch to the running Hub, an extension waits for the next start.
 """
 from __future__ import annotations
 
 import copy
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..core.access import Access, parse_access
 from ..core.jsonio import read_json, write_json_atomic
 from ..core import config, private_templates
 from ..core.extensions import ACTIVITY_UI, BITNET, EXTENSIONS_KEY, KNOWN_EXTENSIONS, saved_extensions
 
 PRIVATE_FILES = ("projects", "agents")
 _EMPTY_CONFIG = {"version": 1, "servers": {}, "features": {}}
+# One read-change-write at a time, so two quick clicks cannot lose each other's change.
+_CHANGE_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -42,12 +46,35 @@ def read_settings(config_path: str | Path | None = None) -> HubSettings:
 def set_server_enabled(server_id: str, enabled: bool, config_path: str | Path | None = None) -> None:
     if server_id not in {switch.server_id for switch in config.server_switches(config_path)}:
         raise config.ConfigError("Unknown child MCP")
-    raw = _editable_config(config_path)
+    with _CHANGE_LOCK:
+        raw = _editable_config(config_path)
+        _server_entry(raw, server_id)["enabled"] = bool(enabled)
+        _write(config.resolved_config_path(config_path), raw)
+
+
+def set_access(
+    server_id: str, group: str, env: str | None, enabled: bool, config_path: str | Path | None = None,
+) -> Access:
+    """Save one access switch of a child (`env` None: the whole group) and return all its switches. The caller has
+    checked the child and the switch; a malformed `access` already in the file is refused, not replaced."""
+    with _CHANGE_LOCK:
+        raw = _editable_config(config_path)
+        entry = _server_entry(raw, server_id)
+        try:
+            access = parse_access(entry.get("access", {})).with_value(group, env, enabled)
+        except ValueError as exc:
+            raise config.ConfigError(f"server {server_id} {exc}") from None
+        entry["access"] = access.stored
+        _write(config.resolved_config_path(config_path), raw)
+    return access
+
+
+def _server_entry(raw: dict[str, Any], server_id: str) -> dict[str, Any]:
+    """The child's object in the private config, added when missing."""
     servers = raw.setdefault("servers", {})
     if not isinstance(servers, dict) or not isinstance(servers.setdefault(server_id, {}), dict):
         raise config.ConfigError("servers must be an object")
-    servers[server_id]["enabled"] = bool(enabled)
-    _write(config.resolved_config_path(config_path), raw)
+    return servers[server_id]
 
 
 def prepare_child_config(server_id: str, config_path: str | Path | None = None) -> Path:
@@ -83,7 +110,13 @@ def set_extension(name: str, enabled: bool, config_path: str | Path | None = Non
     """Add or remove an extension from the saved extensions list."""
     if name not in KNOWN_EXTENSIONS:
         raise config.ConfigError("Unknown extension")
-    raw = _editable_config(config_path)
+    with _CHANGE_LOCK:
+        raw = _editable_config(config_path)
+        _change_extensions(raw, name, enabled)
+        _write(config.resolved_config_path(config_path), raw)
+
+
+def _change_extensions(raw: dict[str, Any], name: str, enabled: bool) -> None:
     existing = raw.get(EXTENSIONS_KEY, [])
     if not isinstance(existing, list):
         existing = []
@@ -97,7 +130,6 @@ def set_extension(name: str, enabled: bool, config_path: str | Path | None = Non
         raw[EXTENSIONS_KEY] = current
     else:
         raw.pop(EXTENSIONS_KEY, None)
-    _write(config.resolved_config_path(config_path), raw)
 
 
 def _editable_config(config_path: str | Path | None) -> dict[str, Any]:

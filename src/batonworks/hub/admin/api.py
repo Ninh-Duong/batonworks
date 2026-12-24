@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .control import launch_batonctl
+from ..children.access_runtime import AccessMixin
 from ...core.extensions import DashboardExtension, status_flags
 from .runs_api import GateAdmin, create_run_routes
 from .settings_api import SettingsHandlers
@@ -39,6 +40,8 @@ class DashboardHandlers:
         reload_server = getattr(runtime, "reload_server", None)
         if callable(reload_server):
             self.settings.use_reload_server(reload_server)
+        if isinstance(runtime, AccessMixin):
+            self.settings.use_access(runtime.access_groups, runtime.apply_access)
         self.updates = updates or UpdateHandlers(control_launcher or launch_batonctl)
 
     def routes(self) -> list[Route]:
