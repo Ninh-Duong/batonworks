@@ -42,7 +42,7 @@ class MiniBar(Card):
         self.dots_row = QHBoxLayout()
         self.dots_row.setSpacing(theme.SPACE_XS)
         self.count, self.clients = label(role="caption"), label(role="caption")
-        self.expand_button = icon_button(FluentIcon.FULL_SCREEN, on_expand)
+        self.expand_button = icon_button(FluentIcon.APPLICATION, on_expand)
         self.account_button = TransparentPushButton(self)
         self.account_button.clicked.connect(self.open_account_menu)
         self.account_button.hide()

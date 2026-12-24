@@ -306,12 +306,9 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
 
     def _build_action_card(self) -> None:
         card = self.action_card = Card()
-        buttons = QHBoxLayout()
-        buttons.setSpacing(theme.SPACE_S)
+        card.content.setSpacing(theme.SPACE_S)
         self.start_button = button(self.start_hub, primary=True)
-        buttons.addWidget(self.start_button, 1)
-        card.content.addLayout(buttons)
-        card.content.addSpacing(theme.SPACE_XS)
+        card.content.addWidget(self.start_button)
         self.footer = label(role="caption", wrap=True)
         card.content.addWidget(self.footer)
         self._texts.append((self.start_button, "desktop.button.startHub"))

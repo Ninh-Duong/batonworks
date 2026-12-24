@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from batonworks.desktop import i18n, prefs, status, theme
 from batonworks.desktop.status import ChildRow, HubSnapshot
-from tests.helpers.window import Qt, QTest, app, mini, screenshot, system, widgets, HyperlinkButton, PrimaryPushButton, ToolButton, QT_MISSING, qt_app, running, assert_rows_fit, texts, checked, pick, enabled, WindowFakeStore
+from tests.helpers.window import QApplication, Qt, QTest, app, mini, screenshot, system, widgets, HyperlinkButton, PrimaryPushButton, ToolButton, QT_MISSING, qt_app, running, assert_rows_fit, texts, checked, pick, enabled, WindowFakeStore
 
 
 def setUpModule() -> None:
@@ -731,6 +731,32 @@ class StatusWindowTest(unittest.TestCase):
         rows = [self.window.children_list.itemAt(index).widget().row for index in range(2)]
         self.assertEqual(rows[0].cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(rows[1].cursor().shape(), Qt.CursorShape.ArrowCursor)
+        self.assertEqual([row.focusPolicy() for row in rows], [Qt.FocusPolicy.TabFocus, Qt.FocusPolicy.NoFocus])
+        self.assertEqual([row.accessibleName() for row in rows], ["mcp-server-logs Config incomplete", ""])
+
+    def test_the_keyboard_opens_the_warning_row_and_focus_is_drawn(self) -> None:
+        self.window.show()
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Space):
+            with self.subTest(key=key):
+                self.window.show_page("overview")
+                self.window.apply(running(ChildRow(f"mcp-{key.name}", "connected", "wait", incomplete=True)))
+                QApplication.processEvents()
+                row = self.window.children_list.itemAt(0).widget().row
+                self.window.activateWindow()
+                plain = row.grab().toImage()
+                row.setFocus()
+                self.assertNotEqual(row.grab().toImage(), plain)
+                QTest.keyClick(row, Qt.Key.Key_A)  # any other key does nothing
+                self.assertEqual(self.window.page, "overview")
+                QTest.keyClick(row, key)
+                self.assertEqual((self.window.page, self.window.settings.tab), ("settings", "config"))
+
+    def test_the_footer_card_has_no_gap_while_start_is_hidden(self) -> None:
+        self.window.show()
+        self.window.apply(running())
+        for _round in range(5):
+            QApplication.processEvents()
+        self.assertEqual(self.window.footer.y(), self.window.action_card.content.contentsRect().top())
 
     def test_autostart_switches_call_batonctl(self) -> None:
         self.window.show_tab("hub")
@@ -995,6 +1021,7 @@ class FluentWidgetsTest(unittest.TestCase):
                              ("check", self.window.update_card.check_button)):
             with self.subTest(button=name):
                 self.assertTrue(widget.toolTip())
+                self.assertEqual(widget.accessibleName(), widget.toolTip())
                 self.assertIsInstance(widget, ToolButton)
 
     def test_the_hub_actions_are_fluent_primary_buttons(self) -> None:

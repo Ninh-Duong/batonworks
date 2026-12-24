@@ -119,8 +119,27 @@ class Card(QFrame):
         self.content.setSpacing(theme.SPACE_XS)
 
 
+def segments(values: tuple[Any, ...], choose: Callable[[Any], None]) -> SegmentedWidget:
+    """A Fluent segmented control with one segment per value (its route key is `str(value)`); `choose` gets the value."""
+    segmented = SegmentedWidget()
+    for value in values:
+        segmented.addItem(str(value), "", onClick=lambda _checked=False, chosen=value: choose(chosen))
+    return segmented
+
+
 class PageSlider(Slider):
-    """A slider the mouse wheel does not change: over a scrolling page the wheel scrolls the page."""
+    """A slider that reports only what the user chooses; the mouse wheel over it scrolls the page instead."""
+
+    def __init__(self, choose: Callable[[int], None]) -> None:
+        super().__init__(Qt.Orientation.Horizontal)
+        self._showing = False
+        self.valueChanged.connect(lambda value: None if self._showing else choose(value))
+
+    def show_value(self, value: int) -> None:
+        """Show `value` without reporting it. Signals stay on: Fluent moves the handle by them."""
+        self._showing = True
+        self.setValue(value)
+        self._showing = False
 
     def wheelEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         event.ignore()
@@ -140,18 +159,13 @@ class Page(QWidget):
 
     def segment_row(self, values: tuple[Any, ...], choose: Callable[[Any], None],
                     caption: QLabel | None = None) -> tuple[QLabel, SegmentedWidget]:
-        """A Fluent segmented control with one segment per value (its route key is `str(value)`); `choose` gets the value.
-
-        `caption` is the label on the left (a caption by default).
-        """
+        """A label on the left (a caption by default) and `segments` on the right."""
         row = QHBoxLayout()
         row.setSpacing(theme.SPACE_XS)
         caption = caption or label(role="caption")
         row.addWidget(caption)
         row.addStretch(1)
-        segmented = SegmentedWidget(self)
-        for value in values:
-            segmented.addItem(str(value), "", onClick=lambda _checked=False, chosen=value: choose(chosen))
+        segmented = segments(values, choose)
         row.addWidget(segmented)
         self.content.addLayout(row)
         return caption, segmented
@@ -170,16 +184,15 @@ class Page(QWidget):
         self.content.addLayout(row)
         return caption, switch
 
-    def slider_row(self, bounds: tuple[int, int], choose: Callable[[int], None]) -> tuple[QLabel, QLabel, Slider]:
+    def slider_row(self, bounds: tuple[int, int], choose: Callable[[int], None]) -> tuple[QLabel, QLabel, PageSlider]:
         header = QHBoxLayout()
         caption, value = label(role="caption"), label(role="caption")
         header.addWidget(caption)
         header.addStretch(1)
         header.addWidget(value)
-        slider = PageSlider(Qt.Orientation.Horizontal)
+        slider = PageSlider(choose)
         slider.setRange(*bounds)
         slider.setCursor(Qt.CursorShape.PointingHandCursor)
-        slider.valueChanged.connect(choose)
         self.content.addLayout(header)
         self.content.addWidget(slider)
         return caption, value, slider
@@ -247,8 +260,10 @@ class Row(QWidget):
         self._action: Callable[[], None] | None = None
 
     def set_action(self, action: Callable[[], None] | None) -> None:
-        """Make the whole row clickable: a left click runs `action`, and the pointer shows it can be clicked."""
+        """Make the whole row a button: a left click, Enter or Space runs `action`, and Tab reaches it."""
         self._action = action
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if action else Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(" ".join(filter(None, self._full)) if action else "")
         self.setCursor(Qt.CursorShape.PointingHandCursor if action else Qt.CursorShape.ArrowCursor)
 
     def mousePressEvent(self, event: Any) -> None:
@@ -257,6 +272,21 @@ class Row(QWidget):
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        if self._action is not None and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self._action()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        super().paintEvent(event)
+        if self.hasFocus():
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(current_palette()["blue"]), theme.FOCUS_WIDTH))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), theme.SPACE_XS, theme.SPACE_XS)
+            painter.end()
 
     def show_state(self, tone: str, text: str, detail: str = "") -> None:
         """Show a tone, its state word, and a detail."""

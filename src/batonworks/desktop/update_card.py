@@ -165,6 +165,7 @@ class UpdateCard(Card):
         self.retry_button.setText(t("desktop.update.retry"))
         self.notes_button.setText(t("desktop.update.whatsNew"))
         self.check_button.setToolTip(t("desktop.update.check"))
+        self.check_button.setAccessibleName(t("desktop.update.check"))
         self._sync_progress(t, status)
         run_state = status.state if status else "idle"
         note, role = _note(t, state, run_state, current)

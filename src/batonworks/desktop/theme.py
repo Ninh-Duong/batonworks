@@ -78,11 +78,12 @@ TITLE_BAR_HEIGHT = 32
 # Qt's largest widget size, which PySide6 does not export.
 NO_LIMIT = 16777215
 CARD_RADIUS = 8
+FOCUS_WIDTH = 2
 GLYPH_COLUMN_WIDTH = 16
 ICON_SIZE = 32
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"] if sys.platform == "win32" else []
-FONT_POINTS = {"headline": 12, "section": 8, "body": 10, "caption": 9}
+FONT_POINTS = {"headline": 12, "section": 9, "body": 10, "caption": 9}
 
 POLL_INTERVAL_MS = 5000
 # While BitNet installs, the Hub is read this often so the percent moves.

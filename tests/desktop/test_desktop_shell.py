@@ -181,6 +181,15 @@ class ShellTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(prefs.valid_prefs({"window_rect": value, "maximized": 1}), {})
 
+    def test_a_theme_switch_moves_the_slider_handles_and_reports_no_choice(self) -> None:
+        self.window.show_page("settings")
+        self.show()
+        slider = self.window.appearance_page.opacity
+        before = slider.handle.x()
+        self.window.set_theme("dark")
+        self.assertGreater(slider.handle.x(), before)
+        self.assertIsNone(self.window.appearance.card_opacity)
+
     def test_the_wheel_over_a_slider_scrolls_the_page_instead(self) -> None:
         slider = self.window.appearance_page.opacity
         before = slider.value()
