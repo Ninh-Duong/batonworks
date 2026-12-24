@@ -1,14 +1,16 @@
 {
   "schema": "batonworks.describe/v1",
-  "protocol": "1.0",
+  "protocol": "1.1",
   "domain": "logs",
   "tools": {
     "list_log_providers": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_providers"
     },
     "query_logs": {
       "kind": "search",
+      "access": "read",
       "capability": "logs.query",
       "entities": {
         "env": "env"
@@ -19,6 +21,7 @@
     },
     "list_openobserve_organizations": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_organizations",
       "probe": true,
       "entities": {
@@ -27,6 +30,7 @@
     },
     "list_openobserve_streams": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_streams",
       "entities": {
         "env": "env",
@@ -35,6 +39,7 @@
     },
     "list_openobserve_stream_schema": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_stream_schema",
       "entities": {
         "env": "env",
@@ -44,6 +49,7 @@
     },
     "list_openobserve_services": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_services",
       "entities": {
         "env": "env",
@@ -64,6 +70,7 @@
     },
     "get_openobserve_service_logs": {
       "kind": "search",
+      "access": "read",
       "capability": "logs.service_logs",
       "evidence": [
         "log"
@@ -98,6 +105,7 @@
     },
     "search_openobserve_logs": {
       "kind": "search",
+      "access": "read",
       "capability": "logs.search",
       "evidence": [
         "log"
@@ -110,6 +118,7 @@
     },
     "find_openobserve_logs_by_rcid": {
       "kind": "search",
+      "access": "read",
       "capability": "logs.find_by_rcid",
       "evidence": [
         "log"
@@ -140,6 +149,7 @@
     },
     "export_openobserve_logs": {
       "kind": "write",
+      "access": "export",
       "capability": "logs.export",
       "writes": "local_files",
       "entities": {
@@ -148,6 +158,7 @@
     },
     "list_ai_context_snapshots": {
       "kind": "list",
+      "access": "read",
       "capability": "logs.list_snapshots",
       "entities": {
         "env": "env"
@@ -160,11 +171,13 @@
     },
     "read_ai_context": {
       "kind": "read",
+      "access": "read",
       "capability": "logs.read_snapshot",
       "evidence": [
         "snapshot"
       ],
       "entities": {
+        "env": "env",
         "snapshot": "snapshot"
       },
       "scope": {

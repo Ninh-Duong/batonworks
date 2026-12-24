@@ -1,10 +1,11 @@
 {
   "schema": "batonworks.describe/v1",
-  "protocol": "1.0",
-  "domain": "pr",
+  "protocol": "1.1",
+  "domain": "pull_requests",
   "tools": {
     "get_pr_context_pack": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.context",
       "writes": "local_cache",
       "evidence": [
@@ -21,6 +22,7 @@
     },
     "search_pr_files": {
       "kind": "search",
+      "access": "read",
       "capability": "pr.search_files",
       "writes": "local_cache",
       "evidence": [
@@ -37,6 +39,7 @@
     },
     "get_pr_file_context": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.file_context",
       "writes": "local_cache",
       "evidence": [
@@ -54,6 +57,7 @@
     },
     "get_pr_file_changes": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.file_changes",
       "writes": "local_cache",
       "evidence": [
@@ -71,6 +75,7 @@
     },
     "get_pr_sync_status": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.sync_status",
       "freshness": true,
       "entities": {
@@ -84,14 +89,17 @@
     },
     "list_synced_prs": {
       "kind": "list",
+      "access": "read",
       "capability": "pr.list_synced"
     },
     "check_bitbucket_connection": {
       "kind": "check",
+      "access": "read",
       "capability": "pr.check"
     },
     "get_pr_comments": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.comments",
       "writes": "local_cache",
       "evidence": [
@@ -108,6 +116,7 @@
     },
     "get_pr_comment": {
       "kind": "read",
+      "access": "read",
       "capability": "pr.comment",
       "writes": "local_cache",
       "evidence": [
@@ -124,10 +133,12 @@
     },
     "list_my_open_prs": {
       "kind": "list",
+      "access": "read",
       "capability": "pr.list_open"
     },
     "sync_my_open_prs": {
       "kind": "cache_sync",
+      "access": "sync",
       "capability": "pr.sync_open",
       "writes": "local_files"
     }

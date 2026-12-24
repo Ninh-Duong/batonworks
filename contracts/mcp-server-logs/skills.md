@@ -4,7 +4,7 @@ How to use this child's tools well. The rules are in [rules.md](rules.md).
 
 ## Tools
 
-All are read-only except `logs__export_openobserve_logs`. The OpenObserve tools, `logs__query_logs`, and the export tool take an optional `env` (`dev`, `stg`, `prod`); `logs__list_ai_context_snapshots` takes `env` only as a filter, and `logs__read_ai_context` takes none. Use the environment the user names and keep it for the whole investigation.
+All are read-only except `logs__export_openobserve_logs`. The OpenObserve tools, `logs__query_logs`, and the export tool take an optional `env` (`dev`, `stg`, `prod`); `logs__list_ai_context_snapshots` takes `env` only as a filter, and `logs__read_ai_context` takes the environment of the export and refuses one that does not match (an export saved without an environment is read without `env`). Use the environment the user names and keep it for the whole investigation.
 
 - `logs__list_log_providers`: configured backends and which OpenObserve environments have an account, each with its config `source`. Reads config only.
 - `logs__list_openobserve_organizations`: connects to OpenObserve and lists organizations. Use it for smoke tests and to explain a failed call, not as a warm-up before every query.
@@ -18,7 +18,7 @@ All are read-only except `logs__export_openobserve_logs`. The OpenObserve tools,
 ## Using the tools well
 
 - For an rcid or a service investigation, follow the playbook `hub__plan` returns ([rcid-bug](../../playbooks/rcid-bug.md), [service-errors](../../playbooks/service-errors.md)) with the project's log targets.
-- Reading order of an export: `SUMMARY.lhub` (Bugs table, top patterns with file:line), then `read_ai_context(file, offset)` at that line in `services/<service>/<level>.lhub`, then the failing request in `rcid/<field>-<id>.lhub`, or grep an rcid across files.
+- Reading order of an export: `SUMMARY.lhub` (Bugs table, top patterns with file:line), then `read_ai_context(snapshot, env, file, offset)` at that line in `services/<service>/<level>.lhub`, then the failing request in `rcid/<field>-<id>.lhub`, or grep an rcid across files.
 - `services/` leaves out framework noise (health checks, the ASP.NET pipeline, EF Core SQL, HttpClient, gRPC); a request's `rcid/` file has all of it.
 - Use `logs__list_openobserve_organizations` for a smoke test and to explain a failed call, not as a warm-up before every query.
 - Diagnose by comparing the logs with the source code of the workspace you are in, and cite log lines and source files.
