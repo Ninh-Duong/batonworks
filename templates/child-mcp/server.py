@@ -24,8 +24,8 @@ ITEMS = [{"id": n, "name": f"item {n}"} for n in range(1, 6)]
 PAGE_SIZE = 2
 RESULT = "batonworks.result/v1"
 MANIFEST = {
-    "schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "items",
-    "tools": {"list_items": {"kind": "read", "capability": "items.list", "evidence": ["row"],
+    "schema": "batonworks.describe/v1", "protocol": "1.1", "domain": "items",
+    "tools": {"list_items": {"kind": "read", "access": "read", "capability": "items.list", "evidence": ["row"],
                              "entities": {"project": "project"}, "limits": {"max_items": PAGE_SIZE}}},
 }
 

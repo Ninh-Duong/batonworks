@@ -6,9 +6,10 @@ import unittest
 
 from mcp.types import Tool
 
+from batonworks.core.access import GROUPS
 from batonworks.core.child_protocol import (ENTITIES, ERROR_KINDS, RESERVED_TOOLS, TOOL_KINDS, ManifestError,
                                             check_against_tools, load_schema, parse_manifest, supports_protocol,
-                                            validate_payload)
+                                            undeclared_env_arguments, validate_payload)
 
 MANIFEST = {
     "schema": "batonworks.describe/v1",
@@ -42,6 +43,7 @@ class VocabularyTest(unittest.TestCase):
         describe = load_schema("describe")
         self.assertEqual(set(describe["$defs"]["tool"]["properties"]["kind"]["enum"]), set(TOOL_KINDS))
         self.assertEqual(set(describe["$defs"]["entity"]["enum"]), set(ENTITIES))
+        self.assertEqual(describe["$defs"]["access"]["enum"], list(GROUPS))
         self.assertEqual(set(describe["$defs"]["errorKind"]["enum"]), set(ERROR_KINDS))
         self.assertEqual(RESERVED_TOOLS, ("baton_describe", "baton_health", "baton_fetch"))
 
@@ -115,6 +117,44 @@ class ToolsCheckTest(unittest.TestCase):
         tools = {**TOOLS, "sync_ticket": tool("sync_ticket", True)}
         self.assertEqual(check_against_tools(parse_manifest(MANIFEST), tools),
                          ["annotation_mismatch: sync_ticket writes but is readOnlyHint"])
+
+
+class AccessCheckTest(unittest.TestCase):
+    def newer(self, **groups: str) -> dict:
+        manifest = copy.deepcopy(MANIFEST)
+        manifest["protocol"] = "1.1"
+        for name, group in groups.items():
+            manifest["tools"][name]["access"] = group
+        return manifest
+
+    def test_from_1_1_every_tool_declares_a_group_that_fits(self) -> None:
+        good = self.newer(read_ticket="read", sync_ticket="sync", post_comment="execute")
+        self.assertEqual(check_against_tools(parse_manifest(good), TOOLS), [])
+        self.assertEqual(check_against_tools(parse_manifest(self.newer(read_ticket="data", sync_ticket="sync")), TOOLS),
+                         ["access_missing: post_comment"])
+
+    def test_a_group_that_hides_a_write_is_a_mismatch_in_any_version(self) -> None:
+        manifest = self.newer(read_ticket="read", sync_ticket="sync", post_comment="read")
+        for protocol in ("1.0", "1.1"):
+            problems = check_against_tools(parse_manifest({**manifest, "protocol": protocol}), TOOLS)
+            self.assertEqual([problem.split(" is ")[0] for problem in problems], ["access_mismatch: post_comment"])
+
+    def test_unsupported_groups_are_read_and_an_unknown_group_is_invalid(self) -> None:
+        manifest = {**self.newer(read_ticket="read", sync_ticket="sync", post_comment="execute"), "unsupported": ["export"]}
+        self.assertEqual(parse_manifest(manifest).unsupported, ("export",))
+        for bad in ({**manifest, "unsupported": ["write"]}, self.newer(read_ticket="everything")):
+            with self.assertRaises(ManifestError):
+                parse_manifest(bad)
+
+    def test_an_environment_argument_must_be_declared(self) -> None:
+        def reads(**properties: object) -> dict:
+            schema = {"type": "object", "properties": {name: {"type": "string"} for name in properties}}
+            return {**TOOLS, "read_ticket": Tool(name="read_ticket", inputSchema=schema)}
+        manifest = copy.deepcopy(MANIFEST)
+        self.assertEqual(undeclared_env_arguments(parse_manifest(manifest), reads(env=1, target_env=1, envelope=1)),
+                         ["env_undeclared: read_ticket.env", "env_undeclared: read_ticket.target_env"])
+        manifest["tools"]["read_ticket"]["entities"] = {"env": "branch"}
+        self.assertEqual(undeclared_env_arguments(parse_manifest(manifest), reads(env=1)), [])
 
 
 class ResultSchemaTest(unittest.TestCase):
