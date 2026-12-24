@@ -6,7 +6,7 @@ from .constants import NOT_DRAWN
 from collections.abc import Callable
 from PySide6.QtWidgets import QVBoxLayout
 from . import status, theme, usage
-from .widgets import ProcessingLog, Row, Spinner, UsageRow, dot_icon, label, set_props, show_elided
+from .widgets import ProcessingLog, Row, Spinner, UsageRow, dot_icon, label, set_props
 
 
 
@@ -207,15 +207,10 @@ class RenderMixin:
     def _render_client_usage(self, _hub: str | None) -> None:
         """Show on each AI client row the children it uses now (blue) or used a moment ago; rows stay as they are."""
         uses = dict(self._client_usage_key(bool(self.snapshot and self.snapshot.activity_ui)))
-        width = (theme.WINDOW_WIDTH - 2 * theme.SPACE_M) // 2
         for name, (row, base_detail) in self.client_rows.items():
             kind, children = uses.get(name, ("", ()))
             set_props(row.detail, role="live" if kind == "active" else "caption")
-            if children:
-                show_elided(row.detail, ", ".join(children), width)
-            else:
-                row.detail.setText(base_detail)
-                row.detail.setToolTip("")
+            row.show_detail(", ".join(children) or base_detail)
 
     def _autostart_key(self) -> tuple[tuple[str, bool | None], ...] | None:
         return tuple(sorted(self.autostart.items())) if self.autostart is not None else None

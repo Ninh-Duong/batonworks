@@ -901,6 +901,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertEqual(self.usage_text("mcp-jira-sync"), "claude-code · jira_read_ticket · just now")
         item = self.window.child_rows["mcp-server-logs"]
         item.show_usage("↳ " + ", ".join(f"client-{index}" for index in range(30)), "", "live")
+        item.resize(296, item.sizeHint().height())
+        item.grab()  # lays the row out although the window is hidden
         self.assertTrue(item.usage.text().endswith("…"))
         self.assertNotEqual(item.usage.text(), item.usage.toolTip())
 

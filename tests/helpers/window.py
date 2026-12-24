@@ -95,13 +95,15 @@ def full_text(label) -> str:
 
 
 def assert_rows_fit(test: unittest.TestCase, rows) -> None:
-    """Every Row's shown text and detail fit the row's width, whatever the font: cut text never overflows."""
+    """Every Row's shown text and detail fit a narrow row, whatever the font: cut text never overflows."""
     for index in range(rows.count()):
         widget = rows.itemAt(index).widget()
         row = widget.row if isinstance(widget, widgets.UsageRow) else widget
         if isinstance(row, widgets.Row):
+            row.resize(296, row.sizeHint().height())
+            row.grab()  # lays the row out although the window is hidden
             used = sum(part.fontMetrics().horizontalAdvance(part.text()) for part in (row.text, row.detail))
-            test.assertLessEqual(used, widgets.row_room() + widgets.theme.SPACE_S, row.text.text())
+            test.assertLessEqual(used, row.room() + widgets.theme.SPACE_S, row.text.text())
 
 
 def texts(rows, *, whole: bool = False) -> list[str]:

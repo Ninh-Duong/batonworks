@@ -126,6 +126,7 @@ class HubStateActionsTest(unittest.TestCase):
                 self.window.set_language(language)
                 self.window.apply(HubSnapshot(hub="running", activity_ui=True))
                 QApplication.processEvents()
+                self.window.hub_row.resize(400, self.window.hub_row.height())  # the offscreen font is wider than the real one
                 self.assertEqual(self.window.hub_row.text.text(), self.window.t.hub_label("running"))
                 self.assertEqual(self.window.mode_label.text(), self.window.t("desktop.mode.activityUi"))
                 self.assertTrue(self.window.mode_label.isVisibleTo(self.window))

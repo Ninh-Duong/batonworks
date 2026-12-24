@@ -22,6 +22,8 @@ from . import theme
 
 # The tone icons: a shape per tone, drawn by qfluentwidgets. `off` is painted (see tone_pixmap).
 TONE_ICONS = {"ok": InfoBarIcon.SUCCESS, "wait": InfoBarIcon.WARNING, "error": InfoBarIcon.ERROR}
+# Qt's largest widget size, which PySide6 does not export: no limit.
+QWIDGETSIZE_MAX = 16777215
 # A destructive button after its first click (Restart, Stop), same red in both themes.
 ARMED_RED = "#c42b1c"
 
@@ -210,13 +212,12 @@ def tone_pixmap(tone: str, size: int = theme.GLYPH_COLUMN_WIDTH) -> QPixmap:
     return pixmap
 
 
-def row_room() -> int:
-    """The width a Row's text and detail share: the window's inner width less the glyph column and its spacing."""
-    return theme.WINDOW_WIDTH - 2 * theme.SPACE_M - theme.GLYPH_COLUMN_WIDTH - theme.SPACE_S
-
-
 class Row(QWidget):
-    """A tone icon in a fixed column, a name, and a detail (right-aligned, or right after the name)."""
+    """A tone icon in a fixed column, a name, and a detail (right-aligned, or right after the name).
+
+    Both texts are cut with an ellipsis to the width the row really has, again on every resize; tooltips hold the full
+    text. Until its first layout the row has no width of its own, so it keeps the whole text.
+    """
 
     def __init__(self, *, role: str | None = None, detail_right: bool = True) -> None:
         super().__init__()
@@ -228,6 +229,10 @@ class Row(QWidget):
         self.glyph.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.text = label(role=role)
         self.detail = label(role="caption")
+        self._full = ("", "")
+        self._laid_out = False
+        for cut in (self.text, self.detail):
+            cut.setMinimumWidth(1)  # the text never keeps the window from getting narrower
         self.layout_.addWidget(self.glyph)
         self.layout_.addWidget(self.text)
         if detail_right:
@@ -251,24 +256,43 @@ class Row(QWidget):
         super().mousePressEvent(event)
 
     def show_state(self, tone: str, text: str, detail: str = "") -> None:
-        """Show a tone, its state word, and a detail, each cut with an ellipsis to the room it has.
-
-        The state word comes first in the row, so the detail gets what the state leaves; tooltips hold the full text.
-        """
+        """Show a tone, its state word, and a detail."""
         self.glyph.setPixmap(tone_pixmap(tone))
         self.glyph.setProperty("tone", tone)
         self.glyph.setAccessibleName(text)
-        room = row_room()
-        show_elided(self.text, text, room - self._detail_reserve(detail))
+        self._full = (text, detail)
+        self.fit()
+
+    def show_detail(self, detail: str) -> None:
+        self._full = (self._full[0], detail)
+        self.fit()
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        self._laid_out = True
+        super().resizeEvent(event)
+        self.fit()
+
+    def fit(self) -> None:
+        """Cut the texts to the room: the state word comes first, so the detail gets what the state leaves."""
+        text, detail = self._full
+        room = self.room() if self._laid_out else QWIDGETSIZE_MAX
+        show_elided(self.text, text, room - self._detail_reserve(detail, room))
         shown = self.text.fontMetrics().horizontalAdvance(self.text.text())
         show_elided(self.detail, detail, room - shown - theme.SPACE_S)
 
-    def _detail_reserve(self, detail: str) -> int:
+    def room(self) -> int:
+        """The width the text and the detail share: the row less its glyph column and the buttons added to it."""
+        items = (self.layout_.itemAt(index).widget() for index in range(self.layout_.count()))
+        used = sum(item.sizeHint().width() + theme.SPACE_S for item in items
+                   if item is not None and item not in (self.glyph, self.text, self.detail) and not item.isHidden())
+        return self.width() - theme.GLYPH_COLUMN_WIDTH - theme.SPACE_S - used
+
+    def _detail_reserve(self, detail: str, room: int) -> int:
         """The room a non-empty detail keeps back from a long name: its own width, at most half the row."""
         if not detail:
             return 0
         natural = self.detail.fontMetrics().horizontalAdvance(detail)
-        return min(natural, row_room() // 2) + theme.SPACE_S
+        return min(natural, room // 2) + theme.SPACE_S
 
 
 class Spinner:
@@ -316,6 +340,26 @@ def show_elided(widget: QLabel, text: str, width: int, tooltip: str = "") -> Non
     widget.setToolTip(tooltip or (text if widget.text() != text else ""))
 
 
+class ElidedLabel(QLabel):
+    """A caption that fills its line and is cut to it, again on every resize; the tooltip holds the full detail."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setProperty("role", "caption")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._full = ("", "")
+        self._laid_out = False
+
+    def show_text(self, text: str, tooltip: str = "") -> None:
+        self._full = (text, tooltip)
+        show_elided(self, text, self.contentsRect().width() if self._laid_out else QWIDGETSIZE_MAX, tooltip)
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        self._laid_out = True
+        super().resizeEvent(event)
+        self.show_text(*self._full)
+
+
 class UsageRow(QWidget):
     """A child's status Row with a short line under its name, shown only while an AI client uses it."""
 
@@ -325,10 +369,9 @@ class UsageRow(QWidget):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         self.row = Row()
-        self.usage = label(role="caption")
+        self.usage = ElidedLabel()
         # Starts under the name, past the glyph column and the row spacing.
         self.usage.setContentsMargins(theme.GLYPH_COLUMN_WIDTH + theme.SPACE_S, 0, 0, 0)
-        self.usage.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.usage.hide()
         column.addWidget(self.row)
         column.addWidget(self.usage)
@@ -339,7 +382,7 @@ class UsageRow(QWidget):
             self.usage.hide()
             return
         set_props(self.usage, role=role)
-        show_elided(self.usage, text, row_room(), tooltip)
+        self.usage.show_text(text, tooltip)
         self.usage.show()
 
 
@@ -354,7 +397,7 @@ class FadingLog(QWidget):
         super().__init__()
         self.indent = indent
         self.keys: tuple = ()
-        self.rows: list[QLabel] = []
+        self.rows: list[ElidedLabel] = []
         self.animations: list[QPropertyAnimation] = []
         self._shown: tuple | None = None
         self.setFixedHeight(self.row_height() * theme.LOG_ROWS)
@@ -398,12 +441,16 @@ class FadingLog(QWidget):
         animation.start()
         self.animations.append(animation)
 
-    def _row(self, text: str, index: int, height: int) -> QLabel:
-        row = label(role="caption")
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        for row in self.rows:  # the width only: a row may be sliding
+            row.resize(self.width() - self.indent, row.height())
+
+    def _row(self, text: str, index: int, height: int) -> ElidedLabel:
+        row = ElidedLabel()
         row.setParent(self)
-        width = theme.WINDOW_WIDTH - 2 * theme.SPACE_M - self.indent
-        row.setGeometry(self.indent, index * height, width, height)
-        show_elided(row, text, width)
+        row.setGeometry(self.indent, index * height, self.width() - self.indent, height)
+        row.show_text(text)
         opacity = QGraphicsOpacityEffect(row)
         opacity.setOpacity(theme.LOG_FADE[index])
         row.setGraphicsEffect(opacity)

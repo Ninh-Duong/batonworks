@@ -13,7 +13,7 @@ from qfluentwidgets import FluentIcon, HyperlinkButton
 
 from . import theme
 from .hub_api import UpdateStatus
-from .widgets import Card, FadingLog, button, icon_button, label, set_props, show_elided
+from .widgets import Card, ElidedLabel, FadingLog, button, icon_button, label, set_props
 
 READY, CHECKING, UPDATING, DOWNLOADING, INSTALLING, FAILED = (
     "ready", "checking", "updating", "downloading", "installing", "failed",
@@ -44,7 +44,6 @@ _ERROR_KEYS = {
 # Finished states are only counted in the summary; the others are named there.
 _DONE_STATES = {"complete", "skipped"}
 _BUSY = {CHECKING, UPDATING, DOWNLOADING, INSTALLING}
-_SUMMARY_WIDTH = theme.WINDOW_WIDTH - 2 * theme.SPACE_M
 
 
 def _components(status: UpdateStatus | None) -> list[tuple[str, str, object]]:
@@ -133,7 +132,7 @@ class UpdateCard(Card):
         self.notes_button = HyperlinkButton()
         self.notes_button.clicked.connect(lambda _checked=False: on_notes())
         self.note = label(role="caption", wrap=True)
-        self.summary = label(role="caption")
+        self.summary = ElidedLabel()
         self.log = FadingLog()
         # Two buttons with one command: the primary one shows only while Update is the window's primary action.
         self.update_button = button(on_update)
@@ -177,7 +176,7 @@ class UpdateCard(Card):
 
     def _sync_progress(self, t: Callable[..., str], status: UpdateStatus | None) -> None:
         line, full = _component_summary(status, t)
-        show_elided(self.summary, line, _SUMMARY_WIDTH, full)
+        self.summary.show_text(line, full)
         self.summary.setVisible(bool(line))
         self.log.show_lines(_event_rows(status, t))
 

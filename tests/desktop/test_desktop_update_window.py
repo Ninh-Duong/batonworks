@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 
 
-from batonworks.desktop import i18n, theme, update
+from batonworks.desktop import i18n, update
 from batonworks.desktop.hub_api import UpdateStatus
 from batonworks.desktop.status import ChildRow, HubSnapshot
 from tests.helpers.window import QApplication, app, update_card, QT_MISSING, qt_app, running, elided, full_text, WindowFakeStore
@@ -166,8 +166,8 @@ class UpdateWindowTest(unittest.TestCase):
         self.assertEqual(self.card().note.text(), "Some items need attention.")
         self.assertEqual(self.card().note.property("role"), "caption")
         summary = self.card().summary
-        self.assertEqual(summary.text(), elided(summary, "0/1 done · mcp-jira-sync: Local changes need attention",
-                                                theme.WINDOW_WIDTH - 2 * theme.SPACE_M))
+        self.card().grab()
+        self.assertEqual(summary.text(), elided(summary, "0/1 done · mcp-jira-sync: Local changes need attention"))
         self.assertIn("mcp-jira-sync: Failed — Local changes need attention", summary.toolTip())
 
     def test_the_progress_log_rolls_three_fading_lines(self) -> None:
