@@ -10,7 +10,7 @@ The machine-readable form is in [`schemas/`](../schemas/): `describe.v1.json`, `
 
 A child follows BCP when its `tools/list` includes `baton_describe` (with `baton_health` and `baton_fetch`). The protocol version is the manifest's `protocol` field, `MAJOR.MINOR`: the Hub accepts major `1` with any minor and ignores manifest fields it does not know; any other major is rejected (`unsupported_protocol`).
 
-A child may also advertise `{"capabilities": {"experimental": {"batonworks": {"protocol": "1.0"}}}}` in `initialize`. It is optional and informative only: the MCP 2026-07-28 discover handshake does not carry `experimental` capabilities to the client, so the Hub never depends on it.
+A child may also advertise `{"capabilities": {"experimental": {"batonworks": {"protocol": "1.1"}}}}` in `initialize`. It is optional and informative only: the MCP 2026-07-28 discover handshake does not carry `experimental` capabilities to the client, so the Hub never depends on it.
 
 After each connect and each `notifications/tools/list_changed`, the Hub calls a child's `baton_describe` and `baton_health` (`check: "config"`) in the background, each under `children.describeTimeoutSeconds`, validates both, and checks the manifest against `tools/list` and the annotations. While the Hub starts it waits for these probes (at most twice that timeout), so its first tool list already follows each child's settled state; after start the probe never delays a call. A child then has one protocol state:
 
@@ -38,25 +38,26 @@ They are never routed to clients or agents. A child must list all three; no doma
 ```json
 {
   "schema": "batonworks.describe/v1",
-  "protocol": "1.0",
+  "protocol": "1.1",
   "domain": "tickets",
   "tools": {
     "read_ticket": {
-      "kind": "read", "capability": "tickets.read",
+      "kind": "read", "access": "read", "capability": "tickets.read",
       "entities": {"issue_key": "issue_key"}, "scope": {"bind": ["issue_key"]},
       "evidence": ["ticket"],
       "cache": {"missing_error": "cache_missing", "sync_tool": "sync_ticket"}
     },
-    "sync_ticket": {"kind": "cache_sync", "writes": "local_cache", "entities": {"issue_key": "issue_key"}}
+    "sync_ticket": {"kind": "cache_sync", "access": "sync", "writes": "local_cache", "entities": {"issue_key": "issue_key"}}
   }
 }
 ```
 
-Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a tool:
+Keys of `tools` are the child's own tool names, not the Hub aliases. The optional top-level `unsupported` lists access groups the child does not offer (for example `["execute"]`), so the desktop app shows them as not supported. Fields of a tool:
 
 | Field | Meaning |
 |---|---|
 | `kind` | `read`, `list` (its results are not evidence), `search`, `check` (a connection check: short timeout), `cache_sync`, `write` |
+| `access` | the access group whose switch in the desktop app turns the tool on or off ([Access groups](#access-groups)). Required from protocol 1.1 |
 | `capability` | `<domain>.<verb>`, for discovery and the checker |
 | `writes` | `local_cache`, `local_files` or `external`. Any tool with `writes` is write-capable for policy, whatever its kind; only `local_cache` may run as a cache refresh inside a read run, and `local_files` (an export, an index, a bulk sync) needs the user's request like `external`. Required for `cache_sync` and `write` |
 | `freshness` | a freshness probe a continued plan may add. It may sync the cache it checks, so it need not be `readOnlyHint`; it is not a cache refresh and an agent never gets it |
@@ -67,6 +68,23 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. Fields of a
 | `unlocks` | this tool's evidence allows later reads of that entity: with `file_path`, each `file` evidence `ref` of its result unlocks its path |
 | `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |
 | `limits` | `{max_items}`: the child's own cap |
+
+### Access groups
+
+The user turns each group of a child on or off in batonworks Status, for DEV, STG and PROD; the Hub refuses a call whose group is off ([usage-policy.md](usage-policy.md)). The Hub and the app hold no list of children or tools: the switches come only from this declaration.
+
+| `access` | For a tool with | Default |
+|---|---|---|
+| `read` | `kind` `read`, `list`, `search` or `check`, also when it refreshes its own cache | on |
+| `schema`, `data` | the same, for a child that separates structure from content | on |
+| `sync` | `kind: cache_sync` | on |
+| `export` | `kind: write` with `writes: local_files` | on |
+| `execute` | `writes: external`, whatever its kind | off |
+
+1. A child of protocol 1.1 or later declares `access` on **every** tool (`access_missing`), and it agrees with `kind` and `writes` (`access_mismatch`); otherwise the Hub rejects the child.
+2. For a 1.0 child the Hub derives the group from `kind` and `writes`, as in the table. For an outside server in `legacy` state, a `readOnlyHint` tool is `read` and any other is `execute`, so it starts off.
+3. An argument that picks an environment is called `env` and declared in `entities`: as `env` when it binds a data environment, as `branch` when it picks a git branch. A group gets one switch per environment when one of its tools declares `env`, else one switch. `scripts/check_child.py` reports an environment argument that is not declared (`env_undeclared`).
+4. A tool that reads the data of one environment takes `env`, even when another argument (such as a saved snapshot) already implies it, and refuses a value that does not match. Without it, the Hub refuses the tool while its group is off in any environment; only `list` and `check` tools still run.
 
 **How the Hub reads it.** The policy, the playbook workflows and the agents never test a tool's name; they test its meaning:
 
@@ -139,4 +157,4 @@ Every domain tool, and `baton_fetch`, returns the envelope as `structuredContent
 
 ## 6. Versioning
 
-A new optional field or vocabulary word is a minor version (`1.1`); the Hub ignores fields it does not know. Removing or redefining a field is a new major, which the Hub accepts only after it adds support.
+A new field or vocabulary word is a minor version; the Hub ignores fields it does not know, and a rule that came with a minor version applies only to children that declare it. `1.1` adds `access` and `unsupported`. Removing or redefining a field is a new major, which the Hub accepts only after it adds support.

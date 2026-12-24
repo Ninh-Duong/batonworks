@@ -60,13 +60,13 @@ Windows blocks unsigned scripts by default on a client edition. If PowerShell re
 - whether each child MCP is connected;
 - with the activity UI, the connected AI clients.
 
-The window has a **Start Hub** button when the Hub is stopped. Its ⚙ Settings card has four tabs:
+The window has a **Start Hub** button when the Hub is stopped. Its **Settings** page has four tabs:
 - **Appearance:** theme, language, glass on or off and its style (Frosted or Clear), card opacity, and background tint.
 - **Hub:** start, restart, or stop the Hub; **Track AI clients** (the activity UI, kept on for every start); **BitNet (local AI)** (install and toggle); and whether the Hub and the app start at sign-in.
 - **MCPs:** each child MCP on or off (live-reloaded without restarting the Hub).
 - **Config:** each child MCP's required settings (`hub-requirements.json`) and a button to open its private config file in your editor.
 
-Its 👤 button opens the **AI accounts** card: pick one of your signed-in Claude Code or Codex profiles (folders such as `.claude`, `.claude-work` or `.codex-work` in your home) and **Switch**, and the VS Code extension (Claude Code) and new terminals use it. It works while the Hub is stopped; see [AI agent accounts](desktop-app.md#ai-agent-accounts).
+Its **AI accounts** page (👤) lists them: pick one of your signed-in Claude Code or Codex profiles (folders such as `.claude`, `.claude-work` or `.codex-work` in your home) and **Switch**, and the VS Code extension (Claude Code) and new terminals use it. It works while the Hub is stopped; see [AI agent accounts](desktop-app.md#ai-agent-accounts).
 
 The Hub saves those changes to `config/private/hub.json` (child on/off toggles hot-reload live; tracking and BitNet changes apply at the next Hub start), so the Hub, MCPs, and Config tabs need a running Hub; Restart and Stop ask for a second click. Secrets never appear in the app. Design rules, states, and keys are in [docs/desktop-app.md](desktop-app.md).
 

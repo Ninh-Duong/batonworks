@@ -1,4 +1,4 @@
-"""AI agent accounts in the status window: the Accounts card, a switch, the remembered targets, and the mini bar button.
+"""AI agent accounts in the status window: the Accounts page, a switch, the remembered targets, and the mini bar button.
 
 The store (accounts.AccountStore) touches only the user's machine, never the Hub, so all of this works while the Hub
 is stopped. Reads and switches run on a worker and come back through the results queue.
@@ -24,16 +24,6 @@ class AccountsMixin:
         self.account_targets = frozenset(targets)
         self.account_busy = False
         self.account_feedback: tuple | None = None
-
-    def toggle_accounts(self) -> None:
-        self.show_accounts(self.accounts_card.isHidden())
-
-    def show_accounts(self, visible: bool) -> None:
-        """Open or close the Accounts card; opening it finds the profiles again."""
-        self.accounts_card.setVisible(visible)
-        self.accounts_button.setChecked(visible)
-        if visible:
-            self.load_accounts()
 
     def load_accounts(self) -> None:
         """Find the profiles again and read which one each target uses."""

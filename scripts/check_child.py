@@ -4,8 +4,9 @@
     uv run python scripts/check_child.py --command "<cmd>"    # any stdio child, e.g. the template in templates/child-mcp/
 
 It starts the child over stdio and checks, in order: the handshake (`baton_describe` is listed), the manifest (schema),
-the tools (every described tool listed, reserved tools present, annotations agree), `baton_health` (config), the
-envelope of every described read-only tool that needs no argument and reaches no outside system (`openWorldHint`), and `baton_fetch` of an unknown ref (`not_found`).
+the tools (every described tool listed, reserved tools present, annotations and access groups agree, environment
+arguments declared), `baton_health` (config), the envelope of every described read-only tool that needs no argument and
+reaches no outside system (`openWorldHint`), and `baton_fetch` of an unknown ref (`not_found`).
 It prints `PASS|FAIL <check>: <detail>` per check and `child_check=PASS|FAIL` last. Exit code 0, 1 on a failure, 2 on a
 usage error. It never prints a setting value or a tool result: details name fields and reasons only.
 """
@@ -21,7 +22,7 @@ from mcp.client.stdio import stdio_client
 
 from batonworks.core.child_protocol import (
     DESCRIBE_TOOL, FETCH_TOOL, HEALTH_TOOL, ManifestError, check_against_tools, parse_manifest, result_payload,
-    validate_payload,
+    undeclared_env_arguments, validate_payload,
 )
 from batonworks.core.tool_meta import is_read_only_tool
 
@@ -53,9 +54,9 @@ async def _manifest_checks(client: Client, tools: dict[str, Any]) -> tuple[list[
         manifest = parse_manifest(result_payload(await _call(client, DESCRIBE_TOOL, {})))
     except ManifestError as exc:
         return [Check("manifest", False, f"{exc.reason}: {exc.detail.split(':')[0]}")], None
-    problems = check_against_tools(manifest, tools)
+    problems = check_against_tools(manifest, tools) + undeclared_env_arguments(manifest, tools)
     checks = [Check("manifest", True, f"protocol {manifest.protocol}, {len(manifest.tools)} tools"),
-              Check("tools", not problems, problems[0] if problems else "listed, reserved and annotated as described")]
+              Check("tools", not problems, problems[0] if problems else "listed, reserved, annotated and grouped as described")]
     return checks, manifest
 
 

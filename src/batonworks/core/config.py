@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from mcp.client.stdio import get_default_environment
 
+from .access import Access, parse_access
 from .jsonio import read_json
 from .child_requirements import (
     NONE,
@@ -74,6 +75,8 @@ class ServerConfig:
     transport: str = "stdio"
     url: str | None = None
     headers: dict[str, str] = field(default_factory=dict, repr=False)
+    # What the user switched on or off for this child (spec 021).
+    access: Access = field(default_factory=Access)
 
 
 def child_environment(config: ServerConfig) -> dict[str, str]:
@@ -432,6 +435,7 @@ def _load_stdio_server(
             local.get("connectTimeoutSeconds", 120), f"server {server_id} connectTimeoutSeconds",
         ),
         transport="stdio",
+        access=_parse_access(item, server_id),
     )
 
 
@@ -454,7 +458,15 @@ def _load_http_server(server_id: str, item: dict[str, Any], local: dict[str, Any
         transport="streamable-http",
         url=url,
         headers=headers,
+        access=_parse_access(item, server_id),
     )
+
+
+def _parse_access(item: dict[str, Any], server_id: str) -> Access:
+    try:
+        return parse_access(item.get("access", {}))
+    except ValueError as exc:
+        raise ConfigError(f"server {server_id} {exc}") from None
 
 
 def _parse_http_url(value: Any, server_id: str) -> str:

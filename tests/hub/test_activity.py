@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from mcp.types import CallToolRequestParams, CallToolResult, Implementation, TextContent
 
+from tests.helpers.bcp import EXECUTE_ON
 from batonworks.hub.ext.activity_ui import install
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
@@ -21,7 +22,7 @@ class ActivityRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.tmp = Path(tempfile.mkdtemp())
         config = HubConfig(
             self.tmp / "hub.json",
-            {"sample-child": ServerConfig("sample-child", "python", (), self.tmp, {}, ())},
+            {"sample-child": ServerConfig("sample-child", "python", (), self.tmp, {}, (), access=EXECUTE_ON)},
             (ToolRoute("sample", "sample-child", "inspect", "sample-child__inspect"),),
         )
         self.store = JobStore(self.tmp / "jobs.sqlite3", protector=ActivityFakeProtector())

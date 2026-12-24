@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 from mcp.types import CallToolResult, TextContent
 
-from tests.helpers.bcp import connect
+from tests.helpers.bcp import EXECUTE_ON, connect
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
 from batonworks.hub.server import HubRuntime
 
@@ -37,7 +37,7 @@ class HubResultCacheTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
-        config = HubConfig(tmp / "hub.json", {"child": ServerConfig("child", "python", (), tmp, {}, ())}, (READ, SYNC, UNCACHED))
+        config = HubConfig(tmp / "hub.json", {"child": ServerConfig("child", "python", (), tmp, {}, (), access=EXECUTE_ON)}, (READ, SYNC, UNCACHED))
         self.audit = MagicMock()
         self.runtime = HubRuntime(config, self.audit)
         self.client = ResultCacheFakeClient()

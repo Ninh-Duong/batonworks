@@ -28,6 +28,7 @@ class SettingsApiFakeStore:
         self.activity_ui, self.editable, self.fail_read, self.fail_write = False, True, False, False
         self.bitnet = False
         self.enabled = {"sample-child": True, "other-child": False}
+        self.access_calls: list[tuple] = []
 
     def read_settings(self) -> hub_settings.HubSettings:
         if self.fail_read:
@@ -50,6 +51,11 @@ class SettingsApiFakeStore:
     def set_server_enabled(self, server_id: str, enabled: bool) -> None:
         self._check()
         self.enabled[server_id] = enabled
+
+    def set_access(self, *change: object) -> str:
+        self._check()
+        self.access_calls.append(change)
+        return "saved"
 
     def prepare_child_config(self, server_id: str) -> Path:
         if server_id not in self.enabled:
@@ -121,9 +127,9 @@ class SettingsApiTest(unittest.TestCase):
         self.assertEqual(response.json(), {
             "editable": True, "activity_ui": False, "bitnet": False,
             "servers": [{"id": "sample-child", "enabled": True, "reason": "credentials required",
-                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked"},
+                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked", "access": None},
                         {"id": "other-child", "enabled": False, "reason": None,
-                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked"}],
+                         "missing": [], "requirements": "none", "config_file_exists": False, "state": "checked", "access": None}],
         })
 
     def test_the_private_file_route_returns_only_a_path(self) -> None:
@@ -219,6 +225,35 @@ class SettingsApiTest(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertTrue(resp.json()["reloaded"])
             self.assertEqual(reloaded_ids, ["other-child"])
+
+    def test_an_access_switch_is_saved_then_applied_and_a_failure_changes_nothing(self) -> None:
+        on = {"dev": True, "stg": True, "prod": True}
+        groups = {"other-child": [{"group": "read", "switches": on}, {"group": "sync", "switches": {"all": True}},
+                                  {"group": "execute", "switches": None}]}
+        applied: list = []
+        handlers = SettingsHandlers(store=self.store, read_autostart=self.read_autostart, write_autostart=self.write_autostart)
+        handlers.use_access(lambda: groups, lambda *change: applied.append(change))
+        app = create_http_app(Server("access-test"), "test-client-bearer-token-value-0000", admin_token=TOKEN,
+                              custom_routes=create_dashboard_routes(FakeRuntime(), settings=handlers))
+        with TestClient(app) as client:
+            def post(group: object, env: object, enabled: object, server_id: str = "other-child"):
+                return client.post(f"/dashboard/api/settings/servers/{server_id}/access", headers=HEADERS,
+                                   json={"group": group, "env": env, "enabled": enabled})
+            changed = post("read", "prod", False)
+            self.assertEqual((changed.status_code, changed.json()["servers"][1]["access"]), (200, groups["other-child"]))
+            self.assertEqual(post("sync", "all", False).status_code, 200)
+            self.assertEqual(self.store.access_calls, [("other-child", "read", "prod", False), ("other-child", "sync", None, False)])
+            self.assertEqual(applied, [("other-child", "saved"), ("other-child", "saved")])
+            for body in (("read", "prod", "no"), ("read", None, True), (1, "prod", True)):
+                self.assertEqual(post(*body).status_code, 400, body)
+            for body in (("read", "all", True), ("sync", "dev", True), ("execute", "dev", True), ("data", "dev", True),
+                         ("read", "dev", True, "sample-child")):
+                self.assertEqual(post(*body).status_code, 404, body)
+            self.store.fail_write = True
+            self.assertEqual(post("read", "prod", True).status_code, 409)
+            self.assertEqual(len(applied), 2)
+            bare = client.post("/dashboard/api/settings/servers/other-child/access", headers={"Host": "127.0.0.1:8765"}, json={})
+            self.assertEqual(bare.status_code, 401)
 
     def test_the_default_handlers_are_the_hub_owners(self) -> None:
         from batonworks.hub.admin import control

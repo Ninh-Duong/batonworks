@@ -70,13 +70,20 @@ LOG_ROWS = len(LOG_FADE)
 
 # Spacing scale and sizes, in device-independent pixels.
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
-WINDOW_WIDTH = 320
+# The window (docs/desktop-app.md): a side rail from WIDE_WIDTH, a two-column overview from TWO_COLUMN_WIDTH.
+MINIMUM_SIZE, FIRST_SIZE = (400, 420), (1040, 680)
+WIDE_WIDTH, TWO_COLUMN_WIDTH = 640, 1008
+RAIL_WIDTH, FORM_WIDTH = 208, 640
+TITLE_BAR_HEIGHT = 32
+# Qt's largest widget size, which PySide6 does not export.
+NO_LIMIT = 16777215
 CARD_RADIUS = 8
+FOCUS_WIDTH = 2
 GLYPH_COLUMN_WIDTH = 16
 ICON_SIZE = 32
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"] if sys.platform == "win32" else []
-FONT_POINTS = {"headline": 12, "section": 8, "body": 10, "caption": 9}
+FONT_POINTS = {"headline": 12, "section": 9, "body": 10, "caption": 9}
 
 POLL_INTERVAL_MS = 5000
 # While BitNet installs, the Hub is read this often so the percent moves.

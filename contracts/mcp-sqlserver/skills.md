@@ -20,6 +20,8 @@ All tools are read-only (`readOnlyHint=true`). Results are one text block of com
 
 Bounds: rows 1-1000 (default 100), 2,000 characters per cell, 200,000 characters per response. Columns named like `password`, `token`, `secret`, `salt`, `hash`, `api_key` are returned as `***`. Check `truncated` and filter by key or date instead of reading whole tables.
 
+Access groups the user can turn off per environment: `data` (can return row values) is `sql__lookup_rows`, `sql__get_related_rows`, `sql__run_select`, `sql__explain_select`, `sql__search_context` and `sql__get_object_context` (a snapshot can hold sampled column values); every other tool is `schema`. With `data` off, learn the structure with `sql__list_tables`, `sql__find_columns` and `sql__describe_table`. The two snapshot tools refuse a `server_alias` that is not the one of the given `env`; omit it.
+
 ## Using the tools well
 
 - Start with `sql__list_databases`, then learn the schema from the offline snapshot or the catalog tools ([SQL-R02](rules.md)); T-SQL bounds a query with `TOP`, not `LIMIT`.

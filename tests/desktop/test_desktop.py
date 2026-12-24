@@ -246,8 +246,9 @@ class ContrastTest(unittest.TestCase):
                     with self.subTest(theme=name, desktop=desktop, token=token):
                         self.assertGreaterEqual(theme.contrast(theme.PALETTES[name][token], card), 4.5)
 
-    def test_window_is_320_pixels_wide(self) -> None:
-        self.assertEqual(theme.WINDOW_WIDTH, 320)
+    def test_the_breakpoints_are_ordered_and_the_first_size_uses_both_columns(self) -> None:
+        widths = (theme.MINIMUM_SIZE[0], theme.WIDE_WIDTH, theme.TWO_COLUMN_WIDTH, theme.FIRST_SIZE[0])
+        self.assertEqual(list(widths), sorted(set(widths)))
 
 
 class PrefsTest(unittest.TestCase):

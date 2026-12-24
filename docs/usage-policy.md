@@ -84,6 +84,16 @@ Two exceptions apply to the rules above. The read-only knowledge-base tools `kb_
 
 A refused call returns `Policy: <what to do>` to the client and never reaches the child. A `hub__batch` with one refused call is refused as a whole, with the call's index.
 
+## Access switches
+
+The user decides in batonworks Status (Settings > MCPs) what each child may do in DEV, STG and PROD ([desktop-app.md → Access switches](desktop-app.md#access-switches)). This is separate from the plan and holds in every [mode](#modes), `off` included, for direct calls, batches, workflows and the agents of a run, before the result cache.
+
+- **A call that needs something turned off** is refused with a message that names the child, the group, the environment and where the user turns it on (`tool.call.denied` with `reason=access:<group>`). A workflow then ends `blocked`. The agent tells the user and does not try another environment, tool or child to get the same data (COMMON-R12).
+- **The environment must be named.** While a group is off in one environment, a call of that group without `env`, or with an unknown one, is refused, so a child's own default cannot be used instead.
+- **`hub__plan`** lists what is off for the plan's children in its environment, and refuses a plan when everything it needs from a child is off (`reason=access:plan`). `hub__status` shows `access_off`.
+- **Stored results** are forgotten when something is turned off, so the rest of an earlier answer cannot be read either.
+- **A child that answers no manifest** (`legacy`) has two groups: its `readOnlyHint` tools are Read, all others are Execute, which is off until the user turns it on.
+
 ## Plan IDs and argument checks
 
 A plan ID is 128 bits, so it cannot be guessed. The Hub adds `hub_plan_id` to each published schema without changing the child's own keywords: the argument is added to the root `properties`, or, for a root that uses `allOf`, `anyOf`, `oneOf` or `$ref`, the root is wrapped so the argument is valid there too.

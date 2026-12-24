@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import unittest
 from datetime import datetime
+from dataclasses import replace
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -13,13 +14,13 @@ try:
     from PySide6.QtWidgets import QApplication
 
     from batonworks.desktop import cli, app, hub_page, mini, screenshot, settings, system, update_card, widgets
-    from qfluentwidgets import HyperlinkButton, PrimaryPushButton, TransparentToolButton
+    from qfluentwidgets import HyperlinkButton, PrimaryPushButton, ToolButton
     QT_MISSING = None
 except ImportError as exc:  # Qt's system libraries are missing (for example a bare Linux host)
     QT_MISSING = f"Qt is unavailable: {exc}"
     # The window tests import these names and skip on QT_MISSING: they must exist (as None) so the import itself does not fail.
     Qt = QTest = QApplication = cli = app = hub_page = mini = screenshot = settings = system = update_card = widgets = None
-    HyperlinkButton = PrimaryPushButton = TransparentToolButton = None
+    HyperlinkButton = PrimaryPushButton = ToolButton = None
 
 from batonworks.desktop.hub_api import HubSettings, ServerSwitch, UpdateStatus
 from batonworks.desktop.status import ChildRow, HubSnapshot
@@ -36,7 +37,7 @@ __all__ = [
     "QTest",
     "Qt",
     "ServerSwitch",
-    "TransparentToolButton",
+    "ToolButton",
     "UpdateStatus",
     "app",
     "assert_rows_fit",
@@ -95,13 +96,15 @@ def full_text(label) -> str:
 
 
 def assert_rows_fit(test: unittest.TestCase, rows) -> None:
-    """Every Row's shown text and detail fit the row's width, whatever the font: cut text never overflows."""
+    """Every Row's shown text and detail fit a narrow row, whatever the font: cut text never overflows."""
     for index in range(rows.count()):
         widget = rows.itemAt(index).widget()
         row = widget.row if isinstance(widget, widgets.UsageRow) else widget
         if isinstance(row, widgets.Row):
+            row.resize(296, row.sizeHint().height())
+            row.grab()  # lays the row out although the window is hidden
             used = sum(part.fontMetrics().horizontalAdvance(part.text()) for part in (row.text, row.detail))
-            test.assertLessEqual(used, widgets.row_room() + widgets.theme.SPACE_S, row.text.text())
+            test.assertLessEqual(used, row.room() + widgets.theme.SPACE_S, row.text.text())
 
 
 def texts(rows, *, whole: bool = False) -> list[str]:
@@ -145,6 +148,8 @@ class WindowFakeStore:
         self.bitnet = False
         self.reads = 0
         self.enabled = {"mcp-server-logs": True, "mcp-jira-sync": False}
+        self.access: dict[str, tuple] = {}
+        self.access_error: Exception | None = None
         self.update = UpdateStatus("", "idle", (), ())
         self.retries: list[tuple[str, ...]] = []
         self.prepared: list[str] = []
@@ -174,7 +179,7 @@ class WindowFakeStore:
         self.reads += 1
         if self.fail:
             raise OSError("locked")
-        servers = tuple(fake_switch(server_id, enabled) for server_id, enabled in self.enabled.items())
+        servers = tuple(replace(fake_switch(server_id, enabled), access=self.access.get(server_id)) for server_id, enabled in self.enabled.items())
         return HubSettings(self.activity_ui, servers, self.editable, bitnet=self.bitnet)
 
     def prepare_child_config(self, server_id: str) -> str:
@@ -202,6 +207,13 @@ class WindowFakeStore:
         if self.fail_install:
             raise OSError("refused")
         self.installs += 1
+
+    def set_access(self, server_id: str, group: str, env: str, enabled: bool) -> None:
+        if self.access_error is not None:
+            raise self.access_error
+        self.access[server_id] = tuple(
+            replace(item, switches={**item.switches, env: enabled}) if item.group == group else item
+            for item in self.access[server_id])
 
     def set_server_enabled(self, server_id: str, enabled: bool) -> None:
         self.enabled[server_id] = enabled

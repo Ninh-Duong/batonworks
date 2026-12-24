@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 
-from batonworks.desktop import gates, hub_api, i18n, status
+from batonworks.desktop import gates, hub_api, i18n, status, theme
 from batonworks.desktop.gates import GateError, GatePage, GateReview, GateRun
 from tests.helpers.desktop import TOKEN, DesktopFakeResponse, write
 from tests.helpers.window import QT_MISSING, WindowFakeStore, app, qt_app, running
@@ -322,10 +322,23 @@ class GateCardTest(unittest.TestCase):
         self.show_runs()
         self.window.set_compact(True)
         self.window.render()
-        self.assertTrue(self.window.gates_card.isHidden())
+        self.assertFalse(self.window.gates_card.isVisible())
         self.window.set_compact(False)
         self.window.render()
-        self.assertFalse(self.window.gates_card.isHidden())
+        self.assertTrue(self.window.gates_card.isVisible())
+
+    def test_the_overview_entry_counts_the_waiting_runs_in_both_layouts(self) -> None:
+        self.show_runs()
+        self.assertEqual(self.window.nav.pages["overview"].text(), "Overview (2)")
+        self.assertTrue(self.window.waiting_badge.isHidden())
+        self.window._arrange(theme.WIDE_WIDTH - 1)
+        self.assertEqual((self.window.waiting_badge.isHidden(), self.window.waiting_badge.text()), (False, "2"))
+        self.assertEqual(self.window.page_buttons["overview"].accessibleName(), "Overview (2)")
+        self.store.runs = []
+        self.window.apply(running())
+        self.window.process_results()
+        self.assertTrue(self.window.waiting_badge.isHidden())
+        self.assertEqual(self.window.nav.pages["overview"].text(), "Overview")
 
     def test_a_plan_is_read_page_by_page_and_approved_only_after_the_end_and_a_confirmation(self) -> None:
         dialog = self.open_review(PLAN)
@@ -451,7 +464,7 @@ class GateCardTest(unittest.TestCase):
 class GateLocalesTest(unittest.TestCase):
     def test_every_gate_key_exists_in_both_languages_with_the_same_placeholders(self) -> None:
         source = "\n".join((DESKTOP / f"{name}.py").read_text(encoding="utf-8")
-                           for name in ("gates", "gate_dialog", "gates_controller"))
+                           for name in ("gates", "gate_dialog", "gates_controller", "app"))
         literal = set(re.findall(r"""["'](desktop\.(?:section\.gates|gates\.[\w.]+))["']""", source))
         dynamic = {f"desktop.gates.error.{what}" for what in ("page", "decision")}
         dynamic |= {f"desktop.gates.confirm.{action}" for action in gates.ACTIONS}

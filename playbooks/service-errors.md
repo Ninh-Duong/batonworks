@@ -14,7 +14,7 @@ Find what is failing in one service, in one confirmed environment and time windo
 ## Steps and tool inputs
 
 1. **Scope.** Ask for project, env and an absolute since/until before any log read (COMMON-R08, COMMON-R09).
-2. **Cache first.** `logs__list_ai_context_snapshots(env)`, then `logs__read_ai_context(snapshot, file, offset, limit)` when an export covers the window (LOGS-R02). Start with `SUMMARY.lhub`: its patterns carry counts and first/last-seen times. Report coverage from actual receipts.
+2. **Cache first.** `logs__list_ai_context_snapshots(env)`, then `logs__read_ai_context(snapshot, env, file, offset, limit)` when an export covers the window (LOGS-R02). Start with `SUMMARY.lhub`: its patterns carry counts and first/last-seen times. Report coverage from actual receipts.
 3. **Service.** On a cache miss or insufficient cache with no service yet, `logs__list_openobserve_services(env, organization, stream, from, to)` lists the services with their counts (LOGS-R03). Ask the user when the name is ambiguous; fill the service once and report `service_selected`.
 4. **Errors.** `logs__get_openobserve_service_logs(env, organization, stream, service, level, from, to, limit)` reads `level: "Error"` rows in the fixed window, with a `limit` within the plan's cap. These rows are a sample of the newest (LOGS-R05, COMMON-R15). For window-level counts, call `logs__list_openobserve_services` in this stage (counts per service and level).
 5. **No errors.** Zero Error rows: report `no_errors` and read `level: "Warning"` once in the same window (timeouts and retries often log as warnings). Still nothing: finish insufficient (COMMON-R08, COMMON-R16).

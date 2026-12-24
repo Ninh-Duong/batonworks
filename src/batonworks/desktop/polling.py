@@ -66,6 +66,8 @@ class PollingMixin:
             else:
                 self.message_key = value
                 self._render_footer()
+                if value == "desktop.error.settings":  # nothing was saved: each switch goes back to its real value
+                    self._render_settings(self.snapshot.hub if self.snapshot else None)
 
     def apply(self, snapshot: status.HubSnapshot) -> None:
         # A start or restart that never brought the Hub up says so instead of quietly showing Stopped again.
@@ -86,10 +88,10 @@ class PollingMixin:
         self.render()
         if snapshot.hub == "running":
             self.refresh_gates()  # on the same poll as the status
-        if snapshot.hub == "running" and not was_running and not self.settings.isHidden():
+        if snapshot.hub == "running" and not was_running and self._settings_open():
             self.load_tab(self.settings.tab)  # the Hub can answer now
-        elif snapshot.hub == "running" and self.settings.tab == "config" and not self.settings.isHidden():
-            self.load_tab("config")  # a saved file shows its state on the next read
+        elif snapshot.hub == "running" and self.settings.tab in ("config", "mcps") and self._settings_open():
+            self.load_tab(self.settings.tab)  # a saved file, or a child that connected, shows on the next read
 
     def _pace_polling(self, snapshot: status.HubSnapshot) -> None:
         """Read the Hub every second while BitNet installs or starts, so the percent and the dot move."""

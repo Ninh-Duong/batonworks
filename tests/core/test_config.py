@@ -116,6 +116,18 @@ class LoadConfigTest(unittest.TestCase):
             with self.subTest(timeout=timeout), self.assertRaisesRegex(ConfigError, "connectTimeoutSeconds"):
                 self.load(self.server(connectTimeoutSeconds=timeout))
 
+    def test_the_access_switches_come_from_the_server_entry_and_a_malformed_one_is_refused(self) -> None:
+        rel = self.tmp.relative_to(self.root).as_posix()
+        outside = {"transport": "streamable-http", "url": "https://mcp.example.com/mcp"}
+        for child in (self.server(), outside):
+            entry = {"enabled": True, "configFile": f"{rel}/child.json"}
+            with self.subTest(transport=child["transport"]):
+                self.assertEqual(self.load(child, servers={"child": entry}).access.stored, {})
+                access = {"data": {"prod": False}}
+                self.assertEqual(self.load(child, servers={"child": {**entry, "access": access}}).access.stored, access)
+                with self.assertRaisesRegex(ConfigError, "server child access.data"):
+                    self.load(child, servers={"child": {**entry, "access": {"data": {"prod": "off"}}}})
+
     def test_invalid_child_config_fields_are_rejected(self) -> None:
         rel = self.tmp.relative_to(self.root).as_posix()
         cases = (

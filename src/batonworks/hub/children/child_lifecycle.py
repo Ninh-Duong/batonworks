@@ -75,7 +75,7 @@ class ChildLifecycleMixin:
             self.clients.pop(server_id, None)
             self._discovered.pop(server_id, None)
             self.discovered_tool_counts.pop(server_id, None)
-            self.config = new_config
+            self.config = self._keep_live_access(new_config)
             enabled = server_id in new_config.servers
             if enabled:
                 server_cfg = new_config.servers[server_id]

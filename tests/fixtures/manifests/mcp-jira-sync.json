@@ -1,18 +1,21 @@
 {
   "schema": "batonworks.describe/v1",
-  "protocol": "1.0",
+  "protocol": "1.1",
   "domain": "tickets",
   "tools": {
     "jira_check_connection": {
       "kind": "check",
+      "access": "read",
       "capability": "tickets.check"
     },
     "jira_list_synced": {
       "kind": "list",
+      "access": "read",
       "capability": "tickets.list_synced"
     },
     "jira_sync_ticket": {
       "kind": "cache_sync",
+      "access": "sync",
       "capability": "tickets.sync",
       "writes": "local_cache",
       "entities": {
@@ -26,6 +29,7 @@
     },
     "jira_read_ticket": {
       "kind": "read",
+      "access": "read",
       "capability": "tickets.read",
       "evidence": [
         "ticket"
@@ -45,6 +49,7 @@
     },
     "jira_read_asset": {
       "kind": "read",
+      "access": "read",
       "capability": "tickets.read_asset",
       "evidence": [
         "asset"

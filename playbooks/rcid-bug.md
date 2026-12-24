@@ -15,7 +15,7 @@ Explain one request failure with bounded log evidence and the relevant source co
 
 1. **Scope.** Ask for project, env, rcid and an absolute time window (COMMON-R08, COMMON-R09). Fill missing values once with `hub__workflow provide_input` and keep the confirmed scope fixed.
 2. **Cache first.** `logs__list_ai_context_snapshots(env)`; report `cache_hit` or `cache_miss` with its receipt (LOGS-R02, COMMON-R06).
-3. **Cache hit.** `logs__read_ai_context(snapshot, file, offset, limit)` reads the matching export (LOGS-R01, LOGS-R04). Report `cache_insufficient`, or `findings` with `needs_source` true or false.
+3. **Cache hit.** `logs__read_ai_context(snapshot, env, file, offset, limit)` reads the matching export (LOGS-R01, LOGS-R04). Report `cache_insufficient`, or `findings` with `needs_source` true or false.
 4. **Cache miss.** `logs__find_openobserve_logs_by_rcid(env, organization, stream, field, rcid, from, to, limit)` with the plan's targets and window and a `limit` within the plan's cap (LOGS-R05). No match: finish insufficient; a wider window is the user's call (COMMON-R16).
 5. **Request without an error.** Report `request_without_error`, bind the service seen in those rows, then `logs__get_openobserve_service_logs` with `level: "Warning"`, the same targets and window and a `limit` within the plan's cap.
 6. **Timeline.** Order the rows you used by UTC timestamp and service; this becomes the timeline in the answer.

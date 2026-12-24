@@ -6,7 +6,7 @@ from .constants import NOT_DRAWN
 from collections.abc import Callable
 from PySide6.QtWidgets import QVBoxLayout
 from . import status, theme, usage
-from .widgets import ProcessingLog, Row, Spinner, UsageRow, dot_icon, label, set_props, show_elided
+from .widgets import ProcessingLog, Row, Spinner, UsageRow, dot_icon, label, set_props
 
 
 
@@ -31,7 +31,7 @@ class RenderMixin:
             ("hub", (language, hub, activity_ui), self._render_hub),
             ("children", (language, hub, snapshot.children if snapshot else (), snapshot.bitnet if snapshot else None),
              self._render_children),
-            ("gates", (language, hub, self.compact, self.gate_runs), self._render_gates),
+            ("gates", (language, hub, self.gate_runs), self._render_gates),
             ("usage", (language, activity_ui, self._usage_lines(activity_ui)), self._render_usage),
             ("clients", (language, hub, activity_ui, snapshot.clients if snapshot else (),
                          snapshot.recent if snapshot else ()), self._render_clients),
@@ -53,6 +53,10 @@ class RenderMixin:
     def _render_texts(self, _hub: str | None) -> None:
         for widget, key in self._texts:
             widget.setText(self.t(key))
+        for widget, key in ((self.nav.pages["accounts"], "desktop.nav.accounts"), (self.nav.pages["settings"], "desktop.settings.open"),
+                            (self.nav.compact_button, "desktop.nav.miniBar")):
+            widget.setText(self.t(key))
+        self._show_full_screen_button()
         for widget, key in ((self.settings_button, "desktop.settings.open"), (self.compact_button, "desktop.compact.on"),
                             (self.mini.expand_button, "desktop.compact.off"), (self.refresh_button, "desktop.refresh"),
                             (self.accounts_button, "desktop.accounts.open")):
@@ -207,15 +211,10 @@ class RenderMixin:
     def _render_client_usage(self, _hub: str | None) -> None:
         """Show on each AI client row the children it uses now (blue) or used a moment ago; rows stay as they are."""
         uses = dict(self._client_usage_key(bool(self.snapshot and self.snapshot.activity_ui)))
-        width = (theme.WINDOW_WIDTH - 2 * theme.SPACE_M) // 2
         for name, (row, base_detail) in self.client_rows.items():
             kind, children = uses.get(name, ("", ()))
             set_props(row.detail, role="live" if kind == "active" else "caption")
-            if children:
-                show_elided(row.detail, ", ".join(children), width)
-            else:
-                row.detail.setText(base_detail)
-                row.detail.setToolTip("")
+            row.show_detail(", ".join(children) or base_detail)
 
     def _autostart_key(self) -> tuple[tuple[str, bool | None], ...] | None:
         return tuple(sorted(self.autostart.items())) if self.autostart is not None else None
@@ -234,7 +233,6 @@ class RenderMixin:
 
     def _render_update(self, hub: str | None) -> None:
         release = self.update_release
-        self.update_card.setVisible(not self.compact)
         self.update_card.sync(self.t, release.label if release else None, self.updater.current if self.updater else "",
                               self.update_state, self.update_status, hub == "running")
 

@@ -2,7 +2,7 @@
 
 The standard is docs/child-protocol.md; the JSON Schemas are in `schemas/`. This module holds the fixed vocabularies,
 loads and validates the schemas, parses a child's manifest (the `baton_describe` result) into `ToolMeaning`s, and checks a
-manifest against the tools the child lists. It imports only `core.config`.
+manifest against the tools the child lists.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any
 
 import jsonschema
 
+from .access import group_fits
 from .config import SCHEMAS_ROOT
 
 PROTOCOL_MAJOR = 1
@@ -27,6 +28,7 @@ ENTITIES = ("project", "env", "issue_key", "pr_url", "rcid", "service", "organiz
 ERROR_KINDS = ("not_configured", "no_access", "not_found", "cache_missing", "invalid_input", "upstream", "timeout")
 _READ_KINDS = frozenset({"read", "list", "search", "check"})
 _MAX_PROBLEMS = 5
+_ENV_ARGUMENT = re.compile(r"(?:^|[_-])env(?:ironment)?(?:$|[_-])", re.IGNORECASE)
 
 
 class ManifestError(Exception):
@@ -53,6 +55,11 @@ class ToolMeaning:
         return self.raw.get("writes")
 
     @property
+    def access(self) -> str | None:
+        """The declared access group; None from a 1.0 child, whose group the Hub derives."""
+        return self.raw.get("access")
+
+    @property
     def writes_anything(self) -> bool:
         return self.writes is not None
 
@@ -74,6 +81,13 @@ class Manifest:
     protocol: str
     domain: str
     tools: dict[str, ToolMeaning]
+    # Access groups the child says it does not support, so the desktop app can show them as such.
+    unsupported: tuple[str, ...] = ()
+
+    @property
+    def declares_access(self) -> bool:
+        """From protocol 1.1 every tool must declare its access group."""
+        return int(self.protocol.partition(".")[2]) >= 1
 
 
 @cache
@@ -103,7 +117,8 @@ def parse_manifest(payload: Any) -> Manifest:
     if problems:
         raise ManifestError("invalid_manifest", "; ".join(problems))
     tools = {name: ToolMeaning(name, meaning) for name, meaning in payload["tools"].items()}
-    return Manifest(protocol=payload["protocol"], domain=payload["domain"], tools=tools)
+    return Manifest(protocol=payload["protocol"], domain=payload["domain"], tools=tools,
+                    unsupported=tuple(payload.get("unsupported", ())))
 
 
 def _read_only(tool: Any) -> bool:
@@ -126,7 +141,19 @@ def check_against_tools(manifest: Manifest, tools: Mapping[str, Any]) -> list[st
         sync = meaning.cache_sync_tool
         if sync is not None and sync not in manifest.tools:
             problems.append(f"manifest_tool_missing: {name} cache.sync_tool {sync}")
+        if meaning.access is None and manifest.declares_access:
+            problems.append(f"access_missing: {name}")
+        elif meaning.access is not None and not group_fits(meaning.access, meaning.kind, meaning.writes):
+            problems.append(f"access_mismatch: {name} is {meaning.access} but its kind and writes say otherwise")
     return problems
+
+
+def undeclared_env_arguments(manifest: Manifest, tools: Mapping[str, Any]) -> list[str]:
+    """Arguments that look like an environment but are not declared as `env` or `branch`: the Hub could not tell which
+    environment the call reads. `scripts/check_child.py` reports them; the Hub does not reject the child for it."""
+    return [f"env_undeclared: {name}.{argument}" for name, meaning in manifest.tools.items() if name in tools
+            for argument in (tools[name].input_schema or {}).get("properties", {})
+            if _ENV_ARGUMENT.search(argument) and meaning.entities.get(argument) not in ("env", "branch")]
 
 
 def result_payload(result: Any) -> Any:

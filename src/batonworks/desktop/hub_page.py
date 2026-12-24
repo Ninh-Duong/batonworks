@@ -1,22 +1,25 @@
 """The Hub and MCPs pages of the Settings card.
 
 Hub: start, restart, or stop the service; track AI clients (the saved activity-UI mode); the Hub's
-sign-in task and the app's own sign-in entry. MCPs: each child on or off. The Hub keeps these settings
-and changes them through its API, so they show only while it runs; changes apply at the next Hub start,
-so the Settings card then offers a restart. Secrets (API keys, child credentials) are never shown here.
+sign-in task and the app's own sign-in entry. MCPs: each child on or off, and what it may do. The Hub keeps these settings
+and changes them through its API, so they show only while it runs. An access switch applies at once; the other
+changes apply at the next Hub start, so the Settings card then offers a restart. Secrets (API keys, child credentials) are never shown here.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import partial
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
-from qfluentwidgets import SwitchButton
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout
+from qfluentwidgets import FluentIcon, SwitchButton
 
 from . import theme
+from .access_panel import AccessPanel
 from .hub_api import HubSettings
 from .i18n import Translator
 from .status import BitnetInfo
-from .widgets import ConfirmButton, Page, Spinner, button, label, set_switch, tone_pixmap
+from .widgets import ConfirmButton, Page, Spinner, button, icon_button, label, set_switch, tone_pixmap
 
 
 def _switch_texts(switches: Iterable[SwitchButton], t: Translator) -> None:
@@ -190,11 +193,11 @@ class HubPage(Page):
 
 
 class ChildrenPage(Page):
-    """One On/Off row per child MCP; rows are rebuilt only when the set of children changes."""
+    """One On/Off row per child MCP, which opens its access switches; rows are rebuilt only when the set of children changes."""
 
-    def __init__(self, *, on_toggle: Callable[[str, bool], None]) -> None:
+    def __init__(self, *, on_toggle: Callable[[str, bool], None], on_access: Callable[[str, str, str, bool], None]) -> None:
         super().__init__()
-        self.on_toggle = on_toggle
+        self.on_toggle, self.on_access = on_toggle, on_access
         self.t: Translator | None = None
         self.rows = QVBoxLayout()
         self.rows.setSpacing(theme.SPACE_XS)
@@ -202,6 +205,7 @@ class ChildrenPage(Page):
         self.note = label(role="caption", wrap=True)
         self.content.addWidget(self.note)
         self.switches: dict[str, tuple[SwitchButton, QLabel]] = {}
+        self.panels: dict[str, tuple[QToolButton, AccessPanel]] = {}
         self.settings: HubSettings | None = None
         self.running = True
 
@@ -226,19 +230,49 @@ class ChildrenPage(Page):
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        self.switches = {}
+        self.switches, self.panels = {}, {}
         for server_id in ids:
             row = Page()
-            caption, toggle = row.switch_row(lambda value, chosen=server_id: self.on_toggle(chosen, value))
-            caption.setText(server_id)
+            line = QHBoxLayout()
+            line.setSpacing(theme.SPACE_XS)
+            opener = icon_button(FluentIcon.CHEVRON_RIGHT_MED, lambda chosen=server_id: self.toggle_panel(chosen))
+            toggle = SwitchButton(self)
+            toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+            toggle.checkedChanged.connect(lambda value, chosen=server_id: self.on_toggle(chosen, value))
+            line.addWidget(opener)
+            line.addWidget(label(server_id, role="caption"))
+            line.addStretch(1)
+            line.addWidget(toggle)
+            row.content.addLayout(line)
             reason = label(role="caption", wrap=True)
             row.content.addWidget(reason)
+            panel = AccessPanel(server_id, partial(self.on_access, server_id))
+            panel.hide()
+            row.content.addWidget(panel)
+            self.panels[server_id] = (opener, panel)
             self.rows.addWidget(row)
             self.switches[server_id] = (toggle, reason)
+
+    def toggle_panel(self, server_id: str) -> None:
+        """Open or close what the child may do."""
+        panel = self.panels[server_id][1]
+        panel.setVisible(panel.isHidden())
+        self._apply_texts()
+
+    def _apply_panels(self) -> None:
+        for switch in self.settings.servers if self.settings else ():
+            opener, panel = self.panels[switch.server_id]
+            panel.sync(switch.access, self.settings.editable, self.t)
+            opener.setIcon(FluentIcon.CHEVRON_RIGHT_MED if panel.isHidden() else FluentIcon.CHEVRON_DOWN_MED)
+            text = self.t("desktop.settings.access.show" if panel.isHidden() else "desktop.settings.access.hide",
+                          server=switch.server_id)
+            opener.setToolTip(text)
+            opener.setAccessibleName(text)
 
     def _apply_texts(self) -> None:
         if self.t is None:
             return
+        self._apply_panels()
         for toggle, reason in self.switches.values():
             toggle.setOnText(self.t("desktop.settings.on"))
             toggle.setOffText(self.t("desktop.settings.off"))

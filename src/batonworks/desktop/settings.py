@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import Qt
 from qfluentwidgets import SegmentedWidget
 
 from . import theme
 from .i18n import LANGUAGES, Translator
-from .widgets import Card, ConfirmButton, Page, button, label, segment, select_segment
+from .widgets import Card, ConfirmButton, Page, button, label, segment, segments, select_segment
 
 TABS = ("appearance", "hub", "mcps", "config")
 _SEGMENT_KEYS = {
@@ -84,8 +84,7 @@ class AppearancePage(Page):
         opacity = round(theme.card_alpha(appearance) * 100)
         tint = round(theme.tint_alpha(appearance) * 100 / 255)
         for slider, value_label, value in ((self.opacity, self.opacity_value, opacity), (self.tint, self.tint_value, tint)):
-            with QSignalBlocker(slider):
-                slider.setValue(value)
+            slider.show_value(value)
             slider.setEnabled(sliders_on)
             value_label.setText(f"{value}%")
 
@@ -95,20 +94,18 @@ class SettingsPanel(Card):
 
     def __init__(
         self,
-        width: int,
         pages: dict[str, Page],
         *,
         on_tab: Callable[[str], None],
         on_restart: Callable[[], None],
     ) -> None:
-        super().__init__(width)
+        super().__init__()
         self.pages, self.on_tab, self.tab = pages, on_tab, TABS[0]
         self.title = label(role="section")
         self.content.addWidget(self.title)
-        # The tab row has a line of its own: four tabs do not fit beside the title in the window's width.
-        tabs = Page()
-        _caption, self.tab_segments = tabs.segment_row(TABS, self.show_tab)
-        self.content.addWidget(tabs)
+        # The tab row has a line of its own: four tabs do not fit beside the title in a narrow window.
+        self.tab_segments = segments(TABS, self.show_tab)
+        self.content.addWidget(self.tab_segments, alignment=Qt.AlignmentFlag.AlignLeft)
         self.content.addSpacing(theme.SPACE_XS)
         for page in pages.values():
             self.content.addWidget(page)

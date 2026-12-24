@@ -1,4 +1,4 @@
-"""The app's remembered choices in its own `%APPDATA%/batonworks-status/desktop.json`: look, language, the mini bar,
+"""The app's remembered choices in its own `%APPDATA%/batonworks-status/desktop.json`: look, language, the window's place, the mini bar,
 and which targets an account switch changes.
 
 No secrets, and nothing of the Hub: the app keeps its own file outside the Hub's checkout.
@@ -18,6 +18,11 @@ from .theme import CARD_OPACITY_RANGE, GLASS_STYLES, THEMES, TINT_RANGE
 PREFS_PATH = Path(os.environ.get("APPDATA") or Path.home() / ".config") / APP_DATA_DIR / "desktop.json"
 
 
+def _integers(value: object, count: int) -> bool:
+    return isinstance(value, list) and len(value) == count \
+        and all(isinstance(item, int) and not isinstance(item, bool) for item in value)
+
+
 def _in_range(bounds: tuple[int, int]) -> Callable[[object], bool]:
     return lambda value: isinstance(value, int) and not isinstance(value, bool) and bounds[0] <= value <= bounds[1]
 
@@ -31,8 +36,10 @@ _RULES: dict[str, Callable[[object], bool]] = {
     "tint": _in_range(TINT_RANGE),
     "glass_style": lambda value: value in GLASS_STYLES,
     "compact": lambda value: isinstance(value, bool),
-    "compact_pos": lambda value: isinstance(value, list) and len(value) == 2
-    and all(isinstance(item, int) and not isinstance(item, bool) for item in value),
+    "compact_pos": lambda value: _integers(value, 2),
+    # The full window without its frame: x, y, width, height.
+    "window_rect": lambda value: _integers(value, 4) and min(value[2:]) > 0,
+    "maximized": lambda value: isinstance(value, bool),
     "account_targets": lambda value: isinstance(value, list) and all(item in TARGETS for item in value)
     and len(set(value)) == len(value),
 }

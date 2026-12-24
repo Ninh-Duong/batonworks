@@ -1,18 +1,20 @@
 {
   "schema": "batonworks.describe/v1",
-  "protocol": "1.0",
-  "domain": "code",
+  "protocol": "1.1",
+  "domain": "source",
   "tools": {
     "source__check_connection": {
       "kind": "check",
+      "access": "read",
       "capability": "code.check"
     },
     "source__index": {
       "kind": "list",
+      "access": "read",
       "capability": "code.index",
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -22,13 +24,14 @@
     },
     "source__find_entry": {
       "kind": "search",
+      "access": "read",
       "capability": "code.find_entry",
       "evidence": [
         "file"
       ],
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -41,13 +44,14 @@
     },
     "source__trace": {
       "kind": "read",
+      "access": "read",
       "capability": "code.trace",
       "evidence": [
         "file"
       ],
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -57,14 +61,15 @@
     },
     "source__outline": {
       "kind": "read",
+      "access": "read",
       "capability": "code.outline",
       "evidence": [
         "file"
       ],
       "entities": {
+        "env": "branch",
         "project": "project",
-        "path": "file_path",
-        "env": "branch"
+        "path": "file_path"
       },
       "scope": {
         "bind": [
@@ -75,13 +80,14 @@
     },
     "source__read_symbol": {
       "kind": "read",
+      "access": "read",
       "capability": "code.read_symbol",
       "evidence": [
         "file"
       ],
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -91,14 +97,15 @@
     },
     "source__search": {
       "kind": "search",
+      "access": "read",
       "capability": "code.search",
       "evidence": [
         "file"
       ],
       "entities": {
+        "env": "branch",
         "project": "project",
-        "glob": "glob",
-        "env": "branch"
+        "glob": "glob"
       },
       "scope": {
         "bind": [
@@ -114,14 +121,15 @@
     },
     "source__read": {
       "kind": "read",
+      "access": "read",
       "capability": "code.read",
       "evidence": [
         "file"
       ],
       "entities": {
+        "env": "branch",
         "project": "project",
-        "path": "file_path",
-        "env": "branch"
+        "path": "file_path"
       },
       "scope": {
         "bind": [
@@ -132,10 +140,11 @@
     },
     "source__map": {
       "kind": "list",
+      "access": "read",
       "capability": "code.map",
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -145,13 +154,14 @@
     },
     "source__locate": {
       "kind": "search",
+      "access": "read",
       "capability": "code.locate",
       "evidence": [
         "file"
       ],
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [
@@ -161,13 +171,14 @@
     },
     "source__callers": {
       "kind": "read",
+      "access": "read",
       "capability": "code.callers",
       "evidence": [
         "file"
       ],
       "entities": {
-        "project": "project",
-        "env": "branch"
+        "env": "branch",
+        "project": "project"
       },
       "scope": {
         "bind": [

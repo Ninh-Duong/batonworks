@@ -54,7 +54,7 @@ class SettingsPanelTest(unittest.TestCase):
         opened: list[str] = []
         restarts: list[bool] = []
         pages = {name: widgets.Page() for name in settings.TABS}
-        panel = settings.SettingsPanel(theme.WINDOW_WIDTH, pages, on_tab=opened.append, on_restart=lambda: restarts.append(True))
+        panel = settings.SettingsPanel(pages, on_tab=opened.append, on_restart=lambda: restarts.append(True))
         try:
             panel.retranslate(i18n.Translator("vi"))
             self.assertEqual(widgets.segment(panel.tab_segments, "mcps").text(), "MCP con")
@@ -69,7 +69,7 @@ class SettingsPanelTest(unittest.TestCase):
             panel.deleteLater()
 
     def test_children_page_without_children_says_so(self) -> None:
-        page = hub_page.ChildrenPage(on_toggle=lambda *_args: None)
+        page = hub_page.ChildrenPage(on_toggle=lambda *_args: None, on_access=lambda *_args: None)
         try:
             page.sync(HubSettings(activity_ui=False, servers=(), editable=True))
             page.retranslate(i18n.Translator("en"))

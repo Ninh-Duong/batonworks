@@ -40,7 +40,7 @@ This repo is maintained entirely by AI agents. These rules are mandatory. Text r
 
 | Path | Agent may |
 |------|-----------|
-| `config/private/hub.json` | Read and edit. It must never contain secrets. The desktop app also writes `servers.<id>.enabled` and the top-level `extensions` list here, through `hub/hub_settings.py` only. |
+| `config/private/hub.json` | Read and edit. It must never contain secrets. The desktop app also writes `servers.<id>.enabled`, `servers.<id>.access` and the top-level `extensions` list here, through `hub/hub_settings.py` only. Never add or change `access`: it is what the user allows each child to do ([Access switches](docs/desktop-app.md#access-switches)), and only the user changes it, in the desktop app. |
 | `config/private/client_profiles.json` | Read and edit. Must never contain secrets; holds optional per-AI-client execution modes and model lists (override of `config/client_profiles.example.json`). Inspect with `uv run python scripts/private_config.py client-status`. |
 | `config/private/mcps/<id>.json` | Create by copying a template. Never open, print, or cat it afterwards; inspect and change it only with `uv run python scripts/private_config.py keys\|set ...`. |
 | `config/private/agents.json` | User edits provider, model, and API keys. Never open, print, or cat it; report readiness only with `uv run python scripts/private_config.py agent-status`. |

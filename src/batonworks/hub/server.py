@@ -65,6 +65,7 @@ from ..core.progress import Heartbeat, ProgressSender, forwarded_meta, progress_
 from ..core.tool_meta import TOOL_META_KEY, is_cache_refresh, is_probe, is_read_only_tool
 from .instructions import server_instructions
 from ..core.rule_files import child_contract
+from .children.access_runtime import AccessMixin
 from .planning.hub_plan import PlanningMixin
 from .planning.workflow_runtime import WorkflowRuntimeMixin, WORKFLOW_TOOL, workflow_tool
 from .call_observers import CallObserverMixin, ChildCallState
@@ -103,7 +104,7 @@ def plans_snapshot_path() -> Path:
 _DEFAULT_SETTINGS = Settings()
 
 
-class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, ResourcesMixin, WorkflowRuntimeMixin, BatchMixin, PlanningMixin, ResultsMixin, CallObserverMixin):
+class HubRuntime(ChildLifecycleMixin, ProtocolMixin, AccessMixin, PinScreeningMixin, ResourcesMixin, WorkflowRuntimeMixin, BatchMixin, PlanningMixin, ResultsMixin, CallObserverMixin):
     """Child connections, the allowlist, and routing.
 
     Extensions add observers with `add_observer`; with none installed a call is route -> audit -> child.
@@ -490,6 +491,9 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
         changed = self._changed_pins()
         if changed:  # the field appears only while a pinned definition differs from its pin
             status["tool_pins"] = {"changed": changed}
+        off = self.access_off()
+        if off:  # only while the user has something turned off
+            status["access_off"] = off
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(status))])
 
 
@@ -531,9 +535,9 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, PinScreeningMixin, Resource
             denied = redact(str(name)[:DENIED_NAME_LIMIT + SUMMARY_REDACTION_MARGIN], limit=DENIED_NAME_LIMIT)
             self.audit.write("tool.call.denied", level=logging.WARNING, request_id=request_id, tool=denied)
             return error_result("This tool is not enabled in the Hub configuration.")
-        invalid = self._screen_arguments(route, arguments, request_id)
-        if invalid is not None:
-            return invalid
+        refused = self._access_denied(route, arguments, request_id) or self._screen_arguments(route, arguments, request_id)
+        if refused is not None:
+            return refused
         tokens = self._observe_start(route, client_name, agent_role) if self.observers else None
         call = ChildCallState(route, request_id, tokens, perf_counter())
         if self.processing_observer is not None:

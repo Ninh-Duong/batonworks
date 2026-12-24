@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon
+from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
+from qfluentwidgets import FluentIcon, InfoBadge
 from . import accounts, gates, hub_api, status, system, theme, update, usage, win32, processing
 from .accounts_page import AccountsPage
 from .config_page import ConfigPage, Feedback
@@ -31,6 +31,7 @@ from .hub_page import ChildrenPage, HubPage
 from .i18n import Translator
 from .mini import MiniBar
 from .settings import AppearancePage, SettingsPanel
+from .shell import PAGE_ICONS, PAGES, NavCard, OverviewPage, ScrollPage, ShellMixin
 from .update_card import READY, UpdateCard
 from .widgets import Card, ProcessingLog, Row, UsageRow, button, icon_button, label
 
@@ -90,7 +91,7 @@ def set_autostart(target: str, enabled: bool) -> dict[str, bool | None]:
 
 
 class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin,
-                   UpdateMixin, MiniMixin, QWidget):
+                   UpdateMixin, MiniMixin, ShellMixin, QWidget):
     def __init__(
         self,
         translator: Translator,
@@ -174,9 +175,12 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         self.processing_board = processing.ProcessingBoard()
         self._processing_stop: threading.Event | None = None
         self._processing_generation = 0
+        # The page that shows, and the layout it has: (side rail, overview columns).
+        self.page = PAGES[0]
+        self._arranged: tuple[bool, int] | None = None
         # Compact mode: the pinned mini bar, and where the full window and the bar were last placed.
         self.compact = False
-        self._full_pos: Any = None
+        self._full_place: Any = None
         self._compact_pos: Any = None
         self._capture_on_top = False
         self.client_rows: dict[str, tuple[Row, str]] = {}
@@ -188,8 +192,6 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         self.setObjectName("window")
         self.setWindowTitle("batonworks Status")  # the name the installer and its shortcuts use (spec 011 FR-001)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        # The window fits its content, so it cannot be maximized.
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
         if sys.platform == "win32":
             # Lets the acrylic backdrop show through wherever the stylesheet paints nothing.
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -197,29 +199,46 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
     # Layout
 
     def _build(self) -> None:
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(theme.SPACE_S, theme.SPACE_S, theme.SPACE_S, theme.SPACE_S)
-        outer.setSpacing(theme.SPACE_M)
-        # The window always fits its content: no manual resize after rows come and go.
-        outer.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-        self.cards: list[Card] = []
-        self._build_hub_card(outer)
-        self._build_settings()
-        self.settings.hide()
-        outer.addWidget(self.settings)
-        self._build_accounts_card(outer)
-        self.children_count, self.children_list = self._list_card(outer, "desktop.section.children", refresh=True)
-        self.gates_card, self.gates_count, self.gates_list = self._build_gates_card(outer)
-        self.clients_count, self.clients_list = self._list_card(outer, "desktop.section.clients")
-        # Always present in the full window so the user can check Hub/child updates too.
-        self.update_card = UpdateCard(self.check_updates, self.install_update, self.retry_update, self.show_update_notes)
-        outer.addWidget(self.update_card)
-        self._build_action_card(outer)
-        self.outer = outer
+        self.outer = QVBoxLayout(self)
+        self.outer.setContentsMargins(0, 0, 0, 0)
+        self.body = QWidget()
+        self.outer.addWidget(self.body)
+        self.grid = QGridLayout(self.body)
+        self.grid.setContentsMargins(theme.SPACE_S, theme.SPACE_S, theme.SPACE_S, theme.SPACE_S)
+        self.grid.setSpacing(theme.SPACE_M)
+        self.grid.setRowStretch(1, 1)
+        self._build_hub_card()
+        self.nav = NavCard(on_page=self.show_page, on_compact=lambda: self.set_compact(True),
+                           on_full_screen=self.toggle_full_screen)
+        self._build_action_card()
+        self._build_pages()
+        for row, card in enumerate((self.hub_card, self.nav, self.action_card)):
+            self.grid.addWidget(card, row, 0)
         self.mini = MiniBar(on_expand=lambda: self.set_compact(False),
                             on_account=lambda name: self.switch_account(accounts.CLAUDE.id, name))
         self.mini.hide()
-        outer.addWidget(self.mini)
+        self.outer.addWidget(self.mini)
+        self.setMinimumSize(*theme.MINIMUM_SIZE)
+        self.resize(*theme.FIRST_SIZE)
+        self._arrange(self.width())
+        self.show_page("overview")
+        self._add_shortcuts()
+
+    def _build_pages(self) -> None:
+        """The three pages; one shows at a time."""
+        children_card, self.children_count, self.children_list = self._list_card("desktop.section.children", refresh=True)
+        self.gates_card, self.gates_count, self.gates_list = self._list_card("desktop.section.gates")
+        self.gates_card.hide()  # shown only while a run waits
+        clients_card, self.clients_count, self.clients_list = self._list_card("desktop.section.clients")
+        self.update_card = UpdateCard(self.check_updates, self.install_update, self.retry_update, self.show_update_notes)
+        self._build_settings()
+        overview = OverviewPage((children_card, self.update_card), (self.gates_card, clients_card),
+                                stacked=(children_card, self.gates_card, clients_card, self.update_card))
+        self.pages = {"overview": overview, "accounts": ScrollPage(self._accounts_card()),
+                      "settings": ScrollPage(self.settings)}
+        self.stack = QStackedWidget()
+        for page in self.pages.values():
+            self.stack.addWidget(page)
 
     def _build_settings(self) -> None:
         self.appearance_page = AppearancePage(
@@ -230,42 +249,36 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
             on_tracking=self.set_tracking, on_autostart=self.set_autostart,
             on_bitnet=self.set_bitnet, on_install_bitnet=self.install_bitnet,
         )
-        self.mcps_page = ChildrenPage(on_toggle=self.set_child)
+        self.mcps_page = ChildrenPage(on_toggle=self.set_child, on_access=self.set_access)
         self.config_page = ConfigPage(on_open=self.open_child_config, on_open_file=self.open_private_file)
         pages = {"appearance": self.appearance_page, "hub": self.hub_page, "mcps": self.mcps_page,
                  "config": self.config_page}
-        self.settings = SettingsPanel(theme.WINDOW_WIDTH, pages, on_tab=self.load_tab, on_restart=self.restart_hub)
+        self.settings = SettingsPanel(pages, on_tab=self.load_tab, on_restart=self.restart_hub)
 
-    def _build_accounts_card(self, outer: QVBoxLayout) -> None:
-        """The AI agent accounts card, opened by its own button in the Hub card (a fifth Settings tab would not fit)."""
-        self.accounts_card = Card(theme.WINDOW_WIDTH)
+    def _accounts_card(self) -> Card:
+        card = Card()
         title = label(role="section")
         self.accounts_page = AccountsPage(on_switch=self.switch_account, on_target=self.set_account_target,
                                           on_refresh=self.load_accounts)
-        self.accounts_card.content.addWidget(title)
-        self.accounts_card.content.addWidget(self.accounts_page)
+        card.content.addWidget(title)
+        card.content.addWidget(self.accounts_page)
         self._texts.append((title, "desktop.section.accounts"))
-        self.accounts_card.hide()
-        outer.addWidget(self.accounts_card)
-
-    def _card(self, outer: QVBoxLayout) -> Card:
-        card = Card(theme.WINDOW_WIDTH)
-        outer.addWidget(card)
-        self.cards.append(card)
         return card
 
-    def _build_hub_card(self, outer: QVBoxLayout) -> None:
-        card = self._card(outer)
-        # The mode follows the state word; the settings button takes the right edge.
+    def _build_hub_card(self) -> None:
+        card = self.hub_card = Card()
+        # The mode follows the state word; a narrow window has its navigation at the right edge.
         self.hub_row = Row(role="headline", detail_right=False)
+        self.page_buttons = {name: icon_button(PAGE_ICONS[name], lambda chosen=name: self.show_page(chosen), toggle=True)
+                             for name in PAGES}
+        self.waiting_badge = InfoBadge.attension("")
         self.compact_button = icon_button(FluentIcon.MINIMIZE, lambda: self.set_compact(True))
+        for name, page_button in self.page_buttons.items():
+            self.hub_row.layout_.addWidget(page_button)
+            if name == "overview":
+                self.hub_row.layout_.addWidget(self.waiting_badge)
         self.hub_row.layout_.addWidget(self.compact_button)
-        self.accounts_button = icon_button(FluentIcon.PEOPLE, self.toggle_accounts)
-        self.accounts_button.setCheckable(True)
-        self.hub_row.layout_.addWidget(self.accounts_button)
-        self.settings_button = icon_button(FluentIcon.SETTING, self.toggle_settings)
-        self.settings_button.setCheckable(True)
-        self.hub_row.layout_.addWidget(self.settings_button)
+        self.accounts_button, self.settings_button = self.page_buttons["accounts"], self.page_buttons["settings"]
         card.content.addWidget(self.hub_row)
         # The mode caption sits on its own line under the state word, so a long mode never cuts the state.
         mode = QHBoxLayout()
@@ -274,8 +287,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         mode.addWidget(self.mode_label, 1)
         card.content.addLayout(mode)
 
-    def _list_card(self, outer: QVBoxLayout, title_key: str, *, refresh: bool = False) -> tuple[QLabel, QVBoxLayout]:
-        card = self._card(outer)
+    def _list_card(self, title_key: str, *, refresh: bool = False) -> tuple[Card, QLabel, QVBoxLayout]:
+        card = Card()
         header = QHBoxLayout()
         title, count = label(role="section"), label(role="section")
         header.addWidget(title)
@@ -289,36 +302,16 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         rows.setSpacing(theme.SPACE_XS)
         card.content.addLayout(rows)
         self._texts.append((title, title_key))
-        return count, rows
+        return card, count, rows
 
-    def _build_action_card(self, outer: QVBoxLayout) -> None:
-        card = self._card(outer)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(theme.SPACE_S)
+    def _build_action_card(self) -> None:
+        card = self.action_card = Card()
+        card.content.setSpacing(theme.SPACE_S)
         self.start_button = button(self.start_hub, primary=True)
-        buttons.addWidget(self.start_button, 1)
-        card.content.addLayout(buttons)
-        card.content.addSpacing(theme.SPACE_XS)
+        card.content.addWidget(self.start_button)
         self.footer = label(role="caption", wrap=True)
         card.content.addWidget(self.footer)
         self._texts.append((self.start_button, "desktop.button.startHub"))
-
-    # Appearance
-
-
-    def toggle_settings(self) -> None:
-        self.show_settings(self.settings.isHidden())
-
-    def show_settings(self, visible: bool) -> None:
-        self.settings.setVisible(visible)
-        self.settings_button.setChecked(visible)
-        if visible:
-            self.load_tab(self.settings.tab)
-
-    def show_tab(self, name: str) -> None:
-        self.show_settings(True)
-        self.settings.show_tab(name)
-
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         if self.save_timer.isActive():

@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from batonworks.desktop import i18n, prefs, status, theme
 from batonworks.desktop.status import ChildRow, HubSnapshot
-from tests.helpers.window import Qt, QTest, app, mini, screenshot, system, widgets, HyperlinkButton, PrimaryPushButton, TransparentToolButton, QT_MISSING, qt_app, running, assert_rows_fit, texts, checked, pick, enabled, WindowFakeStore
+from tests.helpers.window import QApplication, Qt, QTest, app, mini, screenshot, system, widgets, HyperlinkButton, PrimaryPushButton, ToolButton, QT_MISSING, qt_app, running, assert_rows_fit, texts, checked, pick, enabled, WindowFakeStore
 
 
 def setUpModule() -> None:
@@ -177,8 +177,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertFalse(self.window.glass)
         self.assertEqual(self.window.styleSheet(), theme.stylesheet(theme.Appearance(), glass_active=False))
         self.assertEqual(self.styled, [(False, theme.backdrop_tint(theme.Appearance()), True)])
-        self.assertTrue(self.window.settings.isHidden())
-        self.assertFalse(self.window.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
+        self.assertEqual(self.window.page, "overview")
+        self.assertTrue(self.window.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
 
     def test_running_snapshot_shows_children_and_clients(self) -> None:
         self.window.apply(running(ChildRow("mcp-server-logs", "connected", "ok"), ChildRow("mcp-jira-sync", "reconnecting", "wait"),
@@ -286,14 +286,14 @@ class StatusWindowTest(unittest.TestCase):
         self.window.start_button.click()
         self.assertEqual(self.launched, [["start"]])
         self.window.settings_button.click()
-        self.assertFalse(self.window.settings.isHidden())
+        self.assertEqual(self.window.page, "settings")
         self.assertTrue(self.window.settings_button.isChecked())
         pick(self.window.appearance_page.language_segments, "vi")
         self.assertEqual(self.window.t.language, "vi")
         pick(self.window.appearance_page.theme_segments, "dark")
         self.assertEqual(self.window.theme_name, "dark")
-        self.window.settings_button.click()
-        self.assertTrue(self.window.settings.isHidden())
+        self.window.settings_button.click()  # the open page stays open
+        self.assertEqual((self.window.page, self.window.settings_button.isChecked()), ("settings", True))
 
     def test_language_choice_rerenders_and_is_remembered(self) -> None:
         self.window.apply(running())
@@ -305,25 +305,27 @@ class StatusWindowTest(unittest.TestCase):
         self.window.flush_prefs()
         self.assertFalse(self.window.save_timer.isActive())
         self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "light", "language": "vi", "glass": True, "glass_style": "frosted", "compact": False,
-                          "account_targets": ["terminal", "vscode"]})
+                          "account_targets": ["terminal", "vscode"],
+                          "window_rect": [0, 0, *theme.FIRST_SIZE], "maximized": False})
         self.window.set_language("en")
         self.assertTrue(checked(self.window.appearance_page.language_segments, "en"))
 
     def test_theme_switch_restyles_without_rebuilding_and_is_remembered(self) -> None:
         self.window.apply(running(ChildRow("mcp-server-logs", "connected", "ok")))
-        cards = list(self.window.cards)
+        cards = self.window.body.findChildren(widgets.Card)
         self.window.set_theme("dark")
         dark = theme.Appearance(theme="dark")
         self.assertEqual(self.window.theme_name, "dark")
         self.assertEqual(self.window.styleSheet(), theme.stylesheet(dark, glass_active=False))
         self.assertEqual(self.styled[-1], (True, theme.backdrop_tint(dark), True))
         self.assertTrue(checked(self.window.appearance_page.theme_segments, "dark"))
-        self.assertEqual(self.window.cards, cards)
+        self.assertEqual(self.window.body.findChildren(widgets.Card), cards)
         self.assertEqual(set(self.window._icons), {("light", "wait"), ("light", "ok"), ("dark", "ok")})
         self.assertEqual(texts(self.window.children_list), ["ok mcp-server-logs"])
         self.window.flush_prefs()
         self.assertEqual(prefs.load_prefs(self.prefs_path), {"theme": "dark", "language": "en", "glass": True, "glass_style": "frosted", "compact": False,
-                          "account_targets": ["terminal", "vscode"]})
+                          "account_targets": ["terminal", "vscode"],
+                          "window_rect": [0, 0, *theme.FIRST_SIZE], "maximized": False})
         self.window.set_theme("neon")
         self.assertEqual(self.window.theme_name, "dark")
 
@@ -351,7 +353,8 @@ class StatusWindowTest(unittest.TestCase):
         self.window.close()  # a pending change is saved on close
         self.assertEqual(prefs.load_prefs(self.prefs_path),
                          {"theme": "light", "language": "en", "glass": True, "card_opacity": 80, "tint": 10, "glass_style": "frosted", "compact": False,
-                          "account_targets": ["terminal", "vscode"]})
+                          "account_targets": ["terminal", "vscode"],
+                          "window_rect": [0, 0, *theme.FIRST_SIZE], "maximized": False})
 
     def test_glass_switch_turns_the_blur_off_and_disables_the_sliders(self) -> None:
         self.glass = True
@@ -713,13 +716,12 @@ class StatusWindowTest(unittest.TestCase):
         self.window.process_results()
         self.window.show_tab("config")  # builds the Config rows; they exist once the tab has been read
         self.window.process_results()
-        self.window.show_settings(False)
+        self.window.show_page("overview")
         warning = self.window.children_list.itemAt(0).widget().row
         with patch.object(self.window.config_page.items["mcp-server-logs"][1], "setFocus") as focus:
             QTest.mouseClick(warning, Qt.MouseButton.LeftButton)
             self.window.process_results()
-        self.assertFalse(self.window.settings.isHidden())
-        self.assertEqual(self.window.settings.tab, "config")
+        self.assertEqual((self.window.page, self.window.settings.tab), ("settings", "config"))
         focus.assert_called_once_with()
 
     def test_the_warning_row_is_a_button_only_when_the_child_has_a_gap(self) -> None:
@@ -729,6 +731,32 @@ class StatusWindowTest(unittest.TestCase):
         rows = [self.window.children_list.itemAt(index).widget().row for index in range(2)]
         self.assertEqual(rows[0].cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(rows[1].cursor().shape(), Qt.CursorShape.ArrowCursor)
+        self.assertEqual([row.focusPolicy() for row in rows], [Qt.FocusPolicy.TabFocus, Qt.FocusPolicy.NoFocus])
+        self.assertEqual([row.accessibleName() for row in rows], ["mcp-server-logs Config incomplete", ""])
+
+    def test_the_keyboard_opens_the_warning_row_and_focus_is_drawn(self) -> None:
+        self.window.show()
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Space):
+            with self.subTest(key=key):
+                self.window.show_page("overview")
+                self.window.apply(running(ChildRow(f"mcp-{key.name}", "connected", "wait", incomplete=True)))
+                QApplication.processEvents()
+                row = self.window.children_list.itemAt(0).widget().row
+                self.window.activateWindow()
+                plain = row.grab().toImage()
+                row.setFocus()
+                self.assertNotEqual(row.grab().toImage(), plain)
+                QTest.keyClick(row, Qt.Key.Key_A)  # any other key does nothing
+                self.assertEqual(self.window.page, "overview")
+                QTest.keyClick(row, key)
+                self.assertEqual((self.window.page, self.window.settings.tab), ("settings", "config"))
+
+    def test_the_footer_card_has_no_gap_while_start_is_hidden(self) -> None:
+        self.window.show()
+        self.window.apply(running())
+        for _round in range(5):
+            QApplication.processEvents()
+        self.assertEqual(self.window.footer.y(), self.window.action_card.content.contentsRect().top())
 
     def test_autostart_switches_call_batonctl(self) -> None:
         self.window.show_tab("hub")
@@ -838,7 +866,7 @@ class StatusWindowTest(unittest.TestCase):
         self.assertTrue(flags & Qt.WindowType.FramelessWindowHint and flags & Qt.WindowType.WindowStaysOnTopHint)
         self.assertIsInstance(self.window.mini, mini.MiniBar)
         self.assertFalse(self.window.mini.isHidden())
-        self.assertTrue(all(card.isHidden() for card in self.window.cards))
+        self.assertTrue(self.window.body.isHidden())
         bar = self.window.mini
         self.assertEqual(bar.count.text(), "2/2")
         self.assertEqual(bar.dots["mcp-jira-sync"].property("tone"), "ok")
@@ -860,8 +888,8 @@ class StatusWindowTest(unittest.TestCase):
         bar.expand_button.click()
         self.assertFalse(self.window.compact)
         self.assertFalse(self.window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
-        self.assertFalse(self.window.cards[0].isHidden())
-        self.assertTrue(self.window.settings.isHidden())
+        self.assertFalse(self.window.body.isHidden())
+        self.assertTrue(self.window.mini.isHidden())
 
     def test_compact_mode_is_restored_on_a_visible_screen_only(self) -> None:
         self.window.restore_compact({"compact": False, "compact_pos": [9000, 9000]}, lambda _x, _y: False)
@@ -901,6 +929,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertEqual(self.usage_text("mcp-jira-sync"), "claude-code · jira_read_ticket · just now")
         item = self.window.child_rows["mcp-server-logs"]
         item.show_usage("↳ " + ", ".join(f"client-{index}" for index in range(30)), "", "live")
+        item.resize(296, item.sizeHint().height())
+        item.grab()  # lays the row out although the window is hidden
         self.assertTrue(item.usage.text().endswith("…"))
         self.assertNotEqual(item.usage.text(), item.usage.toolTip())
 
@@ -925,8 +955,8 @@ class StatusWindowTest(unittest.TestCase):
         self.assertTrue(self.window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
         self.assertEqual((self.window.x(), self.window.y()), app.CAPTURE_POSITION)
         self.assertEqual(len(self.styled), 2)
-        self.window.show_settings(True)
-        self.assertFalse(self.window.settings.isHidden())
+        self.window.show_page("settings")
+        self.assertTrue(self.window.settings.isVisible())
 
 
 @unittest.skipIf(QT_MISSING, QT_MISSING or "")
@@ -991,7 +1021,8 @@ class FluentWidgetsTest(unittest.TestCase):
                              ("check", self.window.update_card.check_button)):
             with self.subTest(button=name):
                 self.assertTrue(widget.toolTip())
-                self.assertIsInstance(widget, TransparentToolButton)
+                self.assertEqual(widget.accessibleName(), widget.toolTip())
+                self.assertIsInstance(widget, ToolButton)
 
     def test_the_hub_actions_are_fluent_primary_buttons(self) -> None:
         self.window.apply(HubSnapshot(hub="stopped"))

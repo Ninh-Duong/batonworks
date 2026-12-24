@@ -130,6 +130,11 @@ class ResourcesMixin:
                 server=server_id, error_type="ChildUnavailable",
             )
             raise MCPError(INVALID_PARAMS, f"Child MCP {server_id} is unavailable.")
+        denied = self._resource_denied(server_id)
+        if denied is not None:
+            self.audit.write("resource.read.failed", level=logging.WARNING, request_id=request_id,
+                             server=server_id, error_type="AccessOff")
+            raise MCPError(INVALID_PARAMS, denied)
         started = perf_counter()
         self.audit.write("resource.read.started", request_id=request_id, server=server_id)
         try:

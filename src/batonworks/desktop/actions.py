@@ -111,11 +111,16 @@ class ActionsMixin:
         write = partial(self.hub_store.set_server_enabled, server_id, enabled)
         self._run("hub_changed", self._write_hub_settings, write, error_key="desktop.error.settings")
 
+    def set_access(self, server_id: str, group: str, env: str, enabled: bool) -> None:
+        write = partial(self.hub_store.set_access, server_id, group, env, enabled)
+        # Read back like any settings read: the Hub uses the switch at once, so no restart is offered.
+        self._run("hub_settings", self._write_hub_settings, write, error_key="desktop.error.settings")
+
     def load_tab(self, name: str) -> None:
         """Read what the opened tab shows; the Appearance tab needs nothing."""
         if name != "config":
             self.config_feedback.clear()  # an outcome belongs to the tab it was shown on
-        if name == "appearance" or self.settings.isHidden():
+        if name == "appearance" or not self._settings_open():
             return
         if self.snapshot is not None and self.snapshot.hub == "running":
             self._run("hub_settings", self.hub_store.read_settings, error_key="desktop.error.settings")

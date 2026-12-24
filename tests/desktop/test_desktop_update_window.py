@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 
 
-from batonworks.desktop import i18n, theme, update
+from batonworks.desktop import i18n, update
 from batonworks.desktop.hub_api import UpdateStatus
 from batonworks.desktop.status import ChildRow, HubSnapshot
 from tests.helpers.window import QApplication, app, update_card, QT_MISSING, qt_app, running, elided, full_text, WindowFakeStore
@@ -97,7 +97,6 @@ class UpdateWindowTest(unittest.TestCase):
         self.assertEqual((self.card().update_button.text(), self.card().notes_button.text()), ("Update", "What's new"))
         self.assertTrue(self.card().update_button.isEnabled())
         self.assertIsInstance(self.card(), update_card.UpdateCard)
-        self.assertNotIn(self.card(), self.window.cards)  # the full window shows it; the mini bar never does
 
     def test_no_newer_release_still_shows_manual_check(self) -> None:
         self.found = None
@@ -166,8 +165,8 @@ class UpdateWindowTest(unittest.TestCase):
         self.assertEqual(self.card().note.text(), "Some items need attention.")
         self.assertEqual(self.card().note.property("role"), "caption")
         summary = self.card().summary
-        self.assertEqual(summary.text(), elided(summary, "0/1 done · mcp-jira-sync: Local changes need attention",
-                                                theme.WINDOW_WIDTH - 2 * theme.SPACE_M))
+        self.card().grab()
+        self.assertEqual(summary.text(), elided(summary, "0/1 done · mcp-jira-sync: Local changes need attention"))
         self.assertIn("mcp-jira-sync: Failed — Local changes need attention", summary.toolTip())
 
     def test_the_progress_log_rolls_three_fading_lines(self) -> None:
@@ -248,11 +247,10 @@ class UpdateWindowTest(unittest.TestCase):
         self.offer(running(ChildRow("a", "connected", "ok")))
         self.window.show()
         self.window.set_compact(True)
-        self.assertTrue(self.card().isHidden())
         self.window.render()
-        self.assertTrue(self.card().isHidden())
+        self.assertFalse(self.card().isVisible())
         self.window.set_compact(False)
-        self.assertFalse(self.card().isHidden())
+        self.assertTrue(self.card().isVisible())
 
     def test_a_poll_that_changes_nothing_redraws_nothing(self) -> None:
         snapshot = running(ChildRow("a", "connected", "ok"))

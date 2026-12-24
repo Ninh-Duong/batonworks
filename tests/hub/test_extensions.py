@@ -15,6 +15,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from tests.helpers.bcp import EXECUTE_ON
 from batonworks.hub import server as server_module
 from batonworks.hub.results import shape as shape_module
 from batonworks.app import service
@@ -67,7 +68,7 @@ class _AuditCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.audit.close)  # runs first: release the file before the directory is removed
         config = HubConfig(
             self.root / "hub.json",
-            {"child": ServerConfig("child", "python", (), self.root, {}, ())},
+            {"child": ServerConfig("child", "python", (), self.root, {}, (), access=EXECUTE_ON)},
             (ToolRoute("sample", "child", "inspect", "child__inspect"),),
         )
         self.runtime = HubRuntime(config, self.audit)

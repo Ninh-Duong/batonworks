@@ -102,7 +102,7 @@ class HubStateActionsTest(unittest.TestCase):
         self.assertFalse(line.property("role"))
 
     def test_cards_are_separated_by_space_m(self) -> None:
-        self.assertEqual(self.window.outer.spacing(), theme.SPACE_M)
+        self.assertEqual((self.window.grid.spacing(), self.window.pages["overview"].row.spacing()), (theme.SPACE_M,) * 2)
 
     def test_sample_release_is_newer_than_the_sample_running_version(self) -> None:
         running = tuple(int(part) for part in screenshot.SAMPLE_CURRENT.split("."))

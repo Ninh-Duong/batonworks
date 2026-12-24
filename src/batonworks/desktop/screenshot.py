@@ -7,6 +7,7 @@ blur; elsewhere the window renders itself (`QWidget.grab`), without a backdrop.
 from __future__ import annotations
 
 import ctypes
+import itertools
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,13 +17,15 @@ from collections.abc import Callable
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from . import accounts, win32
-from .hub_api import HubSettings, ServerSwitch
+from . import accounts, theme, win32
+from .hub_api import AccessGroup, HubSettings, ServerSwitch
 from .status import ChildRow, HubSnapshot
 from .update import Release
 from .usage import UsageBoard
 
 SETTLE_SECONDS = 0.6
+# The window sizes to review: one per layout, the narrow one at the smallest width.
+SIZES = {"narrow": (theme.MINIMUM_SIZE[0], 720), "medium": (760, 680), "wide": theme.FIRST_SIZE}
 _SAMPLE_TIME = datetime(2026, 10, 31, 9, 30, 0)
 _SAMPLE_CHILDREN = (
     ChildRow("mcp-server-logs", "connected", "ok"),
@@ -58,12 +61,15 @@ SETTINGS_TABS = {"settings": "appearance", "settings-hub": "hub", "settings-mcps
 # `compact` shows the `ui` sample as the pinned mini bar.
 # `accounts` shows the running sample with the Accounts card open.
 STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", "compact")
+_ON = {"dev": True, "stg": True, "prod": True}
+_LOGS_ACCESS = (AccessGroup("read", {**_ON, "prod": False}), AccessGroup("export", _ON), AccessGroup("execute", None))
+_JIRA_ACCESS = (AccessGroup("read", {"all": True}), AccessGroup("sync", {"all": True}))
 SAMPLE_HUB_SETTINGS = HubSettings(
     activity_ui=False,
     servers=(
         ServerSwitch("mcp-server-logs", True, missing=("openobserve.dev.token",), requirements="declared",
-                     config_file_exists=True),
-        ServerSwitch("mcp-jira-sync", True), ServerSwitch("mcp-read-source", False),
+                     config_file_exists=True, access=_LOGS_ACCESS),
+        ServerSwitch("mcp-jira-sync", True, access=_JIRA_ACCESS), ServerSwitch("mcp-read-source", False),
         ServerSwitch("mcp-pr-companion", True, "credentials required", missing=("bitbucket.api_token",),
                      requirements="declared", config_file_exists=True),
     ),
@@ -93,6 +99,9 @@ class SampleSettings:
         return None
 
     def set_server_enabled(self, _server_id: str, _enabled: bool) -> None:
+        return None
+
+    def set_access(self, _server_id: str, _group: str, _env: str, _enabled: bool) -> None:
         return None
 
 
@@ -132,18 +141,23 @@ def save_window_png(window: Any, path: Path) -> None:
 
 
 def _settle(_window: Any) -> None:
-    """Let Qt paint and DWM compose the backdrop before the capture."""
-    QApplication.processEvents()
-    time.sleep(SETTLE_SECONDS)
-    QApplication.processEvents()
+    """Let Qt lay out and paint, and DWM compose the backdrop, before the capture. Nested layouts take several rounds."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
 
 
 def _show_settings(window: Any, tab: str | None) -> None:
     if tab is None:
-        window.show_settings(False)
+        window.show_page("overview")
         return
     window.show_tab(tab)
     window.process_results()
+    if tab == "mcps":  # the review shows the access switches too
+        for opener, panel in window.mcps_page.panels.values():
+            if panel.isHidden():
+                opener.click()
 
 
 def capture_all(
@@ -152,17 +166,20 @@ def capture_all(
     states: list[str],
     languages: list[str],
     themes: list[str],
+    sizes: list[str],
     *,
     capture: Callable[[Any, Path], None] = save_window_png,
     settle: Callable[[Any], None] = _settle,
 ) -> list[Path]:
-    """Save `<state>-<language>-<theme>.png` for every combination; returns the paths written."""
+    """Save `<state>-<language>-<theme>-<size>.png` for every combination; returns the paths written."""
     directory.mkdir(parents=True, exist_ok=True)
     window.show_for_capture()
     window.load_accounts()  # the mini bar shows the sample profile; the window is never started
     window.process_results()
     saved: list[Path] = []
-    for theme_name in themes:
+    for size, theme_name in itertools.product(sizes, themes):
+        window.set_compact(False)  # the mini bar cannot be resized
+        window.resize(*SIZES[size])
         window.set_theme(theme_name)
         for language in languages:
             window.set_language(language)
@@ -172,9 +189,10 @@ def capture_all(
                 window.preview_usage(sample_usage(window.now()) if state in ("ui", "compact") else UsageBoard())
                 window.preview_update(SAMPLE_RELEASE if state in UPDATE_STATES else None)
                 _show_settings(window, SETTINGS_TABS.get(state))
-                window.show_accounts(state == "accounts")
+                if state == "accounts":
+                    window.show_page("accounts")
                 settle(window)
-                path = directory / f"{state}-{language}-{theme_name}.png"
+                path = directory / f"{state}-{language}-{theme_name}-{size}.png"
                 capture(window, path)
                 saved.append(path)
     return saved

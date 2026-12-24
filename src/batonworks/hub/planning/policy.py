@@ -243,6 +243,10 @@ class PlanBook:
             self._plans.move_to_end(plan_id)
         return plan
 
+    def discard(self, plan_id: str) -> None:
+        self._plans.pop(plan_id, None)
+        self._created_at.pop(plan_id, None)
+
     def active_servers(self) -> frozenset[str]:
         """Child server IDs referenced by non-terminal plans currently held in the book."""
         active: set[str] = set()

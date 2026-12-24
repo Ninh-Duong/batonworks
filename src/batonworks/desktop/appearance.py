@@ -69,8 +69,10 @@ class AppearanceMixin:
         self.save_timer.stop()
         look = self.appearance
         position = self._compact_pos
+        rect, maximized = self._place()
         saved = {"theme": look.theme, "language": self.t.language, "glass": look.glass,
                  "card_opacity": look.card_opacity, "tint": look.tint, "glass_style": look.glass_style,
                  "compact": self.compact, "compact_pos": [position.x(), position.y()] if position else None,
+                 "window_rect": list(rect.getRect()), "maximized": maximized,
                  "account_targets": sorted(self.account_targets)}
         prefs.save_prefs(self.prefs_path, {key: value for key, value in saved.items() if value is not None})

@@ -123,6 +123,13 @@
     "methods": [
       "POST"
     ],
+    "name": "access",
+    "path": "/dashboard/api/settings/servers/{server_id:str}/access"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
     "name": "config_file",
     "path": "/dashboard/api/settings/servers/{server_id:str}/config-file"
   },
