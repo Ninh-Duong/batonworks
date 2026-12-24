@@ -15,7 +15,7 @@ from .tool_meta import picks_a_branch
 READ, SCHEMA, DATA, SYNC, EXPORT, EXECUTE = GROUPS = ("read", "schema", "data", "sync", "export", "execute")
 ENVS = ("dev", "stg", "prod")
 _READ_PARTS = (SCHEMA, DATA)  # a child may split `read` into these; they follow `read` until they are set
-_LABELS = {READ: "Read", SCHEMA: "Read schema", DATA: "Read data", SYNC: "Sync cache", EXPORT: "Export files",
+LABELS = {READ: "Read", SCHEMA: "Read schema", DATA: "Read data", SYNC: "Sync cache", EXPORT: "Export files",
            EXECUTE: "Execute"}
 
 
@@ -101,7 +101,7 @@ class ToolAccess:
                 return None
             if not all(env in ENVS for env in named):
                 return Refusal(self.group, (
-                    f"Policy: '{_LABELS[self.group]}' of {server_id} is turned off in {off}, so this call must name its "
+                    f"Policy: '{LABELS[self.group]}' of {server_id} is turned off in {off}, so this call must name its "
                     f"environment: pass {', '.join(self.env_arguments)} as one of {', '.join(ENVS)}."))
             off = ", ".join(sorted({env.upper() for env in named if env not in on}))
         return Refusal(self.group, off_message(server_id, self.group, off))
@@ -114,7 +114,7 @@ class ToolAccess:
 
 def off_message(server_id: str, group: str, where: str) -> str:
     """The refusal an agent reads. "No access" makes it `no_access`, so a workflow stops instead of retrying."""
-    return (f"Policy: No access: the user turned off '{_LABELS[group]}' of {server_id} in {where}. Tell the user; they can "
+    return (f"Policy: No access: the user turned off '{LABELS[group]}' of {server_id} in {where}. Tell the user; they can "
             "turn it on in batonworks Status > Settings > MCPs. Do not retry, switch environment or read it another way.")
 
 

@@ -140,7 +140,8 @@ def write_hub_config(private: Path, port: int) -> Path:
     private.mkdir(parents=True, exist_ok=True)
     reader = {"FAKE_CHILD_READ_TOOL": "1", "FAKE_CHILD_HOOKS": "1"}
     servers = {
-        "alpha": _child(private, "alpha", reader, timeoutSeconds=CHILD_TIMEOUT_SECONDS),
+        # Without a manifest its write tool is `execute`, which is off until the user turns it on.
+        "alpha": {**_child(private, "alpha", reader, timeoutSeconds=CHILD_TIMEOUT_SECONDS), "access": {"execute": True}},
         "crashy": _child(private, "crashy", reader),
         "hang": _child(private, "hang", {"FAKE_CHILD_HANG_INITIALIZE": "1"}),
         "changer": _child(private, "changer", {"FAKE_CHILD_TOOL_CHANGE": "1"}),

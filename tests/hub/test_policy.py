@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
-from tests.helpers.bcp import connect
+from tests.helpers.bcp import EXECUTE_ON, connect
 from batonworks.core.clients import session_key
 from batonworks.core.client_profiles import load_client_profiles
 from batonworks.hub.planning import confirm as plan_confirm, policy
@@ -266,7 +266,7 @@ class RuntimeGateTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
-        servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ("logs-child", "jira-child")}
+        servers = {sid: ServerConfig(sid, "python", (), root, {}, (), access=EXECUTE_ON) for sid in ("logs-child", "jira-child")}
         settings = Settings(policy=PolicySettings(mode=self.mode, health_check_tools=("logs__check",), confirm_playbook="off"))
         self.audit = MagicMock()
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, ROUTES), self.audit, settings)

@@ -9,9 +9,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from batonworks.core.access import Access
 from batonworks.core.child_protocol import parse_manifest
 from batonworks.hub.children.protocol_probe import COMPLIANT, LEGACY, ProtocolState, manifest_hash
 
+# For a fake child without a manifest: a tool of it that is not `readOnlyHint` is `execute`, which starts off.
+EXECUTE_ON = Access({"execute": True})
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "manifests"
 
 

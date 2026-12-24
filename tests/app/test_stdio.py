@@ -37,7 +37,7 @@ def write_private_config(private: Path) -> Path:
     }), encoding="utf-8")
     hub_path.write_text(json.dumps({
         "version": 1,
-        "servers": {"fake-child": {"enabled": True, "configFile": str(child_path)}},
+        "servers": {"fake-child": {"enabled": True, "configFile": str(child_path), "access": {"execute": True}}},
         "settings": {"policy": {"confirmPlaybook": "off"}, "children": {"protocolMode": "legacy"}},
         "features": {"fake-feature": {
             "enabled": True,

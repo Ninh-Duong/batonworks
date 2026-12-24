@@ -100,23 +100,9 @@ class PlanningMixin:
         if offer is not None:
             return offer
         arguments, assist = await self._assist_plan(arguments, skip=internal or playbook_confirmed)
-        try:
-            plan = self.plans.create(
-                arguments,
-                PlanCatalog(
-                    self._call_facts, self.playbooks, self.projects,
-                    max_window_hours=self.settings.jobs.max_window_hours,
-                    policy_settings=self.settings.policy, internal=internal,
-                ),
-                execution=execution,
-            )
-        except policy.NeedsRegistration as exc:
-            self.audit.write("hub.plan.needs_registration", level=logging.WARNING, **fields,
-                             playbook=arguments.get("playbook"))
-            return error_result(f"Policy: {exc}")
-        except PolicyRefused as exc:
-            self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
-            return error_result(f"Policy: {exc}")
+        plan = self._checked_plan(arguments, execution, internal, fields)
+        if isinstance(plan, CallToolResult):
+            return plan
         contracts = await asyncio.to_thread(lambda: {sid: child_contract(sid) for sid in plan.servers})
         self.audit.write(
             "hub.plan.created", **fields, plan_id=plan.plan_id, servers=sorted(plan.servers),
@@ -126,13 +112,38 @@ class PlanningMixin:
             assist=assist, client_profile=plan.execution.client if plan.execution else "default",
             execution_mode=plan.execution.mode if plan.execution else "single_agent",
         )
-        text = policy.plan_summary(plan, self.tools_by_server(), contracts)
+        text = policy.plan_summary(plan, self.tools_by_server(), contracts) + self._plan_access_notes(plan)
         if plan.workflow is not None:
             text += "\nWorkflow: " + json.dumps(self._workflow_status(plan))
         self._schedule_plan_save()
         if self.settings.protocol.tool_exposure == "planned":
             self._schedule_announcement(self._exposed_signature())
         return CallToolResult(content=[TextContent(type="text", text=text)])
+
+    def _checked_plan(
+        self, arguments: dict[str, Any], execution: SessionExecution | None, internal: bool, fields: dict[str, Any],
+    ) -> policy.Plan | CallToolResult:
+        """The stored plan, or the refusal of one that is invalid or needs only what the user turned off."""
+        catalog = PlanCatalog(
+            self._call_facts, self.playbooks, self.projects, max_window_hours=self.settings.jobs.max_window_hours,
+            policy_settings=self.settings.policy, internal=internal,
+        )
+        try:
+            plan = self.plans.create(arguments, catalog, execution=execution)
+        except policy.NeedsRegistration as exc:
+            self.audit.write("hub.plan.needs_registration", level=logging.WARNING, **fields,
+                             playbook=arguments.get("playbook"))
+            return error_result(f"Policy: {exc}")
+        except PolicyRefused as exc:
+            self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="policy:plan")
+            return error_result(f"Policy: {exc}")
+        # An agent of a run is not refused: its other children still work, and the gate refuses the calls that are off.
+        refusal = None if internal else self._plan_access_refusal(plan)
+        if refusal is None:
+            return plan
+        self.plans.discard(plan.plan_id)
+        self.audit.write("tool.call.denied", level=logging.WARNING, **fields, reason="access:plan")
+        return error_result(f"Policy: {refusal}")
 
     def open_internal_session(self, run_id: str, agent: str) -> InternalSession:
         """Issue the in-process session of one agent in one run. Only `app` calls this."""

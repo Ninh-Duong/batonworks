@@ -87,6 +87,7 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `hub.tools.registered` | INFO | Final list of exposed tool names; written again when a reconnect changes the list. |
 | `tools.list_changed.published` | INFO | The tool set or a tool definition changed, and the Hub published `notifications/tools/list_changed`: `tools_count`. A publish with no listener is still audited as published (no client may hold a listen stream). Bursts inside `protocol.listChangedDebounceSeconds` produce one line. |
 | `tool.definition.changed` | WARNING | A child's tool definition no longer matches its pin (`security.toolPinMode` `warn` or `enforce`): `server` and `tool` only, never the definition. In `enforce` mode the changed tool is omitted from routes until accepted. |
+| `access.changed` | INFO | The user turned an access group of a child on or off: `server`, and `off` (each group that is off, with its environments). |
 | `tool.pins.accepted` | INFO | An operator explicitly accepted changed tool definitions via admin API or `batonctl pins`: `server` and `count`, never the definitions. |
 | `internal.session.opened` | INFO | An agent of a run opened its in-process session on the Hub (`app/hub_session.py`): `run_id` and `agent`. |
 | `internal.session.closed` | INFO | That session ended: `run_id` and `agent`. |
@@ -101,7 +102,7 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `tool.call.started` | INFO | Call routed; it carries `request_id`, `feature`, `server`, and `tool`. |
 | `tool.call.succeeded` | INFO | Call finished; includes `duration_ms`, and `queue_ms` when the call waited for a free slot of its child (`children.maxConcurrentCalls`). |
 | `tool.call.failed` | ERROR | Exception, timeout (`error_type=TimeoutError`), the child has no live session (`error_type=ChildUnavailable`; answered immediately), a call that waited a full call timeout for a free slot of its child (`error_type=QueueTimeout`, with `queue_ms`), a child error result (`error_type=ToolError`, `error_summary` redacted), an error answer of `hub__get_full_result` (`error_summary`), or a `hub__batch` call that raised (logged as its item `<request_id>.<i>` with `error_type` and redacted `error`; the batch answers `Call failed: <type>` for it, and "Timed out" only for a call cut at the batch limit). An exception group is logged by its first leaf exception. |
-| `tool.call.denied` | WARNING | A client called a tool that isn't allowlisted (`tool`, redacted and cut to 128 characters), sent a `hub__batch` that was refused (`reason`), or broke its plan (`reason=policy:<rule>`, rules in [usage-policy.md](usage-policy.md); `hub__get_full_result` is logged with `server=batonworks`). |
+| `tool.call.denied` | WARNING | A client called a tool that isn't allowlisted (`tool`, redacted and cut to 128 characters), sent a `hub__batch` that was refused (`reason`), needed an access group the user turned off (`reason=access:<group>`, or `access:plan` for a plan with nothing left to call), or broke its plan (`reason=policy:<rule>`, rules in [usage-policy.md](usage-policy.md); `hub__get_full_result` is logged with `server=batonworks`). |
 | `tool.call.policy_warned` | WARNING | With `settings.policy.mode` set to `warn`: a call broke its plan and ran anyway (`reason=policy:<rule>`). |
 | `hub.plan.confirm_requested` | INFO | `hub__plan` came without a playbook choice, so the Hub offered the playbooks and a token: `mode`, `options` (count). Never the task text. |
 | `hub.plan.confirm_refused` | WARNING | A `confirm_token` was refused (unknown, used, expired, another task, or a choice that was not offered): `mode`. |
@@ -117,7 +118,7 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 | `tool.call.interrupted` | WARNING | The call was cancelled before the child answered. |
 | `resource.read.started` | INFO | Proxied `resources/read` started for a namespaced child URI: `request_id` and `server` only, never the URI or content. |
 | `resource.read.succeeded` | INFO | Proxied `resources/read` finished: `request_id`, `server`, and `duration_ms`. |
-| `resource.read.failed` | ERROR / WARNING | Proxied `resources/read` failed or the child was unavailable: `request_id`, `server`, `error_type`, and redacted `error` when raised. |
+| `resource.read.failed` | ERROR / WARNING | Proxied `resources/read` failed, the child was unavailable, or the user turned off one of its read groups (`error_type=AccessOff`): `request_id`, `server`, `error_type`, and redacted `error` when raised. |
 | `tool.result.condensed` | INFO | A large read-only result was condensed: `request_id`, `server`, `tool`, `kept_lines`, `total_lines`, `source` (`rules` | `bitnet` | `fallback`), and `duration_ms`. Never the result content. |
 | `bitnet.sidecar.state` | INFO | Sidecar lifecycle or supervisor state change: `state`, `restarts`, and `error_type` when unavailable. |
 | `bitnet.install.started` | INFO | The desktop app started a BitNet install. |

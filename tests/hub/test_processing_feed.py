@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from mcp.types import CallToolResult, TextContent
 
+from tests.helpers.bcp import EXECUTE_ON
 from batonworks.core.extensions import ProcessingEvent
 from batonworks.hub.ext.bitnet.processing import ProcessingFeed
 from batonworks.hub.batch import BatchCall, BatchItem
@@ -75,7 +76,7 @@ class ProcessingFeedTest(unittest.TestCase):
 class ProcessingProducerTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         route = ToolRoute("test", "child", "read", "test__read", cache_seconds=10)
-        config = HubConfig(Path("unused"), {"child": ServerConfig("child", "python", (), Path("."), {}, ())}, (route,))
+        config = HubConfig(Path("unused"), {"child": ServerConfig("child", "python", (), Path("."), {}, (), access=EXECUTE_ON)}, (route,))
         self.runtime = HubRuntime(config, MagicMock(), playbooks={})
         self.runtime.routes[route.exposed_name] = route
         self.runtime._read_only.add(route.exposed_name)

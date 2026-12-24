@@ -100,6 +100,11 @@ class FullResultStore:
             filtered = _filter_plain_text(text, match)
         return _slice_page(result_id, filtered, offset, limit)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._total_bytes = 0
+
     def _get(self, result_id: str) -> str | None:
         with self._lock:
             now = self.clock()

@@ -9,7 +9,7 @@ from pathlib import Path
 from mcp import Client
 from mcp.types import Tool
 
-from tests.helpers.bcp import connect
+from tests.helpers.bcp import EXECUTE_ON, connect
 from batonworks.app.hub_session import HubSessions
 from batonworks.core.audit import AuditLog
 from batonworks.core.config import HubConfig, ServerConfig, ToolRoute
@@ -33,7 +33,7 @@ class HubSessionTest(unittest.IsolatedAsyncioTestCase):
         self.audit_path = root / "audit.jsonl"
         self.audit = AuditLog(self.audit_path)
         self.addCleanup(self.audit.close)
-        servers = {sid: ServerConfig(sid, "python", (), root, {}, ()) for sid in ("logs-child", "jira-child")}
+        servers = {sid: ServerConfig(sid, "python", (), root, {}, (), access=EXECUTE_ON) for sid in ("logs-child", "jira-child")}
         routes = (ToolRoute("logs", "logs-child", "query", "logs__query"), ToolRoute("jira", "jira-child", "read", "jira__read"),
                   ToolRoute("jira", "jira-child", "sync", "jira__sync"))
         self.runtime = HubRuntime(HubConfig(root / "hub.json", servers, routes), self.audit, Settings(), kb_root=root / "kb")

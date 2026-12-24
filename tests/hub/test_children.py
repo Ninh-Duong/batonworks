@@ -18,6 +18,7 @@ from unittest import mock
 from mcp.shared.exceptions import MCPError
 from mcp.types import CONNECTION_CLOSED
 
+from tests.helpers.bcp import EXECUTE_ON
 from batonworks.core.audit import AuditLog, describe_exception
 from batonworks.hub.children.child_logs import CappedLog
 from batonworks.hub.children.children import CONNECTED, Backoff, ChildSupervisor, open_stdio_client
@@ -50,7 +51,7 @@ class RecordingAudit(AuditLog):
 def child(server_id: str, connect_timeout: float = 30.0, **env: str) -> ServerConfig:
     return ServerConfig(
         server_id, sys.executable, (str(FAKE_CHILD),), HUB_ROOT, dict(env), (),
-        connect_timeout_seconds=connect_timeout,
+        connect_timeout_seconds=connect_timeout, access=EXECUTE_ON,
     )
 
 
