@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         accounts_store=accounts.AccountStore(),
         account_targets=saved.get("account_targets", accounts.TARGETS),
     )
+    window.restore_place(saved)
     window.show()
     window.restore_compact(saved, lambda x, y: QGuiApplication.screenAt(QPoint(x, y)) is not None)
     window.start()

@@ -8,7 +8,7 @@ opens a menu that switches it. Tooltips carry the names; dragging the bar moves 
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLayout
 from . import theme
 from .widgets import Card, dot_icon, icon_button, label
 from collections.abc import Callable
@@ -30,7 +30,7 @@ def _pixmap(tone: str) -> QPixmap:
 
 class MiniBar(Card):
     def __init__(self, *, on_expand: Callable[[], None], on_account: Callable[[str], None] | None = None) -> None:
-        super().__init__(None)
+        super().__init__()
         self.on_account = on_account or (lambda _name: None)
         self.account_names: tuple[str, ...] = ()
         self.account_current: str | None = None
@@ -136,23 +136,26 @@ class MiniMixin:
         if on == self.compact:
             return
         if on:
-            self._full_pos = self.pos()
-            self.show_settings(False)
+            self._full_place = self._place()
         # Read before show(): showing the recreated window reports a move that would overwrite it.
-        target = self._compact_pos if on else self._full_pos
+        # A bar never placed starts where the normal window was, also when that is maximized now.
+        target = self._compact_pos or self._full_place[0].topLeft()
         self.compact = on
-        # Settings and Accounts reopen with the full window only when their button was left on.
-        toggled = {self.settings: self.settings_button, self.accounts_card: self.accounts_button}
-        for card in (*self.cards, *toggled):
-            card.setVisible(not on and (card not in toggled or toggled[card].isChecked()))
-        self.update_card.setVisible(not on and self.update_release is not None)
+        self.body.setVisible(not on)
         self.mini.setVisible(on)
-        margin = 0 if on else theme.SPACE_S
-        self.outer.setContentsMargins(margin, margin, margin, margin)
+        # Only the bar is as large as its content; the full window has the size the user gave it.
+        constraint = QLayout.SizeConstraint
+        self.outer.setSizeConstraint(constraint.SetFixedSize if on else constraint.SetDefaultConstraint)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, on)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on or self._capture_on_top)
+        if on:
+            self.setWindowState(Qt.WindowState.WindowNoState)
+        else:
+            self.setMinimumSize(*theme.MINIMUM_SIZE)
+            self.setMaximumSize(theme.NO_LIMIT, theme.NO_LIMIT)
+            self._set_place(*self._full_place)
         self.show()  # a flag change recreates the native window
-        if target is not None:
+        if on:
             self.move(target)
         self.apply_theme()
         self.save_timer.start()
@@ -168,7 +171,7 @@ class MiniMixin:
     def moveEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         if self.compact:
             self._compact_pos = self.pos()
-            self.save_timer.start()
+        self.save_timer.start()
         super().moveEvent(event)
 
     def _mini_state(self, activity_ui: bool) -> tuple:

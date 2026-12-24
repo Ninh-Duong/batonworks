@@ -13,13 +13,13 @@ try:
     from PySide6.QtWidgets import QApplication
 
     from batonworks.desktop import cli, app, hub_page, mini, screenshot, settings, system, update_card, widgets
-    from qfluentwidgets import HyperlinkButton, PrimaryPushButton, TransparentToolButton
+    from qfluentwidgets import HyperlinkButton, PrimaryPushButton, ToolButton
     QT_MISSING = None
 except ImportError as exc:  # Qt's system libraries are missing (for example a bare Linux host)
     QT_MISSING = f"Qt is unavailable: {exc}"
     # The window tests import these names and skip on QT_MISSING: they must exist (as None) so the import itself does not fail.
     Qt = QTest = QApplication = cli = app = hub_page = mini = screenshot = settings = system = update_card = widgets = None
-    HyperlinkButton = PrimaryPushButton = TransparentToolButton = None
+    HyperlinkButton = PrimaryPushButton = ToolButton = None
 
 from batonworks.desktop.hub_api import HubSettings, ServerSwitch, UpdateStatus
 from batonworks.desktop.status import ChildRow, HubSnapshot
@@ -36,7 +36,7 @@ __all__ = [
     "QTest",
     "Qt",
     "ServerSwitch",
-    "TransparentToolButton",
+    "ToolButton",
     "UpdateStatus",
     "app",
     "assert_rows_fit",

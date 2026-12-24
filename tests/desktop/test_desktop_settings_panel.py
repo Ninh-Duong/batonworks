@@ -54,7 +54,7 @@ class SettingsPanelTest(unittest.TestCase):
         opened: list[str] = []
         restarts: list[bool] = []
         pages = {name: widgets.Page() for name in settings.TABS}
-        panel = settings.SettingsPanel(theme.WINDOW_WIDTH, pages, on_tab=opened.append, on_restart=lambda: restarts.append(True))
+        panel = settings.SettingsPanel(pages, on_tab=opened.append, on_restart=lambda: restarts.append(True))
         try:
             panel.retranslate(i18n.Translator("vi"))
             self.assertEqual(widgets.segment(panel.tab_segments, "mcps").text(), "MCP con")

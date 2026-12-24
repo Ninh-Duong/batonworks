@@ -140,24 +140,22 @@ class AccountsWindowTest(unittest.TestCase):
 
     def test_the_button_opens_the_card_and_reads_the_profiles_without_the_hub(self) -> None:
         self.assertIsInstance(self.window, accounts_controller.AccountsMixin)
-        self.assertTrue(self.window.accounts_card.isHidden())
+        self.assertEqual(self.window.page, "overview")
         self.window.accounts_button.click()
         self.window.process_results()
-        self.assertFalse(self.window.accounts_card.isHidden())
+        self.assertEqual(self.window.page, "accounts")
         self.assertTrue(self.window.accounts_button.isChecked())
         self.assertEqual(self.window.account_states, self.store.states)
         self.assertIn("claude", self.window.accounts_page.sections)
         self.assertEqual(self.window.accounts_button.toolTip(), "AI agent accounts")
-        self.window.accounts_button.click()
-        self.assertTrue(self.window.accounts_card.isHidden())
 
     def test_the_mini_bar_hides_the_card_and_the_full_window_brings_it_back(self) -> None:
         self.window.show()
-        self.window.show_accounts(True)
+        self.window.show_page("accounts")
         self.window.set_compact(True)
-        self.assertTrue(self.window.accounts_card.isHidden())
+        self.assertFalse(self.window.accounts_page.isVisible())
         self.window.set_compact(False)
-        self.assertFalse(self.window.accounts_card.isHidden())
+        self.assertTrue(self.window.accounts_page.isVisible())
 
     def test_a_switch_updates_the_states_and_says_what_to_do_next(self) -> None:
         self.window.load_accounts()

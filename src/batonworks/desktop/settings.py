@@ -95,17 +95,16 @@ class SettingsPanel(Card):
 
     def __init__(
         self,
-        width: int,
         pages: dict[str, Page],
         *,
         on_tab: Callable[[str], None],
         on_restart: Callable[[], None],
     ) -> None:
-        super().__init__(width)
+        super().__init__()
         self.pages, self.on_tab, self.tab = pages, on_tab, TABS[0]
         self.title = label(role="section")
         self.content.addWidget(self.title)
-        # The tab row has a line of its own: four tabs do not fit beside the title in the window's width.
+        # The tab row has a line of its own: four tabs do not fit beside the title in a narrow window.
         tabs = Page()
         _caption, self.tab_segments = tabs.segment_row(TABS, self.show_tab)
         self.content.addWidget(tabs)

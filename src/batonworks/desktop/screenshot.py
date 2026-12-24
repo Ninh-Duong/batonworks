@@ -132,15 +132,16 @@ def save_window_png(window: Any, path: Path) -> None:
 
 
 def _settle(_window: Any) -> None:
-    """Let Qt paint and DWM compose the backdrop before the capture."""
-    QApplication.processEvents()
-    time.sleep(SETTLE_SECONDS)
-    QApplication.processEvents()
+    """Let Qt lay out and paint, and DWM compose the backdrop, before the capture. Nested layouts take several rounds."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
 
 
 def _show_settings(window: Any, tab: str | None) -> None:
     if tab is None:
-        window.show_settings(False)
+        window.show_page("overview")
         return
     window.show_tab(tab)
     window.process_results()
@@ -172,7 +173,8 @@ def capture_all(
                 window.preview_usage(sample_usage(window.now()) if state in ("ui", "compact") else UsageBoard())
                 window.preview_update(SAMPLE_RELEASE if state in UPDATE_STATES else None)
                 _show_settings(window, SETTINGS_TABS.get(state))
-                window.show_accounts(state == "accounts")
+                if state == "accounts":
+                    window.show_page("accounts")
                 settle(window)
                 path = directory / f"{state}-{language}-{theme_name}.png"
                 capture(window, path)

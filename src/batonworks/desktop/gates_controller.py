@@ -8,21 +8,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from . import gates, theme
 from .gate_dialog import GateDialog, plain
-from .widgets import Card, button, label
+from .widgets import button, label
 
 
 class GatesMixin:
     """Approval gates of StatusWindow: read on the status poll, reviewed in a dialog."""
-
-    def _build_gates_card(self, outer: QVBoxLayout) -> tuple[Card, QLabel, QVBoxLayout]:
-        count, rows = self._list_card(outer, "desktop.section.gates")
-        card = self.cards[-1]
-        card.hide()  # shown only while a run waits
-        return card, count, rows
 
     # Reading the list
 
@@ -45,8 +39,9 @@ class GatesMixin:
     def _render_gates(self, hub: str | None) -> None:
         self.clear_rows(self.gates_list)
         waiting = self.gate_runs if hub == "running" else ()
-        self.gates_card.setVisible(bool(waiting) and not self.compact)
+        self.gates_card.setVisible(bool(waiting))
         self.gates_count.setText(str(len(waiting)) if waiting else "")
+        self._show_waiting()
         for run in waiting:
             self.gates_list.addWidget(self._gate_row(run))
 

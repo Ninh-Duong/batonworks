@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import unittest
 
-from batonworks.desktop import actions, appearance, live_feeds, polling, render, update_controller
+from batonworks.desktop import actions, appearance, live_feeds, polling, render, shell, update_controller
 from batonworks.desktop.app import StatusWindow
 from batonworks.desktop.constants import NOT_DRAWN, START_TIMEOUT_KEY, STICKY_ERROR_KEYS
 
@@ -19,6 +19,7 @@ class StatusWindowMixinsTest(unittest.TestCase):
             live_feeds.LiveFeedsMixin,
             polling.PollingMixin,
             render.RenderMixin,
+            shell.ShellMixin,
             update_controller.UpdateMixin,
         ):
             with self.subTest(mixin=mixin.__name__):

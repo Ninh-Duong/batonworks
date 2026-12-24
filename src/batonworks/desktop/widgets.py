@@ -14,16 +14,14 @@ from PySide6.QtWidgets import (
     QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qfluentwidgets import (
-    InfoBarIcon, PrimaryPushButton, PushButton, SegmentedWidget, Slider, SwitchButton, TransparentToolButton,
-    isDarkTheme,
+    InfoBarIcon, PrimaryPushButton, PushButton, SegmentedWidget, Slider, SwitchButton, ToolButton, TransparentToggleToolButton,
+    TransparentToolButton, isDarkTheme,
 )
 
 from . import theme
 
 # The tone icons: a shape per tone, drawn by qfluentwidgets. `off` is painted (see tone_pixmap).
 TONE_ICONS = {"ok": InfoBarIcon.SUCCESS, "wait": InfoBarIcon.WARNING, "error": InfoBarIcon.ERROR}
-# Qt's largest widget size, which PySide6 does not export: no limit.
-QWIDGETSIZE_MAX = 16777215
 # A destructive button after its first click (Restart, Stop), same red in both themes.
 ARMED_RED = "#c42b1c"
 
@@ -62,9 +60,9 @@ def button(command: Callable[[], None], *, primary: bool = False) -> PushButton:
     return widget
 
 
-def icon_button(icon: Any, command: Callable[[], None], tooltip: str = "") -> TransparentToolButton:
-    """A Fluent icon-only button; `tooltip` is the text of its locale key, so it is always readable."""
-    widget = TransparentToolButton()
+def icon_button(icon: Any, command: Callable[[], None], tooltip: str = "", *, toggle: bool = False) -> ToolButton:
+    """A Fluent icon-only button; `tooltip` is the text of its locale key. A `toggle` one shows that it is checked."""
+    widget = TransparentToggleToolButton() if toggle else TransparentToolButton()
     widget.setIcon(icon)
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     widget.setToolTip(tooltip)
@@ -113,14 +111,19 @@ class Card(QFrame):
     Not qfluentwidgets' SimpleCardWidget: that paints an opaque background, which would hide the glass.
     """
 
-    def __init__(self, width: int | None) -> None:
+    def __init__(self) -> None:
         super().__init__()
         self.setObjectName("card")
-        if width is not None:  # None: as wide as its content (the mini bar)
-            self.setFixedWidth(width)
         self.content = QVBoxLayout(self)
         self.content.setContentsMargins(theme.SPACE_M, theme.SPACE_M, theme.SPACE_M, theme.SPACE_M)
         self.content.setSpacing(theme.SPACE_XS)
+
+
+class PageSlider(Slider):
+    """A slider the mouse wheel does not change: over a scrolling page the wheel scrolls the page."""
+
+    def wheelEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        event.ignore()
 
 
 class Page(QWidget):
@@ -173,7 +176,7 @@ class Page(QWidget):
         header.addWidget(caption)
         header.addStretch(1)
         header.addWidget(value)
-        slider = Slider(Qt.Orientation.Horizontal)
+        slider = PageSlider(Qt.Orientation.Horizontal)
         slider.setRange(*bounds)
         slider.setCursor(Qt.CursorShape.PointingHandCursor)
         slider.valueChanged.connect(choose)
@@ -275,7 +278,7 @@ class Row(QWidget):
     def fit(self) -> None:
         """Cut the texts to the room: the state word comes first, so the detail gets what the state leaves."""
         text, detail = self._full
-        room = self.room() if self._laid_out else QWIDGETSIZE_MAX
+        room = self.room() if self._laid_out else theme.NO_LIMIT
         show_elided(self.text, text, room - self._detail_reserve(detail, room))
         shown = self.text.fontMetrics().horizontalAdvance(self.text.text())
         show_elided(self.detail, detail, room - shown - theme.SPACE_S)
@@ -352,7 +355,7 @@ class ElidedLabel(QLabel):
 
     def show_text(self, text: str, tooltip: str = "") -> None:
         self._full = (text, tooltip)
-        show_elided(self, text, self.contentsRect().width() if self._laid_out else QWIDGETSIZE_MAX, tooltip)
+        show_elided(self, text, self.contentsRect().width() if self._laid_out else theme.NO_LIMIT, tooltip)
 
     def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         self._laid_out = True

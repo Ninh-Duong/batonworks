@@ -115,7 +115,7 @@ class ActionsMixin:
         """Read what the opened tab shows; the Appearance tab needs nothing."""
         if name != "config":
             self.config_feedback.clear()  # an outcome belongs to the tab it was shown on
-        if name == "appearance" or self.settings.isHidden():
+        if name == "appearance" or not self._settings_open():
             return
         if self.snapshot is not None and self.snapshot.hub == "running":
             self._run("hub_settings", self.hub_store.read_settings, error_key="desktop.error.settings")

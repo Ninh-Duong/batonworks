@@ -97,7 +97,6 @@ class UpdateWindowTest(unittest.TestCase):
         self.assertEqual((self.card().update_button.text(), self.card().notes_button.text()), ("Update", "What's new"))
         self.assertTrue(self.card().update_button.isEnabled())
         self.assertIsInstance(self.card(), update_card.UpdateCard)
-        self.assertNotIn(self.card(), self.window.cards)  # the full window shows it; the mini bar never does
 
     def test_no_newer_release_still_shows_manual_check(self) -> None:
         self.found = None
@@ -248,11 +247,10 @@ class UpdateWindowTest(unittest.TestCase):
         self.offer(running(ChildRow("a", "connected", "ok")))
         self.window.show()
         self.window.set_compact(True)
-        self.assertTrue(self.card().isHidden())
         self.window.render()
-        self.assertTrue(self.card().isHidden())
+        self.assertFalse(self.card().isVisible())
         self.window.set_compact(False)
-        self.assertFalse(self.card().isHidden())
+        self.assertTrue(self.card().isVisible())
 
     def test_a_poll_that_changes_nothing_redraws_nothing(self) -> None:
         snapshot = running(ChildRow("a", "connected", "ok"))

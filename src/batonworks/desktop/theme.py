@@ -70,7 +70,13 @@ LOG_ROWS = len(LOG_FADE)
 
 # Spacing scale and sizes, in device-independent pixels.
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
-WINDOW_WIDTH = 320
+# The window (docs/desktop-app.md): a side rail from WIDE_WIDTH, a two-column overview from TWO_COLUMN_WIDTH.
+MINIMUM_SIZE, FIRST_SIZE = (384, 420), (1040, 680)
+WIDE_WIDTH, TWO_COLUMN_WIDTH = 640, 1008
+RAIL_WIDTH, FORM_WIDTH = 208, 640
+TITLE_BAR_HEIGHT = 32
+# Qt's largest widget size, which PySide6 does not export.
+NO_LIMIT = 16777215
 CARD_RADIUS = 8
 GLYPH_COLUMN_WIDTH = 16
 ICON_SIZE = 32

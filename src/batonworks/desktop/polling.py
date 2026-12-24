@@ -86,9 +86,9 @@ class PollingMixin:
         self.render()
         if snapshot.hub == "running":
             self.refresh_gates()  # on the same poll as the status
-        if snapshot.hub == "running" and not was_running and not self.settings.isHidden():
+        if snapshot.hub == "running" and not was_running and self._settings_open():
             self.load_tab(self.settings.tab)  # the Hub can answer now
-        elif snapshot.hub == "running" and self.settings.tab == "config" and not self.settings.isHidden():
+        elif snapshot.hub == "running" and self.settings.tab == "config" and self._settings_open():
             self.load_tab("config")  # a saved file shows its state on the next read
 
     def _pace_polling(self, snapshot: status.HubSnapshot) -> None:

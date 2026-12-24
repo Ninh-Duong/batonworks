@@ -126,7 +126,7 @@ def takes_primary(version: str | None, state: str, status: UpdateStatus | None, 
 class UpdateCard(Card):
     def __init__(self, on_check: Callable[[], None], on_update: Callable[[], None],
                  on_retry: Callable[[], None], on_notes: Callable[[], None]) -> None:
-        super().__init__(theme.WINDOW_WIDTH)
+        super().__init__()
         self.title = label(role="section")
         self.version_line = label(wrap=True)
         self.notes_button = HyperlinkButton()
