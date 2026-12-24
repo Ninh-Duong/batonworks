@@ -249,7 +249,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
             on_tracking=self.set_tracking, on_autostart=self.set_autostart,
             on_bitnet=self.set_bitnet, on_install_bitnet=self.install_bitnet,
         )
-        self.mcps_page = ChildrenPage(on_toggle=self.set_child)
+        self.mcps_page = ChildrenPage(on_toggle=self.set_child, on_access=self.set_access)
         self.config_page = ConfigPage(on_open=self.open_child_config, on_open_file=self.open_private_file)
         pages = {"appearance": self.appearance_page, "hub": self.hub_page, "mcps": self.mcps_page,
                  "config": self.config_page}

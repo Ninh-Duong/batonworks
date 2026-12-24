@@ -30,6 +30,13 @@ class UpdateStatus:
 
 
 @dataclass(frozen=True)
+class AccessGroup:
+    """What a child can do, as it declares it, and the user's switches: environment (or `all`) -> on."""
+    group: str
+    switches: dict[str, bool] | None  # None: the child does not support the group
+
+
+@dataclass(frozen=True)
 class ServerSwitch:
     server_id: str
     enabled: bool
@@ -42,6 +49,8 @@ class ServerSwitch:
     config_file_exists: bool = False
     # "unchecked": the child keeps its values in its own files, which the Hub cannot read.
     state: str = "checked"
+    # None while the child is off or not connected: only a connected child says what it can do.
+    access: tuple[AccessGroup, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -77,7 +86,15 @@ def _switch_from(item: dict[str, Any]) -> ServerSwitch:
         requirements=requirements if requirements in {"declared", "none", "invalid"} else "none",
         config_file_exists=item.get("config_file_exists") is True,
         state="unchecked" if item.get("state") == "unchecked" else "checked",
+        access=_access_from(item.get("access")),
     )
+
+
+def _access_from(value: Any) -> tuple[AccessGroup, ...] | None:
+    if not isinstance(value, list):
+        return None
+    return tuple(AccessGroup(str(item.get("group")), switches if isinstance(switches := item.get("switches"), dict) else None)
+                 for item in value if isinstance(item, dict))
 
 
 class HubClient:
@@ -128,6 +145,11 @@ class HubClient:
 
     def set_server_enabled(self, server_id: str, enabled: bool) -> None:
         self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}", {"enabled": enabled})
+
+    def set_access(self, server_id: str, group: str, env: str, enabled: bool) -> None:
+        """One access switch of a child; the Hub saves it and uses it from the next call on."""
+        self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}/access",
+                   {"group": group, "env": env, "enabled": enabled})
 
     def prepare_child_config(self, server_id: str) -> str:
         """The child's private config file path, created from its template when missing (the Hub returns only the path)."""

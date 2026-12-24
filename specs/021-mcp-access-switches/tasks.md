@@ -9,5 +9,5 @@ Gate of every code phase: `run_tests.py --changed`, `health_check.py`, `/ponytai
 - [x] T020 A2: the gate, `hub__plan`, `hub__status`, next pages, audit (FR-004 to FR-007), with tests.
 - [x] T030 A3: saving a switch and the settings API (FR-003, FR-008), with tests.
 - [ ] T040 A4: the five child repositories on protocol 1.1 (one branch and local commit each), the Hub's fixtures, contracts and playbooks.
-- [ ] T050 A5: the switches in the desktop app (FR-008), with tests and screenshots.
+- [x] T050 A5: the switches in the desktop app (FR-008), with tests and screenshots.
 - [ ] T060 A6: docs, `AGENTS.md`, `package_qc.py` and `smoke.py`.

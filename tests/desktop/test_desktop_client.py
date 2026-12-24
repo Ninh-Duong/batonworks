@@ -54,17 +54,20 @@ class HubClientTest(unittest.TestCase):
 
     def test_settings_are_read_and_changed_over_http_with_the_bearer(self) -> None:
         settings = {"editable": True, "activity_ui": True, "bitnet": True, "servers": [
-            {"id": "sample-child", "enabled": True, "reason": "credentials required"},
+            {"id": "sample-child", "enabled": True, "reason": "credentials required",
+             "access": [{"group": "data", "switches": {"dev": True, "prod": False}}, {"group": "execute", "switches": None}]},
             {"id": "other child", "enabled": False, "reason": 3},
         ]}
         client, opener = self.client({
             "/dashboard/api/settings": settings, "/dashboard/api/settings/tracking": settings,
             "/dashboard/api/settings/bitnet": settings,
             "/dashboard/api/settings/servers/other%20child": settings,
+            "/dashboard/api/settings/servers/other%20child/access": settings,
         })
         read = client.read_settings()
         self.assertEqual(read, hub_api.HubSettings(True, (
-            hub_api.ServerSwitch("sample-child", True, "credentials required"),
+            hub_api.ServerSwitch("sample-child", True, "credentials required", access=(
+                hub_api.AccessGroup("data", {"dev": True, "prod": False}), hub_api.AccessGroup("execute", None))),
             hub_api.ServerSwitch("other child", False, None)), True, bitnet=True))
         # Payload without bitnet defaults to False
         settings_no_bitnet = {"editable": True, "activity_ui": False, "servers": []}
@@ -73,11 +76,13 @@ class HubClientTest(unittest.TestCase):
         client.set_activity_ui(False)
         client.set_bitnet(True)
         client.set_server_enabled("other child", True)
+        client.set_access("other child", "data", "prod", False)
         self.assertEqual([request[:3] for request in opener.requests], [
             ("GET", "/dashboard/api/settings", f"Bearer {TOKEN}"),
             ("POST", "/dashboard/api/settings/tracking", f"Bearer {TOKEN}"),
             ("POST", "/dashboard/api/settings/bitnet", f"Bearer {TOKEN}"),
             ("POST", "/dashboard/api/settings/servers/other%20child", f"Bearer {TOKEN}"),
+            ("POST", "/dashboard/api/settings/servers/other%20child/access", f"Bearer {TOKEN}"),
         ])
 
     def test_sign_in_task_and_control(self) -> None:

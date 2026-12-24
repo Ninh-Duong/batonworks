@@ -18,7 +18,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from . import accounts, theme, win32
-from .hub_api import HubSettings, ServerSwitch
+from .hub_api import AccessGroup, HubSettings, ServerSwitch
 from .status import ChildRow, HubSnapshot
 from .update import Release
 from .usage import UsageBoard
@@ -61,12 +61,15 @@ SETTINGS_TABS = {"settings": "appearance", "settings-hub": "hub", "settings-mcps
 # `compact` shows the `ui` sample as the pinned mini bar.
 # `accounts` shows the running sample with the Accounts card open.
 STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", "compact")
+_ON = {"dev": True, "stg": True, "prod": True}
+_LOGS_ACCESS = (AccessGroup("read", {**_ON, "prod": False}), AccessGroup("export", _ON), AccessGroup("execute", None))
+_JIRA_ACCESS = (AccessGroup("read", {"all": True}), AccessGroup("sync", {"all": True}))
 SAMPLE_HUB_SETTINGS = HubSettings(
     activity_ui=False,
     servers=(
         ServerSwitch("mcp-server-logs", True, missing=("openobserve.dev.token",), requirements="declared",
-                     config_file_exists=True),
-        ServerSwitch("mcp-jira-sync", True), ServerSwitch("mcp-read-source", False),
+                     config_file_exists=True, access=_LOGS_ACCESS),
+        ServerSwitch("mcp-jira-sync", True, access=_JIRA_ACCESS), ServerSwitch("mcp-read-source", False),
         ServerSwitch("mcp-pr-companion", True, "credentials required", missing=("bitbucket.api_token",),
                      requirements="declared", config_file_exists=True),
     ),
@@ -96,6 +99,9 @@ class SampleSettings:
         return None
 
     def set_server_enabled(self, _server_id: str, _enabled: bool) -> None:
+        return None
+
+    def set_access(self, _server_id: str, _group: str, _env: str, _enabled: bool) -> None:
         return None
 
 
@@ -148,6 +154,10 @@ def _show_settings(window: Any, tab: str | None) -> None:
         return
     window.show_tab(tab)
     window.process_results()
+    if tab == "mcps":  # the review shows the access switches too
+        for opener, panel in window.mcps_page.panels.values():
+            if panel.isHidden():
+                opener.click()
 
 
 def capture_all(

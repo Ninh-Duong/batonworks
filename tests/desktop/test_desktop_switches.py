@@ -151,7 +151,7 @@ class RemainingSegmentsTest(unittest.TestCase):
 
     def test_mcp_rows_are_switches_and_report_the_choice(self) -> None:
         calls: list[tuple] = []
-        page = hub_page.ChildrenPage(on_toggle=lambda server_id, value: calls.append((server_id, value)))
+        page = hub_page.ChildrenPage(on_toggle=lambda server_id, value: calls.append((server_id, value)), on_access=noop)
         servers = (ServerSwitch("mcp-a", True),)
         page.sync(HubSettings(activity_ui=False, servers=servers, editable=True), True)
         switch, _reason = page.switches["mcp-a"]
@@ -161,7 +161,7 @@ class RemainingSegmentsTest(unittest.TestCase):
         self.assertEqual(calls, [("mcp-a", False)])
 
     def test_mcp_row_is_disabled_but_keeps_its_value_when_not_editable(self) -> None:
-        page = hub_page.ChildrenPage(on_toggle=lambda *_args: None)
+        page = hub_page.ChildrenPage(on_toggle=noop, on_access=noop)
         page.sync(HubSettings(activity_ui=False, servers=(ServerSwitch("mcp-a", True),), editable=False), True)
         switch, _reason = page.switches["mcp-a"]
         self.assertTrue(switch.isChecked())
