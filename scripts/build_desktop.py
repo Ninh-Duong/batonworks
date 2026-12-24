@@ -127,7 +127,8 @@ def check_bundle(run=subprocess.run) -> None:
     out = BUILD / "check"
     shutil.rmtree(out, ignore_errors=True)
     exe = BUNDLE / EXE_NAME
-    command = [str(exe), "--screenshot", str(out), "--states", "running", "--lang", "en", "--theme", "light"]
+    command = [str(exe), "--screenshot", str(out), "--states", "running", "--lang", "en", "--theme", "light",
+               "--size", "wide"]
     try:
         # The real platform: draw_icon set QT_QPA_PLATFORM=offscreen for this process only.
         environ = pyinstaller_environment()

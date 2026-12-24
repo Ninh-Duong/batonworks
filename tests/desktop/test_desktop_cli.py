@@ -21,8 +21,9 @@ class MainTest(unittest.TestCase):
     def test_parse_args_validates_lists(self) -> None:
         args = cli.parse_args(["--screenshot", "out", "--states", "running, ui", "--theme", "dark"])
         self.assertEqual((args.screenshot, args.states, args.lang, args.theme), ("out", ["running", "ui"], ["en", "vi"], ["dark"]))
+        self.assertEqual(args.size, ["narrow", "medium", "wide"])
         self.assertIsNone(cli.parse_args([]).screenshot)
-        for bad in (["--states", "nope"], ["--lang", ""], ["--theme", "light,neon"]):
+        for bad in (["--states", "nope"], ["--lang", ""], ["--theme", "light,neon"], ["--size", "huge"]):
             with self.subTest(bad=bad), patch("sys.stderr"), self.assertRaises(SystemExit):
                 cli.parse_args(bad)
 

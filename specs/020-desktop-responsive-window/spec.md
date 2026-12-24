@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/020-desktop-responsive-window` (spec folder `020-desktop-responsive-window`)
 **Created**: `2026-12-24`
-**Status**: `In progress`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-24: the app has no full screen and no dynamic size; review its UI and improve it. Opening another tab (Settings) must hide the data of the default view.
 

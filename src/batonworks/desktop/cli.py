@@ -22,8 +22,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--states", default=",".join(screenshot.STATES), help="comma list: " + ",".join(screenshot.STATES))
     parser.add_argument("--lang", default=",".join(LANGUAGES), help="comma list: " + ",".join(LANGUAGES))
     parser.add_argument("--theme", default=",".join(theme.THEMES), help="comma list: " + ",".join(theme.THEMES))
+    parser.add_argument("--size", default=",".join(screenshot.SIZES), help="comma list: " + ",".join(screenshot.SIZES))
     args = parser.parse_args(argv)
-    for name, allowed in (("states", screenshot.STATES), ("lang", LANGUAGES), ("theme", theme.THEMES)):
+    for name, allowed in (("states", screenshot.STATES), ("lang", LANGUAGES), ("theme", theme.THEMES),
+                          ("size", screenshot.SIZES)):
         values = [value.strip() for value in getattr(args, name).split(",") if value.strip()]
         unknown = sorted(set(values) - set(allowed))
         if unknown or not values:
@@ -48,7 +50,7 @@ def run_screenshots(args: argparse.Namespace) -> int:
         accounts_store=screenshot.SampleAccounts(),
     )
     try:
-        saved = screenshot.capture_all(window, Path(args.screenshot), args.states, args.lang, args.theme)
+        saved = screenshot.capture_all(window, Path(args.screenshot), args.states, args.lang, args.theme, args.size)
     except OSError as exc:
         print(f"Screenshots could not be saved ({type(exc).__name__})")
         return 1

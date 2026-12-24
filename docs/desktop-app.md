@@ -1,15 +1,15 @@
 # Desktop status app
 
-A small frosted-glass window (Qt), installed on its own with `batonworks-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/batonworks/desktop/LICENSE](../src/batonworks/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. Its Accounts card switches which AI agent account the VS Code extension and new terminals use; that is the only change it makes outside its own files and the Hub ([AI agent accounts](#ai-agent-accounts)). It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings card holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
+A resizable frosted-glass window (Qt), installed on its own with `batonworks-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/batonworks/desktop/LICENSE](../src/batonworks/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. Its Accounts page switches which AI agent account the VS Code extension and new terminals use; that is the only change it makes outside its own files and the Hub ([AI agent accounts](#ai-agent-accounts)). It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings page holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
 
 ## Purpose and scope
 
 - **Status.** The window shows the Hub state, the Hub mode (fast or activity UI), one row per child MCP, and, with the activity UI, the live AI clients plus those active in the last 30 minutes. With the activity UI, a child in use gets a short line saying which AI client is using it now, or used it in the last 2 minutes, and each AI client row shows the children it uses (see [Child usage line](#child-usage-line)).
 - **Main action.** **Start Hub** runs `batonctl start` in the background, without a window. The ⟳ button beside the Child MCPs count polls at once.
-- **Mini bar (⤡).** The ⤡ button in the Hub card shrinks the app to a one-line bar that stays above other windows: one dot per child (blue `◉` while an AI client calls it), the connected count, and the AI-client count; while the Hub is not running, the Hub's dot and state word instead. Drag it anywhere; ⤢ brings the full window back. When Claude Code profiles exist, a small `C: <profile>` button shows the one in use and opens a menu that switches it ([AI agent accounts](#ai-agent-accounts)). The app reopens in the mode and at the place it was left (see [Design keywords](#design-keywords)).
-- **Accounts (👤).** The 👤 button in the Hub card opens the **AI accounts** card below it: the signed-in profiles of each AI agent (Claude Code, Codex), which profile the VS Code extension and new terminals use, and a **Switch** button. It works while the Hub is stopped. See [AI agent accounts](#ai-agent-accounts).
-- **Settings (⚙).** The ⚙ button in the Hub card opens the Settings card. It has four tabs:
-  - **Appearance:** theme (Light/Dark), language (EN/VI), frosted glass on or off, card opacity (20–100 %), and background tint (0–90 %). These are remembered in the app's own `%APPDATA%\batonworks-status\desktop.json`. **Reset to defaults** turns glass on and restores the theme's tuned opacity and tint, keeping the theme and language. Without a saved choice, the app follows the Windows app theme and display language.
+- **Mini bar (⤡).** **Mini bar** in the side rail (⤡ in the Hub card of a narrow window) shrinks the app to a one-line bar that stays above other windows: one dot per child (blue `◉` while an AI client calls it), the connected count, and the AI-client count; while the Hub is not running, the Hub's dot and state word instead. Drag it anywhere; its last button brings the full window back, with the size, the maximized state and the page it had. When Claude Code profiles exist, a small `C: <profile>` button shows the one in use and opens a menu that switches it ([AI agent accounts](#ai-agent-accounts)). The app reopens in the mode, at the place and with the size it was left (see [Design keywords](#design-keywords)).
+- **Accounts (👤).** The **AI accounts** page (Ctrl+2) shows the signed-in profiles of each AI agent (Claude Code, Codex), which profile the VS Code extension and new terminals use, and a **Switch** button. It works while the Hub is stopped. See [AI agent accounts](#ai-agent-accounts).
+- **Settings (⚙).** The **Settings** page (Ctrl+3) has four tabs:
+  - **Appearance:** theme (Light/Dark), language (EN/VI), frosted glass on or off, card opacity (0–100 %), and background tint (0–90 %). These are remembered in the app's own `%APPDATA%\batonworks-status\desktop.json`. **Reset to defaults** turns glass on and restores the theme's tuned opacity and tint, keeping the theme and language. Without a saved choice, the app follows the Windows app theme and display language.
   - **Hub:**
     - Start, Restart, and Stop the Hub (`batonctl start`, `restart`, `stop`).
     - **Track AI clients**, the activity UI saved for every start (see [Hub settings](#hub-settings)).
@@ -20,7 +20,7 @@ A small frosted-glass window (Qt), installed on its own with `batonworks-status-
 
   The Hub keeps these settings, so the Hub and MCPs tabs show them only while it runs (otherwise `desktop.settings.needsHub`); the Config tab keeps its file rows while the Hub is stopped (see [Child config files](#child-config-files)). Changes are saved by the Hub to `config/private/hub.json`: toggling a child MCP (`servers.<id>.enabled`) live-reloads that child via `HubRuntime.reload_server`, while tracking and BitNet extension changes apply at the next Hub start (the card shows **Restart Hub**).
 - **Update card.** The card reports updates for the Hub and enabled child MCPs, and stays compact: the title with **What's new** beside it, one status sentence, one summary line (`done/total done`, then only the components that are not finished, with their state or error; the tooltip lists every component), and a rolling log of the newest progress line per component (three rows, newest on top, each older row fainter, fixed height). One main button shows at a time: **Update**, or **Retry** for failed components; a ⟳ button checks now. The status sentence is red only when installing the app itself failed. The app installer runs last when a newer release exists (see [Updates](#updates)).
-- **Waiting for you (approval gates).** A pipeline such as `ticket-to-pr` stops at two gates, **plan** and **diff**, that only the user may approve, here or with the `baton` CLI. While runs wait, a **Waiting for you** card appears above Pending approvals (hidden when none wait, hidden in the mini bar) and lists each run: pipeline, which gate, and a one-line summary. The list is read on the same 5-second poll as the status (`GET /dashboard/api/runs?state=awaiting_gate`; an older Hub without that route shows nothing). **Review** opens a dialog, because the 320 px window is too narrow for a diff:
+- **Waiting for you (approval gates).** A pipeline such as `ticket-to-pr` stops at two gates, **plan** and **diff**, that only the user may approve, here or with the `baton` CLI. While runs wait, a **Waiting for you** card appears on the Overview (hidden when none wait), the Overview entry shows how many wait, and the card lists each run: pipeline, which gate, and a one-line summary. The list is read on the same 5-second poll as the status (`GET /dashboard/api/runs?state=awaiting_gate`; an older Hub without that route shows nothing). **Review** opens a dialog, because a card is too narrow for a diff:
   - The plan or diff shows one page at a time (`GET /dashboard/api/runs/{run_id}/gates/{gate}?offset=…&limit=4000`), read on a worker thread so the window never freezes; **Next page** follows `next_offset` until it is empty. A diff uses a fixed-width font without wrapping. Text from the Hub is shown as plain text, never as markup.
   - **Reject** is available after the first page. **Approve** is available only after the last page, because a decision on text the user did not read is unsafe.
   - Either button first shows what will happen, in plain words, and sends nothing until the user clicks the confirmation: approving a plan means the Writer starts changing code in an isolated copy of the repository; approving a diff means the branch is pushed and a pull request link is shown; rejecting means nothing more is written. Enter never presses a button.
@@ -47,7 +47,7 @@ A small frosted-glass window (Qt), installed on its own with `batonworks-status-
 - The Hub registers no task for the app: the app's installer owns its sign-in entry.
 - Only one copy runs. A second start finds the `Local\batonworks-status` mutex taken and exits; the installer and uninstaller use the same mutex to ask the user to close the app.
 - Closing the window exits the app. It comes back at the next sign-in (when that is on) or from the Start Menu.
-- The window has a fixed size that fits its content; it cannot be resized or maximized.
+- The window can be resized (at least 400 x 420), maximized, and shown in full screen (F11; Esc leaves it). See [Window and pages](#window-and-pages).
 - The installed app never uses `.venv`, so `batonctl` never stops it. A copy run from source keeps Qt libraries in `.venv` open, so `batonctl` stops that copy before an environment sync (`Stop-StatusApp`) and reopens it afterwards (`Restore-StatusApp`).
 - At sign-in the app can open before the Hub has started. It shows **Not running**, then **Running** at the next poll.
 
@@ -119,7 +119,7 @@ The sign-in switches run on a worker thread. **Start Hub at sign-in** calls `GET
 
 ## AI agent accounts
 
-A developer with several Claude Code or Codex accounts keeps one folder per account in their home, each signed in on its own: `.claude`, `.claude-work`, `.codex`, `.codex-work`, and so on. Claude Code reads its folder from `CLAUDE_CONFIG_DIR`, Codex from `CODEX_HOME`. The Accounts card replaces editing that by hand (`desktop/accounts.py`, `accounts_page.py`, `accounts_controller.py`).
+A developer with several Claude Code or Codex accounts keeps one folder per account in their home, each signed in on its own: `.claude`, `.claude-work`, `.codex`, `.codex-work`, and so on. Claude Code reads its folder from `CLAUDE_CONFIG_DIR`, Codex from `CODEX_HOME`. The Accounts page replaces editing that by hand (`desktop/accounts.py`, `accounts_page.py`, `accounts_controller.py`).
 
 - **Agents.** `accounts.AGENTS` lists them:
 
@@ -166,18 +166,19 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/status.py` | Logic, no Qt. It reads the URL and admin token from the connection file. It calls `GET /health`, then `GET /dashboard/api/status` with the bearer, and builds a `HubSnapshot`. Requests go only to the `127.0.0.1` URL in the connection file, bypass any configured proxy, and time out after 3 s. |
 | `desktop/i18n.py` | `Translator`: text from the `desktop.*` keys (plus the shared `connection.*` and `clients.empty` keys) in `desktop/locales/<lang>.json`; `system_language` reads the Windows display language. |
 | `desktop/theme.py` | Every design token: the `LIGHT` and `DARK` palettes, the `GLASS` values per theme, tone tokens, spacing, sizes, fonts, timings. `stylesheet(theme, glass)` builds the Qt stylesheet of the window and its frosted cards; `apply_fluent(look, accent)` themes the Fluent controls; `backdrop_tint(theme)` gives the acrylic tint. |
-| `desktop/widgets.py` | `Card` (the frosted panel, styled by `QFrame#card`), `Row` (tone icon, name, detail), `Page` (a Settings tab, with segmented, switch, and slider rows; `switch_row`), `set_switch` (a switch's value and enabled state), `row_room` and `show_elided` (the width of a line and its ellipsis), `ConfirmButton` (two-step confirm), `button` (Fluent push button), `icon_button` (Fluent icon-only button), `label` (plain label with a role), `tone_pixmap` and `arc_pixmap` (the tone icons and the busy arc), `set_props` (dynamic properties), and `dot_icon`. |
+| `desktop/widgets.py` | `Card` (the frosted panel, styled by `QFrame#card`), `Row` (tone icon, name, detail), `Page` (a Settings tab, with segmented, switch, and slider rows; `switch_row`), `segments`, `PageSlider` (reports only the user's choices; the wheel scrolls the page), `set_switch` (a switch's value and enabled state), `ElidedLabel` and `show_elided` (one line cut to its width), `ConfirmButton` (two-step confirm), `button` (Fluent push button), `icon_button` (Fluent icon-only button, or a toggle), `label` (plain label with a role), `tone_pixmap` and `arc_pixmap` (the tone icons and the busy arc), `set_props` (dynamic properties), and `dot_icon`. |
+| `desktop/shell.py` | The frame of the window: `NavCard` (the side rail), `ScrollPage` and `OverviewPage`, `fit_rect` (where the window opens, no screen needed), and `ShellMixin` (`show_page`, the breakpoints, full screen, shortcuts, the remembered place). |
 | `desktop/mini.py` | `MiniBar`, the pinned one-line bar of compact mode: dots updated in place, drag to move (`startSystemMove`), and the `C: <profile>` account button with its menu. |
 | `desktop/accounts.py` | Logic, no Qt. `Agent` (the agent table, `AGENTS`), `discover` (profiles by sign-in file presence), `name_for`, the in-place edit of JSON with comments (`parse_settings`, `write_vscode`, `read_vscode`), the user environment (`read_terminal`, `write_terminal`), and `AccountStore` (`read_states`, `switch`). |
 | `desktop/accounts_page.py` | `AccountsPage`, the content of the AI accounts card: the two target switches, ⟳, one `AgentSection` per agent, and the note. `active_text` and `active_profile` build the caption and the profile in use. |
-| `desktop/accounts_controller.py` | `AccountsMixin`: the 👤 button and card, the worker read and switch, the remembered targets, and the mini bar button. |
+| `desktop/accounts_controller.py` | `AccountsMixin`: the worker read and switch, the remembered targets, and the mini bar button. |
 | `desktop/settings.py` | `SettingsPanel`, the Settings card (title, tab row, one visible page, restart notice), and `AppearancePage`. Pages report choices through callbacks and show the current ones through `sync`; `StatusWindow` applies and saves them. |
 | `desktop/hub_page.py` | `HubPage` (Hub control, Track AI clients, BitNet switch, the two sign-in switches) and `ChildrenPage` (one On/Off row per child). Both show `desktop.settings.needsHub` while the Hub is not running. |
 | `desktop/config_page.py` | `ConfigPage`, the Config tab: one row per child with its requirements state and the edit button. `config_status` maps a child's settings to a tone and a locale key. |
 | `desktop/update.py` | Logic, no Qt. `check_latest` (one request to the latest Release; any failure is `None`), `update_blocked` (the health gate), `download_verified` (the SHA-256 is compared before anything runs), `launch_update` (the hidden PowerShell that waits, installs silently, and reopens the app), `install`, and the `Updater` the window takes (a fake in tests). |
 | `desktop/update_card.py` | `UpdateCard`: the card above the actions, with its note line (version in use, the gate, progress, or the one fixed failure sentence). |
 | `desktop/win32.py` | Windows integration, each with a harmless fallback: the window style (title bar theme, rounded corners, acrylic accent), the single-instance mutex, the AppUserModelID shared with the installed shortcut (`set_app_id`), the Windows app theme, screen capture, and the environment broadcast (`broadcast_environment_change`). |
-| `desktop/prefs.py` | Load and save the remembered choices in `%APPDATA%\batonworks-status\desktop.json`: `theme`, `language`, `glass` (bool), `glass_style` (`frosted` or `clear`), `card_opacity` (0–100), `tint` (0–90), `compact` (bool), `compact_pos` (two ints), and `account_targets` (a list drawn from `vscode` and `terminal`). One rule per key; unknown keys and invalid or out-of-range values are dropped. |
+| `desktop/prefs.py` | Load and save the remembered choices in `%APPDATA%\batonworks-status\desktop.json`: `theme`, `language`, `glass` (bool), `glass_style` (`frosted` or `clear`), `card_opacity` (0–100), `tint` (0–90), `compact` (bool), `compact_pos` (two ints), `window_rect` (x, y, width, height of the full window without its frame), `maximized` (bool), and `account_targets` (a list drawn from `vscode` and `terminal`). One rule per key; unknown keys and invalid or out-of-range values are dropped. |
 | `desktop/screenshot.py` | The `--screenshot` review mode: sample snapshots and capture (the composed screen on Windows, `QWidget.grab` elsewhere). |
 | `desktop/app.py` | `StatusWindow(QWidget)`, the window: it assembles the mixins below, the layout, the Hub control buttons (`start_hub`, `restart_hub`, `stop_hub`), and the module helpers (`HUB`, `control_hub`, `autostart_state`, `set_autostart`) that tests patch. `application()` creates the `QApplication`. |
 | `desktop/appearance.py` | `AppearanceMixin`: theme, accent, language, and the flush of saved preferences. |
@@ -206,7 +207,7 @@ The processing reader sends typed records through the existing queue. Only its c
 
 `render()` splits the window into sections: texts, Hub row, children, usage, clients, client usage, actions, settings, icon. The children and clients sections rebuild rows only when the child states or the client list change; the usage and client usage sections only set text on the existing rows. Each section has a key built from the data it shows, and a section is redrawn only when its key changed. A poll that reports the same state therefore changes only the footer time. Never rebuild rows or reset the icon on every poll: that made the first version flicker.
 
-The outer layout uses `QLayout.SetFixedSize`, so the window follows its content without a manual resize. A theme switch applies one new stylesheet, and the Fluent theme when it changes, then redraws each section once (tone icons, taskbar icon); it never rebuilds widgets.
+Only the mini bar uses `QLayout.SetFixedSize`; the full window keeps the size the user gave it. A resize cuts long text again and moves cards only when it crosses a breakpoint. A theme switch applies one new stylesheet, and the Fluent theme when it changes, then redraws each section once (tone icons, taskbar icon); it never rebuilds widgets.
 
 ### Glass
 
@@ -233,6 +234,21 @@ The tint slider applies to both styles.
 
 The title bar stays native (theme-colored, not blurred), for moving the window, the taskbar, and Alt+Tab.
 
+## Window and pages
+
+One page shows at a time, at every size; the Hub state, the navigation and the footer always show.
+
+| Window width | Layout |
+|---|---|
+| below `WIDE_WIDTH` (640 px) | One column. The Hub card has icon buttons for the pages and the mini bar. |
+| from 640 px | A side rail (`RAIL_WIDTH` 208 px) with the Hub card, the named pages, **Mini bar**, **Full screen**, and the footer; the page beside it. |
+| from `TWO_COLUMN_WIDTH` (1008 px) | The same, with the Overview in two columns. |
+
+- **Pages.** Overview (Child MCPs, Waiting for you, AI clients, Updates), AI accounts, Settings. Ctrl+1, Ctrl+2 and Ctrl+3 open them. Each scrolls on its own and keeps its place. Accounts and Settings are forms of at most `FORM_WIDTH` (640 px).
+- **Size.** The smallest window is 400 x 420; a first start opens 1040 x 680 in the middle of the screen, or less on a smaller one. The place, the size and the maximized state are remembered; full screen is not. A place on a screen that is gone opens on one that exists (`shell.fit_rect`).
+- **Keyboard.** Every action works from the keyboard. A row that opens something (a child with an incomplete config) is reached with Tab, runs with Enter or Space, and shows a focus ring.
+- **Wheel.** Over a slider the wheel scrolls the page; it never changes the value.
+
 ## Design keywords
 
 These are the rules for every UI change in the app. A change that breaks one updates this section first.
@@ -249,18 +265,18 @@ These are the rules for every UI change in the app. A change that breaks one upd
 
 - **Shape + color + text.** A tone always comes with its icon and a state word, so it stays readable without color vision; each tone has its own shape. Icons sit in a fixed-width column (`GLYPH_COLUMN_WIDTH`, 16 px), so names line up whatever the icon. Each status icon has an accessible name equal to its state word (`Row.show_state` sets it), so a screen reader names it.
 - **Status icon.** The window and taskbar icon is a dot in the Hub's tone, so the state is visible while the window is in the background. It changes only when the tone changes.
-- **Frosted glass.** A narrow window (`WINDOW_WIDTH` 320 px) holds four rounded cards (`CARD_RADIUS` 8): Hub, Child MCPs, AI clients, actions. Cards are translucent `surface` (`GLASS[theme]["card_alpha"]`) with a light 1 px edge, over the blur of whatever is behind the window (Frosted or Clear style). Text and icons are always fully opaque. The window fits its content and cannot be resized or maximized. The native title bar stays.
+- **Frosted glass.** The window holds rounded cards (`CARD_RADIUS` 8). Cards are translucent `surface` (`GLASS[theme]["card_alpha"]`) with a light 1 px edge, over the blur of whatever is behind the window (Frosted or Clear style). Text and icons are always fully opaque. The glass stays at every size, maximized and full screen included. The native title bar stays.
 - **Cards carry all content.** Every label, button, and note sits inside a card; the space between cards is pure glass. Every card title uses the section role, and a list card's heading has a count on the right: `2/4` connected children, or the number of live clients.
 - **Two themes, one token set.** `LIGHT` and `DARK` use the same token names, with dark surfaces and brighter tone colors. Each theme has its own `GLASS` defaults: the light theme uses a lighter tint and a white edge, the dark theme a deeper tint, a faint edge, and a card default of 0.82 alpha (see [Glass](#glass)). The user's opacity and tint (`theme.Appearance`) override them; `None` means the theme default, so switching themes keeps each theme's tuning until the user moves a slider. Colors reach widgets only through `theme.stylesheet` (the `role` and `tone` properties) and the Fluent theme (`theme.apply_fluent`); code never sets a color on a widget, except the painted tone icons, which take the palette of the current theme.
 - **Spacing scale.** 4 / 8 / 12 / 16 px (`SPACE_XS` … `SPACE_L`), in Qt device-independent pixels (Qt scales them with the screen). Cards are separated by `SPACE_M` (12 px). No other spacing values.
-- **Typography.** `Segoe UI Variable Text` (then `Segoe UI`) on Windows, the Qt default elsewhere, in four styles set by the stylesheet roles: headline 12 semibold (the Hub state), section heading 8 bold (every card title uses it), body 10, caption 9 in `muted`. Labels stay plain `QLabel`s: Fluent's label classes restyle on every role change, which made the window several times slower. Fluent's own type is used by its controls only.
+- **Typography.** `Segoe UI Variable Text` (then `Segoe UI`) on Windows, the Qt default elsewhere, in four styles set by the stylesheet roles: headline 12 semibold (the Hub state), section heading 9 bold (every card title uses it), body 10, caption 9 in `muted`. Labels stay plain `QLabel`s: Fluent's label classes restyle on every role change, which made the window several times slower. Fluent's own type is used by its controls only.
 - **Accent.** Primary buttons and switches use the Windows accent (the Qt palette's accent) when white text on it reads at 3:1 or better; otherwise `blue`, so a pale accent never makes a button label unreadable.
-- **One primary action.** The main view shows **Start Hub** as its primary button while the Hub is stopped. While the Hub runs, **Update** becomes primary only when an update is offered and ready; otherwise there is no main action. The Settings card's **Restart Hub** and the other buttons are plain Fluent `PushButton`s. A button that cannot act is disabled, never hidden. Icon-only buttons (⚙, 👤, ⤡, ⤢, ⟳) are Fluent `TransparentToolButton`s, each with a tooltip in the current language.
+- **One primary action.** The main view shows **Start Hub** as its primary button while the Hub is stopped. While the Hub runs, **Update** becomes primary only when an update is offered and ready; otherwise there is no main action. The Settings card's **Restart Hub** and the other buttons are plain Fluent `PushButton`s. A button that cannot act is disabled, never hidden. Icon-only buttons are Fluent tool buttons, each with a tooltip and the same accessible name in the current language.
 - **Responsive controls.** Fluent controls have hover, pressed, and disabled states, and a pointing-hand cursor. A Fluent button is as wide as its label needs, so a row of buttons must leave room for the longest label in both languages (a test checks the update card).
-- **Elided text.** A line that may be long is cut with "…" to the room its row or card has (`widgets.show_elided`). `Row.show_state` cuts the state word and the detail, using `row_room` for the width they share, and the tooltip holds the full text.
-- **Accounts card.** Like the Settings card, it is inline below the Hub card and toggled by its own button (👤), not a fifth Settings tab: five tabs do not fit the 320 px tab row in either language. Its profile list is a Fluent `ComboBox` beside a plain **Switch** button; the targets are `Page.switch_row` switches. Compact mode hides it, and the full window brings it back when its button was left on.
-- **Settings card.** The card is inline, right below the Hub card, never a second window, and the window grows to fit it.
-  - The title is on the first line and the tab row (Appearance | Hub | MCPs | Config) on the second, full width, because four tabs do not fit beside the title. One tab shows at a time, so the card stays short.
+- **Elided text.** A line that may be long is cut with "…" to the room its row or card has (`widgets.show_elided`). `Row` cuts the state word and the detail to the width they share (`Row.room`), and `ElidedLabel` fills its line. Both cut again on every resize, so a wider window shows the whole text; the tooltip holds the full text while it is cut.
+- **Accounts page.** A page of its own, not a fifth Settings tab: five tabs do not fit the tab row of a narrow window. Its profile list is a Fluent `ComboBox` beside a plain **Switch** button; the targets are `Page.switch_row` switches.
+- **Settings page.** One card on a page of its own, never a second window; the overview is hidden while it shows.
+  - The title is on the first line and the tab row (Appearance | Hub | MCPs | Config) on the second, from the left edge, because four tabs do not fit beside the title in a narrow window. One tab shows at a time, so the card stays short.
   - Each row is a caption on the left and a control on the right. Theme, language, glass, glass style, and the tabs are a Fluent `SegmentedWidget` (one segment per value; its route key is `str(value)`; the selected one has Fluent's indicator). The four on/off choices (Track AI clients, BitNet, Start Hub at sign-in, Open this app at sign-in) and each child MCP's on/off row are Fluent `SwitchButton`s made by `Page.switch_row`, with the On/Off text from `desktop.settings.on` and `off`; `widgets.set_switch` shows the value, and an unknown value (the Hub is not running) shows off and disabled. Amounts are Fluent sliders with their value in percent.
   - A control that cannot act is disabled: the sliders while glass is off, glass where it is unavailable (with a caption), values still loading (with `desktop.settings.loading`), and every Hub setting with `BATONWORKS_CONFIG` set.
   - Appearance changes apply live; a save follows `PREFS_SAVE_DELAY_MS` after the last change, or on close. Hub settings are saved at once and apply at the next start.
@@ -268,7 +284,7 @@ These are the rules for every UI change in the app. A change that breaks one upd
 - **Bilingual by data.** Every visible string, tooltip included, comes from a locale key. The only text glyph is the usage arrow (`↳`) in `theme.py`; every other symbol is an icon. The language codes (`EN`, `VI`) are text.
 - **Never block, never leak.** Network work runs off the Qt thread. The app shows only state names and client names; never the token, private paths, or raw error text. A failed action shows one fixed sentence in the footer.
 - **Mini bar.** Compact mode is one rounded card with no title bar, always on top, and dragged by its body.
-  - While the Hub runs, left to right: one dot per child in its tone (a filled `blue` dot while an AI client calls it), the `ok/total` count, `desktop.mini.clients` with the activity UI, and the ⤢ button. There is no separate Hub dot, so the number of dots always matches the count.
+  - While the Hub runs, left to right: one dot per child in its tone (a filled `blue` dot while an AI client calls it), the `ok/total` count, `desktop.mini.clients` with the activity UI, the account button, and the button that opens the full window (an icon of its own, not the full screen one). There is no separate Hub dot, so the number of dots always matches the count.
   - While the Hub is not running, the bar shows the Hub's tone dot and its state word (e.g. the `wait` icon and `Starting…`) instead of child dots.
   - Names and details are in tooltips (`desktop.mini.dot`), never on the bar.
   - Dots are updated in place and rebuilt only when the children change.
@@ -279,8 +295,8 @@ These are the rules for every UI change in the app. A change that breaks one upd
   - The tool name is not on the line; the tooltip (`desktop.usage.detail`) carries it when all running calls use one tool.
   - The line stays 2 minutes after the last call, so the window grows once per burst of calls and shrinks once after it, not on every call.
 - **Client usage detail.** An AI client row's right-hand detail names the children that client uses: `blue` while it calls them, `muted` for 2 minutes after, then back to its usual detail. One board feeds both cards, so they always agree.
-- **Update card.** One card between the AI clients and the actions, shown only while an update is available and only in the full window (the mini bar never shows it). The card title is UPDATES (`desktop.update.title`; its Vietnamese value is in `desktop/locales/vi.json`) in the section role. The version line below it is body text and names the version; a caption says which one is in use. **Update** becomes the primary when the Hub is running and the update is ready (see One primary action above). A button that cannot act is disabled, never hidden: it waits while a download runs and while the health gate blocks (the caption then names the failing children). A failed update shows one fixed sentence in `red` and enables the button again. No version string, path, or error text from GitHub is shown.
-- **Steady.** A refresh that finds nothing new must not move, resize, or redraw anything except the footer time (see [Incremental rendering](#incremental-rendering)). Only new usage or processing rows may change the height.
+- **Update card.** One card on the Overview, always there so the user can check for updates (the mini bar never shows it). The card title is UPDATES (`desktop.update.title`; its Vietnamese value is in `desktop/locales/vi.json`) in the section role. The version line below it is body text and names the version; a caption says which one is in use. **Update** becomes the primary when the Hub is running and the update is ready (see One primary action above). A button that cannot act is disabled, never hidden: it waits while a download runs and while the health gate blocks (the caption then names the failing children). A failed update shows one fixed sentence in `red` and enables the button again. No version string, path, or error text from GitHub is shown.
+- **Steady.** A refresh that finds nothing new must not move, resize, or redraw anything except the footer time (see [Incremental rendering](#incremental-rendering)). Only new usage or processing rows may change a card's height.
 
 ## States
 
@@ -341,6 +357,7 @@ AI clients: live clients come first, one row each in the `ok` tone, with `×N` f
 
 The app's own keys:
 - `desktop.settings.{open,title,theme,themeLight,themeDark,language,glass,glassStyle,frosted,clear,on,off,cardOpacity,tint,reset,glassUnavailable}`
+- `desktop.nav.{overview,waiting,accounts,miniBar}`, `desktop.fullScreen.{on,off}`
 - `desktop.compact.{on,off}`, `desktop.mini.{clients,dot,account,accountTip}`
 - `desktop.section.accounts`, `desktop.accounts.{intro,open,refresh,switch,other,unreadable,unavailable,mismatch,empty,noTargets,failed}`, `desktop.accounts.target.{vscode,terminal}`, `desktop.accounts.active.{vscode,terminal}`, `desktop.accounts.switched.{claude,codex}`, `desktop.accounts.error.{read,switch}`
 - `desktop.settings.{confirm,pending,restartNow,loading,needsHub}`, `desktop.settings.tab.{appearance,hub,mcps,config}`
@@ -384,10 +401,10 @@ Rules:
 ## Screenshot review
 
 ```powershell
-uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,update-blocked,settings,settings-hub,settings-mcps,settings-config,accounts,compact] [--lang en,vi] [--theme light,dark]
+uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,settings,settings-hub,settings-mcps,settings-config,accounts,compact] [--lang en,vi] [--theme light,dark] [--size narrow,medium,wide]
 ```
 
-The command opens the window on top of other windows and renders fixed sample data for each listed state, language, and theme. The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` and `update-blocked` states are the running sample with the update card, without and with a failing child. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `accounts` state is the running sample with the AI accounts card open on sample profiles (`screenshot.SampleAccounts`, which never reads or writes the machine). The `compact` state is the `ui` sample as the mini bar, with the sample `C: acc2` button. It saves `<state>-<language>-<theme>.png` for each combination, prints the paths, and exits.
+The command opens the window on top of other windows and renders fixed sample data for each listed state, language, theme, and size (`screenshot.SIZES`: one per layout). The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` state is the running sample with a newer version offered. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `accounts` state is the running sample with the AI accounts page open on sample profiles (`screenshot.SampleAccounts`, which never reads or writes the machine). The `compact` state is the `ui` sample as the mini bar, with the sample `C: acc2` button. It saves `<state>-<language>-<theme>-<size>.png` for each combination, prints the paths, and exits.
 
 - It never reads or changes the live Hub, `hub.json`, the sign-in tasks, or the agent accounts, so a review never restarts or switches anything.
 - Every list defaults to all values.
@@ -411,13 +428,13 @@ The command opens the window on top of other windows and renders fixed sample da
 - **Windows integration:** the mutex; the title bar, corner, and acrylic calls and their fallback; the app theme; a real screen capture (Windows only).
 - **`control`** (Hub side): the `launch_batonctl` and `run_batonctl` arguments, failures and timeouts as `OSError`, and the autostart JSON (the Hub's task only).
 
-`tests/desktop/test_desktop_accounts.py` covers the account logic offline, with a temporary home, a temporary `settings.json`, a fake registry, and a fake broadcast: profile names and discovery, the scanner, every in-place edit and refusal, the backup, the BOM, the user variable set and removed, and a switch where one target fails. `tests/desktop/test_desktop_accounts_page.py` covers the card, the 👤 button, the remembered targets, compact mode, and the mini bar menu.
+`tests/desktop/test_desktop_accounts.py` covers the account logic offline, with a temporary home, a temporary `settings.json`, a fake registry, and a fake broadcast: profile names and discovery, the scanner, every in-place edit and refusal, the backup, the BOM, the user variable set and removed, and a switch where one target fails. `tests/desktop/test_desktop_accounts_page.py` covers the page, its button, the remembered targets, compact mode, and the mini bar menu.
 
 `tests/desktop/test_desktop_window_status.py`, `test_desktop_settings_panel.py`, `test_desktop_update_window.py`, `test_desktop_screenshot.py`, and `test_desktop_cli.py` cover the window (their shared Qt setup is in `tests/helpers/window.py`) on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`), so no window opens and the tests run on every OS, CI included:
 
 - rows and counts, tone properties, and the primary buttons;
 - starting/stopped transitions and footer errors;
-- the buttons, the ⚙ toggle, and the Settings controls:
+- the buttons, the Settings page, and its controls:
   - the theme and language segments;
   - the glass switch;
   - the sliders: a live restyle, and one save after a delay or on close;
@@ -430,6 +447,8 @@ The command opens the window on top of other windows and renders fixed sample da
 - the glass stylesheet and the icon;
 - polling on a worker thread with bounded waits, and that an unchanged poll redraws nothing;
 - screenshot mode, the command line, and `main`.
+
+`tests/desktop/test_desktop_shell.py` covers the pages, the breakpoints, the shortcuts, full screen, and the remembered place, on any screen layout (`fit_rect`).
 
 The tests skip with a reason only if Qt cannot load; the CI Linux job installs the system libraries Qt needs.
 
@@ -453,7 +472,7 @@ Before you finish a change to the app:
 
 1. Run `uv run python scripts/package_qc.py`. It covers English-only text, functions of at most 50 lines, and a test for every module.
 2. Make sure the code uses no color, size, or spacing literal outside `theme.py`, and no visible string outside the locales.
-3. Run the screenshot review for every state, both languages, and both themes. Check each image for alignment, clipping, contrast, and exactly one primary button. Put a colorful window behind the capture spot to judge the glass.
+3. Run the screenshot review for every state, both languages, both themes, and the three sizes. Check each image for alignment, clipping, contrast, and exactly one primary button. Put a colorful window behind the capture spot to judge the glass.
 4. Run the real app (`uv run python -m batonworks.desktop`) for a minute against the running Hub. Check that it stays still between polls, and that it stays frosted while another window has focus.
 5. When the change touches the app's files, its imports, or `packaging/desktop/`, build and install the installer (see [Build the installer](#build-the-installer)) and open the installed app once.
 6. Update this doc when you add a state, key, tone, token, or action.

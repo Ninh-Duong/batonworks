@@ -7,6 +7,7 @@ blur; elsewhere the window renders itself (`QWidget.grab`), without a backdrop.
 from __future__ import annotations
 
 import ctypes
+import itertools
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,13 +17,15 @@ from collections.abc import Callable
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from . import accounts, win32
+from . import accounts, theme, win32
 from .hub_api import HubSettings, ServerSwitch
 from .status import ChildRow, HubSnapshot
 from .update import Release
 from .usage import UsageBoard
 
 SETTLE_SECONDS = 0.6
+# The window sizes to review: one per layout, the narrow one at the smallest width.
+SIZES = {"narrow": (theme.MINIMUM_SIZE[0], 720), "medium": (760, 680), "wide": theme.FIRST_SIZE}
 _SAMPLE_TIME = datetime(2026, 10, 31, 9, 30, 0)
 _SAMPLE_CHILDREN = (
     ChildRow("mcp-server-logs", "connected", "ok"),
@@ -153,17 +156,20 @@ def capture_all(
     states: list[str],
     languages: list[str],
     themes: list[str],
+    sizes: list[str],
     *,
     capture: Callable[[Any, Path], None] = save_window_png,
     settle: Callable[[Any], None] = _settle,
 ) -> list[Path]:
-    """Save `<state>-<language>-<theme>.png` for every combination; returns the paths written."""
+    """Save `<state>-<language>-<theme>-<size>.png` for every combination; returns the paths written."""
     directory.mkdir(parents=True, exist_ok=True)
     window.show_for_capture()
     window.load_accounts()  # the mini bar shows the sample profile; the window is never started
     window.process_results()
     saved: list[Path] = []
-    for theme_name in themes:
+    for size, theme_name in itertools.product(sizes, themes):
+        window.set_compact(False)  # the mini bar cannot be resized
+        window.resize(*SIZES[size])
         window.set_theme(theme_name)
         for language in languages:
             window.set_language(language)
@@ -176,7 +182,7 @@ def capture_all(
                 if state == "accounts":
                     window.show_page("accounts")
                 settle(window)
-                path = directory / f"{state}-{language}-{theme_name}.png"
+                path = directory / f"{state}-{language}-{theme_name}-{size}.png"
                 capture(window, path)
                 saved.append(path)
     return saved
