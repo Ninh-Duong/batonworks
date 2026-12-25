@@ -13,7 +13,7 @@ from scripts.call_report import workflow_report
 from tests.helpers.workflow import exposed_meanings
 
 
-def workflow(name="rcid-bug", **overrides):
+def workflow(name="log-errors", **overrides):
     context = {"project": "orders", "env": "dev", "rcid": "request-1", "organization": "org", "stream": "stream",
                "field": "request_id", "since": "2026-11-22T00:00:00+00:00", "until": "2026-11-22T01:00:00+00:00", **overrides}
     return Workflow(load_playbooks()[name].workflow, context, 20, 50, meanings=exposed_meanings())
@@ -23,8 +23,8 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
     def test_all_definitions_are_compiled_and_jira_references_are_explicit(self):
         books = load_playbooks()
         self.assertTrue(all(book.workflow for book in books.values()))
-        self.assertIn("rcid-bug.cache_list", books["jira-ticket-bug"].workflow.nodes)
-        self.assertIn("service-errors.logs", books["jira-ticket-bug"].workflow.nodes)
+        self.assertIn("log-errors.cache_list", books["jira-ticket-bug"].workflow.nodes)
+        self.assertIn("log-errors.logs", books["jira-ticket-bug"].workflow.nodes)
 
     def test_cache_and_source_paths(self):
         for source in (False, True):
@@ -34,11 +34,10 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
             cached = w.record("logs__read_ai_context", "succeeded", 3)
             w.report("findings", [cached.receipt_id], source)
             if source:
-                search = w.record("source__search", "succeeded", 1, observations={"paths": ("app.py",)})
-                w.report("source_found", [search.receipt_id])
+                w.record("source__search", "succeeded", 1, observations={"paths": ("app.py",)})
                 w.check("source__read", {"project": "orders", "path": "app.py"})
                 read = w.record("source__read", "succeeded", 1)
-                w.report("source_read", [read.receipt_id])
+                w.report("answered", [read.receipt_id])
             w.finish("supported", [cached.receipt_id])
             self.assertEqual(w.status()["outcome"], "supported")
             self.assertTrue(all(d["trust"] == "client-reported" for d in w.decisions))
@@ -118,7 +117,7 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
             w.check("logs__find_openobserve_logs_by_rcid", args)
 
     def test_fill_once_context_and_no_inferred_window(self):
-        w = Workflow(load_playbooks()["rcid-bug"].workflow, {"project": "orders", "env": "dev", "rcid": "r"}, 10, 50)
+        w = Workflow(load_playbooks()["log-errors"].workflow, {"project": "orders", "env": "dev", "rcid": "r"}, 10, 50)
         self.assertIsNone(w.window)
         self.assertEqual(w.status()["stage"], "awaiting_input")
         with self.assertRaises(WorkflowError):
@@ -196,7 +195,7 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(node_tier("plan_step", {"tools": ["a__b"], "tier": "orchestrate"}), "orchestrate")
         self.assertEqual(node_tier("read_step", {"tools": ["a__b"]}), "execute")
 
-        missing_ctx = Workflow(load_playbooks()["rcid-bug"].workflow, {"project": "orders", "env": "dev"}, 10, 50)
+        missing_ctx = Workflow(load_playbooks()["log-errors"].workflow, {"project": "orders", "env": "dev"}, 10, 50)
         self.assertEqual(missing_ctx.active_tier(), "orchestrate")
         self.assertEqual(missing_ctx.status()["active_tier"], "orchestrate")
 

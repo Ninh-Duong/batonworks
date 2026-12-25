@@ -41,12 +41,12 @@ class PlanMergeTest(unittest.TestCase):
             parse_window("2026-11-01T00:00:00Z", "2026-11-08T12:00:00Z", 24)
 
     def test_merge_plan_arguments_caller_keys_win(self) -> None:
-        hints = PlanHints(playbook="rcid-bug", servers=("mcp-server-logs",), env="stg", source="rules")
+        hints = PlanHints(playbook="log-errors", servers=("mcp-server-logs",), env="stg", source="rules")
         caller = {"env": "prod", "task": "test task"}
         merged, used = merge_plan_arguments(caller, hints)
         self.assertTrue(used)
         self.assertEqual(merged["env"], "prod")  # caller wins
-        self.assertEqual(merged["playbook"], "rcid-bug")
+        self.assertEqual(merged["playbook"], "log-errors")
         self.assertNotIn("since", merged)  # COMMON-R09: no time window is ever filled in
         self.assertNotIn("until", merged)
 

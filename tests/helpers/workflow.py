@@ -89,7 +89,7 @@ async def call(runtime, name, arguments):
 
 
 async def create_plan(runtime, **overrides):
-    args = {"task": "Find request failure", "playbook": "rcid-bug", "project": "orders", "env": "dev", "rcid": "request-1",
+    args = {"task": "Find request failure", "playbook": "log-errors", "project": "orders", "env": "dev", "rcid": "request-1",
             "since": "2026-11-22T00:00:00Z", "until": "2026-11-22T01:00:00Z", **overrides}
     result = await call(runtime, "hub__plan", {key: value for key, value in args.items() if value is not None})
     if result.is_error:

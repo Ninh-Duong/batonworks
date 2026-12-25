@@ -51,7 +51,7 @@ Curated per-client execution profiles live in `config/client_profiles.example.js
 A plan can name a playbook (`playbooks/<id>.md`, [list](../playbooks/README.md)): a recipe for one kind of input, such as an rcid, a Jira key, a service, or a PR. The `hub__plan` description lists each playbook with its `when` line, so every client can choose one.
 
 ```json
-{"task": "Why did request 0HN7ABC fail?", "playbook": "rcid-bug", "project": "orders", "env": "stg", "rcid": "0HN7ABC"}
+{"task": "Why did request 0HN7ABC fail?", "playbook": "log-errors", "project": "orders", "env": "stg", "rcid": "0HN7ABC"}
 ```
 
 A plan with a playbook:
@@ -110,7 +110,7 @@ Arguments are checked against the child's input schema (`protocol.validateArgume
 
 ## Client workflow harness
 
-All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](../playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the rcid and service subflows. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
+All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](../playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the log-errors subflow. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
 
 ### Context and missing inputs
 

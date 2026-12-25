@@ -1,4 +1,4 @@
-The Hub appends this standard to every playbook. It applies to every step and every answer above. The rules are in `rules/common.md` and `contracts/<server-id>/rules.md`; the shapes of the answers and the severity scale are in `kb/standards/`, the one report standard for playbooks and flows.
+The Hub appends this standard to every playbook. It applies to every step and every answer above. The rules are in `rules/common.md` and `contracts/<server-id>/rules.md`; the shapes of the answers and the severity scale are in `kb/standards/`, the one report standard for playbooks and flows. When the workflow reaches `ready`, the Hub sends the standard of this playbook's report: do not read it with `kb__read`.
 
 ## Evidence
 

@@ -36,7 +36,7 @@ uv run python scripts/private_config.py init
 
 The examples start with empty `projects` maps so a copied file is valid before the user adds a repo. For a full Hub `config/private/projects.json` entry (with `default_env`, `allowed_envs`, `logs`, `sql`, and the code-change keys), see [config/projects.full.example.json](../../config/projects.full.example.json).
 
-`logs` is optional. Per allowed environment it names the OpenObserve `organization` and `stream` where the project's logs live, and the request-ID field (`rcid_field`, default `rcid`). The log playbooks (`rcid-bug`, `service-errors`, `jira-ticket-bug`) need it: `hub__plan` returns these targets to the agent, so the agent never has to discover them, and refuses a log playbook for an environment without them ([usage-policy.md](../usage-policy.md#playbooks)). Optional `sql` entries give `default_database` and `databases` hints through `hub__plan` and `hub__list_projects`. `project-status` lists which environments have `logs` and `sql` entries, never the values.
+`logs` is optional. Per allowed environment it names the OpenObserve `organization` and `stream` where the project's logs live, and the request-ID field (`rcid_field`, default `rcid`). The log playbooks (`log-errors`, `jira-ticket-bug`) need it: `hub__plan` returns these targets to the agent, so the agent never has to discover them, and refuses a log playbook for an environment without them ([usage-policy.md](../usage-policy.md#playbooks)). Optional `sql` entries give `default_database` and `databases` hints through `hub__plan` and `hub__list_projects`. `project-status` lists which environments have `logs` and `sql` entries, never the values.
 
 Source child `config/private/projects.json`:
 

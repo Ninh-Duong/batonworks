@@ -32,7 +32,7 @@ class _FakeBitnetClient(BitnetClient):
 class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.playbooks = {
-            "rcid-bug": "when you have a request ID",
+            "log-errors": "when you have a request ID",
             "jira-ticket-bug": "when you have a Jira ticket key",
         }
         self.servers = ("mcp-server-logs", "mcp-sqlserver")
@@ -105,7 +105,7 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_slow_model_keeps_rule_hints_within_budget(self) -> None:
         task = "check logs in production hom nay"
-        client = _FakeBitnetClient(reply={"playbook": "rcid-bug"}, delay=5)
+        client = _FakeBitnetClient(reply={"playbook": "log-errors"}, delay=5)
         assistant = BitnetPlanAssistant(client, timeout=0.05)
 
         hints = await asyncio.wait_for(assistant.hints(self._context(task)), 1)
@@ -130,20 +130,20 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
     async def test_rule_value_not_overwritten_by_model(self) -> None:
         # Rule finds env="prod", client proposes env="dev"
         task = "check logs in production"
-        client = _FakeBitnetClient(reply={"env": "dev", "playbook": "rcid-bug"})
+        client = _FakeBitnetClient(reply={"env": "dev", "playbook": "log-errors"})
         assistant = BitnetPlanAssistant(client)
 
         hints = await assistant.hints(self._context(task))
         self.assertTrue(client.called)
         self.assertIsNotNone(hints)
         self.assertEqual(hints.env, "prod")  # rule value preserved!
-        self.assertEqual((hints.playbook, hints.source), ("rcid-bug", "bitnet"))  # bitnet filled the playbook it was missing
+        self.assertEqual((hints.playbook, hints.source), ("log-errors", "bitnet"))  # bitnet filled the playbook it was missing
 
     async def test_a_playbook_found_by_the_rules_never_waits_for_the_model(self) -> None:
         client = _FakeBitnetClient(reply={"env": "dev"})
         hints = await BitnetPlanAssistant(client).hints(self._context("find the cause of rcid 0HN-123"))
         self.assertFalse(client.called)
-        self.assertEqual((hints.playbook, hints.env, hints.source), ("rcid-bug", None, "rules"))
+        self.assertEqual((hints.playbook, hints.env, hints.source), ("log-errors", None, "rules"))
 
     async def test_completely_empty_unresolved_returns_none(self) -> None:
         task = "hello world"
@@ -155,12 +155,12 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_model_fills_playbook_and_servers(self) -> None:
         task = "unclear task"
-        client = _FakeBitnetClient(reply={"playbook": "rcid-bug", "servers": ["mcp-sqlserver"]})
+        client = _FakeBitnetClient(reply={"playbook": "log-errors", "servers": ["mcp-sqlserver"]})
         assistant = BitnetPlanAssistant(client)
 
         hints = await assistant.hints(self._context(task))
         self.assertIsNotNone(hints)
-        self.assertEqual(hints.playbook, "rcid-bug")
+        self.assertEqual(hints.playbook, "log-errors")
         self.assertEqual(hints.servers, ("mcp-sqlserver",))
         self.assertEqual(hints.source, "bitnet")
 

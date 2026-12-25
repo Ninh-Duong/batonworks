@@ -1,4 +1,4 @@
-"""All five user journeys and their permission/scope boundaries, without upstream services."""
+"""The user journeys of the playbooks and their permission/scope boundaries, without upstream services."""
 from __future__ import annotations
 
 import json
@@ -62,9 +62,11 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
         await self.report(pid, "cache_miss", ref)
         args = self.logs(pid)
-        self.assertTrue((await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api")).is_error)
+        unbound = await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error")
+        self.assertTrue(unbound.is_error)  # the service is not in the plan yet
         ref = self.receipt(await self.tool(pid, "logs__find_openobserve_logs_by_rcid", **args))
-        await self.report(pid, "request_without_error", ref)
+        state = await self.report(pid, "no_errors", ref)
+        self.assertEqual((state["active_stage"], state["missing_inputs"]), ("warnings", ["service"]))
         self.assertFalse((await self.operation(pid, "provide_input", inputs={"service": "orders-api"})).is_error)
         ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Warning"))
         await self.report(pid, "findings", ref, needs_source=False)
@@ -77,28 +79,51 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
                 "from": context["since"], "to": context["until"], "limit": 50}
 
     async def test_service_select_group_request_and_source(self):
-        pid = await create_plan(self.runtime, playbook="service-errors", rcid=None)
+        pid = await create_plan(self.runtime, playbook="log-errors", rcid=None)
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
         await self.report(pid, "cache_miss", ref)
         window = {"from": "2026-11-22T00:00:00Z", "to": "2026-11-22T01:00:00Z"}
         self.assertTrue((await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream")).is_error)
-        ref = self.receipt(await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream", **window))
-        await self.report(pid, "service_selected", ref)
+        self.receipt(await self.tool(pid, "logs__list_openobserve_services", env="dev", organization="org", stream="stream", **window))
         self.assertFalse((await self.operation(pid, "provide_input", inputs={"service": "orders-api"})).is_error)
         args = self.logs(pid)
         args.pop("rcid")
         self.assertTrue((await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Warning")).is_error)
-        ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error"))
-        await self.report(pid, "need_request", ref)
+        self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error"))
+        self.assertTrue((await self.tool(pid, "logs__find_openobserve_logs_by_rcid", **self.logs(pid))).is_error)  # no rcid bound
         self.assertFalse((await self.operation(pid, "provide_input", inputs={"rcid": "request-1"})).is_error)
         ref = self.receipt(await self.tool(pid, "logs__find_openobserve_logs_by_rcid", **self.logs(pid)))
         await self.report(pid, "findings", ref, needs_source=True)
         self.data(matches=[{"path": "app.py", "line": 1}], total=1)
-        ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="error"))
-        await self.report(pid, "source_found", ref)
+        self.receipt(await self.tool(pid, "source__search", project="orders", query="error"))
         self.assertTrue((await self.tool(pid, "source__read", project="orders", path="other.py")).is_error)
         ref = self.receipt(await self.tool(pid, "source__read", project="orders", path="app.py"))
-        await self.report(pid, "source_read", ref)
+        state = await self.report(pid, "answered", ref)
+        self.assertEqual(state["active_stage"], "ready")
+
+    async def test_a_cached_export_answers_without_a_log_search(self):
+        pid = await create_plan(self.runtime)
+        ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
+        await self.report(pid, "cache_hit", ref)
+        ref = self.receipt(await self.tool(pid, "logs__read_ai_context", env="dev", snapshot="s", file="rcid/request_id-request-1.lhub", limit=200))
+        state = await self.report(pid, "sufficient", ref)
+        self.assertEqual(state["active_stage"], "ready")
+        self.assertFalse((await self.operation(pid, "finish", outcome="supported", refs=[ref])).is_error)
+        self.assertEqual([name for name, _ in self.client.calls], ["list_ai_context_snapshots", "read_ai_context"])
+
+    async def test_a_partial_cache_continues_in_the_logs_and_a_stack_trace_unlocks_the_code(self):
+        pid = await create_plan(self.runtime)
+        ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
+        await self.report(pid, "cache_hit", ref)
+        ref = self.receipt(await self.tool(pid, "logs__read_ai_context", env="dev", snapshot="s", file="SUMMARY.lhub"))
+        self.assertEqual((await self.report(pid, "cache_insufficient", ref))["active_stage"], "logs")
+        ref = self.receipt(await self.tool(pid, "logs__find_openobserve_logs_by_rcid", **self.logs(pid)))
+        self.assertEqual((await self.report(pid, "need_source", ref))["active_stage"], "source")
+        self.data(origin="api/orders.py:3", frames=[{"symbol": "Orders.Create", "path": "api/orders.py"}])
+        self.receipt(await self.tool(pid, "source__locate", project="orders", text="Orders.Create"))
+        self.receipt(await self.tool(pid, "source__read_symbol", project="orders", symbol="Orders.Create"))
+        ref = self.receipt(await self.tool(pid, "source__read", project="orders", path="api/orders.py"))
+        self.assertEqual((await self.report(pid, "answered", ref))["active_stage"], "ready")
 
     async def test_jira_refresh_permissions_and_no_replay(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1", rcid=None, since=None, until=None)
@@ -121,9 +146,16 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(await self.tool(next_pid, "jira__read_ticket", issue_key="EX-1"))
         await self.report(next_pid, "has_rcid", ref)
         state = json.loads((await self.operation(next_pid)).content[0].text)
-        self.assertEqual(state["active_stage"], "rcid-bug.cache_list")
+        self.assertEqual(state["active_stage"], "log-errors.cache_list")
         self.assertIn("since", state["missing_inputs"])
-        self.assertIn("rcid", state["missing_inputs"])
+        window = {"since": "2026-11-22T00:00:00Z", "until": "2026-11-22T01:00:00Z"}
+        self.assertFalse((await self.operation(next_pid, "provide_input", inputs=window)).is_error)
+        ref = self.receipt(await self.tool(next_pid, "logs__list_ai_context_snapshots", env="dev"))
+        await self.report(next_pid, "cache_miss", ref)
+        args = self.logs(next_pid)
+        self.assertTrue((await self.tool(next_pid, "logs__find_openobserve_logs_by_rcid", **args)).is_error)  # the rcid is still missing
+        self.assertFalse((await self.operation(next_pid, "provide_input", inputs={"rcid": args["rcid"]})).is_error)
+        self.receipt(await self.tool(next_pid, "logs__find_openobserve_logs_by_rcid", **args))
 
     async def test_ticket_review_auto_syncs_missing_ticket_once(self):
         pid = await create_plan(self.runtime, playbook="ticket-review", issue_key="EX-1", project=None, env=None,
@@ -267,7 +299,7 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.receipt(await self.tool(pid, "source__read", project="orders", path="lib/repo.py"))
 
     async def test_service_no_errors_reads_warning(self):
-        pid = await create_plan(self.runtime, playbook="service-errors", service="orders-api", rcid=None)
+        pid = await create_plan(self.runtime, playbook="log-errors", service="orders-api", rcid=None)
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
         await self.report(pid, "cache_miss", ref)
         args = self.logs(pid)
@@ -280,7 +312,7 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.data(total=0, logs=[])
         ref = self.receipt(await self.tool(pid, "logs__get_openobserve_service_logs", **args, service="orders-api", level="Error"))
         state = await self.report(pid, "no_errors", ref)
-        self.assertEqual(state["active_stage"], "warning_logs")
+        self.assertEqual(state["active_stage"], "warnings")
         self.assertTrue((await self.tool(pid, "logs__get_openobserve_service_logs", **{**args, "limit": 40},
                                          service="orders-api", level="Error")).is_error)
         self.data(total=1, logs=[{"level": "Warning", "message": "timeout"}])
@@ -293,12 +325,13 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.data(ticket="NullReferenceException at OrderService.Create")
         ref = self.receipt(await self.tool(pid, "jira__read_ticket", issue_key="EX-1"))
         state = await self.report(pid, "has_code_reference", ref)
-        self.assertEqual(state["active_stage"], "service-errors.source_search")
+        self.assertEqual(state["active_stage"], "log-errors.source")
         self.assertEqual(state["missing_inputs"], [])
         self.data(matches=[{"path": "app.py", "line": 1}], total=1)
-        ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="OrderService.Create"))
-        state = await self.report(pid, "source_found", ref)
-        self.assertEqual(state["active_stage"], "service-errors.source_read")
+        self.receipt(await self.tool(pid, "source__search", project="orders", query="OrderService.Create"))
+        ref = self.receipt(await self.tool(pid, "source__read", project="orders", path="app.py"))
+        state = await self.report(pid, "answered", ref)
+        self.assertEqual(state["active_stage"], "ready")
 
     async def test_jira_data_reference_enters_read_only_sql_stage(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1", rcid=None)
@@ -365,7 +398,7 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.runtime.plans.get(pid).workflow.context, old)
 
     async def test_known_service_skips_discovery_and_empty_rows_stop(self):
-        pid = await create_plan(self.runtime, playbook="service-errors", service="orders-api", rcid=None)
+        pid = await create_plan(self.runtime, playbook="log-errors", service="orders-api", rcid=None)
         ref = self.receipt(await self.tool(pid, "logs__list_ai_context_snapshots", env="dev"))
         state = await self.report(pid, "cache_miss", ref)
         self.assertEqual(state["active_stage"], "logs")
@@ -404,7 +437,7 @@ class DefinitionValidationTest(unittest.TestCase):
             parse_definition('```workflow\n{}\n```\n```workflow\n{}\n```', "a")
 
     def test_all_playbook_prose_names_their_tools_and_limits(self):
-        for name in ("rcid-bug", "jira-ticket-bug", "service-errors", "pr-review", "source-search"):
+        for name in ("log-errors", "jira-ticket-bug", "pr-review", "source-search"):
             text = (PLAYBOOKS_ROOT / f"{name}.md").read_text(encoding="utf-8")
             self.assertIn("## Steps and tool inputs", text)
             self.assertIn("## Answer and stop conditions", text)
@@ -413,7 +446,7 @@ class DefinitionValidationTest(unittest.TestCase):
     def test_readme_has_copyable_journeys_and_human_permission_guidance(self):
         text = (HUB_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("```text"), 8)  # the seven playbook journeys plus the one-command ticket analysis
-        for playbook in ("rcid-bug", "jira-ticket-bug", "service-errors", "pr-review", "source-search", "ticket-review", "change-review"):
+        for playbook in ("log-errors", "jira-ticket-bug", "pr-review", "source-search", "ticket-review", "change-review"):
             self.assertIn(f"`{playbook}`", text)
         self.assertIn("If you omit the time window, the AI asks", text)
         self.assertIn("Allow a cache refresh", text)

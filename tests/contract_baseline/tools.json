@@ -277,7 +277,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Required before any child tool. Pick the playbook that matches the user's input and pass it with the project and env; or declare the child server IDs and planned steps yourself. Returns a hub_plan_id to pass with every later call, the steps to follow, the log targets, and each child's rules. The Hub then refuses calls outside the plan: other children or tools, another environment, organization, or stream, a larger limit, undeclared writes, connection checks before a failure, and identical repeats.\nPlaybooks:\n- change-review: The user wants to review current workspace git changes or a newly coded feature for shared-caller impact, duplicate new functions, potential bugs requiring requester confirmation, a /ponytail simplification scan, and an end-to-end Mermaid workflow diagram.\n- jira-ticket-bug: The user gives a Jira issue key or URL for a bug and wants its cause.\n- pr-review: The user gives a Bitbucket pull request URL and wants a correctness review of its changes.\n- rcid-bug: The user gives an rcid, request ID, or correlation ID and wants to know why that request failed.\n- service-errors: The user names a service (and maybe a time) and wants to know what is failing in it, without an rcid.\n- source-search: The user asks to search or count code in a registered source repository, such as functions, text, or patterns.\n- ticket-review: The user wants a Jira ticket reviewed before coding, so that the developer builds what it really asks and the change breaks no other feature or ticket - requirements that are missing, ambiguous or changed, questions for Product, BE, FE and QC, and the reverse impact on confirmed BE/database/optional FE sources. To analyze a ticket in order to implement it, use the analyze-ticket flow instead.",
+    "description": "Required before any child tool. Pick the playbook that matches the user's input and pass it with the project and env; or declare the child server IDs and planned steps yourself. Returns a hub_plan_id to pass with every later call, the steps to follow, the log targets, and each child's rules. The Hub then refuses calls outside the plan: other children or tools, another environment, organization, or stream, a larger limit, undeclared writes, connection checks before a failure, and identical repeats.\nPlaybooks:\n- change-review: The user wants to review current workspace git changes or a newly coded feature for shared-caller impact, duplicate new functions, potential bugs requiring requester confirmation, a /ponytail simplification scan, and an end-to-end Mermaid workflow diagram.\n- jira-ticket-bug: The user gives a Jira issue key or URL for a bug and wants its cause.\n- log-errors: The user gives an rcid, request ID or correlation ID, or names a service (and maybe a time), and wants to know what failed and why.\n- pr-review: The user gives a Bitbucket pull request URL and wants a correctness review of its changes. First ask the user's permission for the PR readers, which may write the encrypted local cache, and declare them in `writes` in the first plan (pr__get_pr_context_pack, pr__search_pr_files, pr__get_pr_file_changes, pr__get_pr_file_context, pr__get_pr_comments, pr__get_pr_comment).\n- source-search: The user asks to search or count code in a registered source repository, such as functions, text, or patterns.\n- ticket-review: The user wants a Jira ticket reviewed before coding, so that the developer builds what it really asks and the change breaks no other feature or ticket - requirements that are missing, ambiguous or changed, questions for Product, BE, FE and QC, and the reverse impact on confirmed BE/database/optional FE sources. To analyze a ticket in order to implement it, use the analyze-ticket flow instead.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -350,9 +350,8 @@
           "enum": [
             "change-review",
             "jira-ticket-bug",
+            "log-errors",
             "pr-review",
-            "rcid-bug",
-            "service-errors",
             "source-search",
             "ticket-review"
           ],
@@ -369,7 +368,7 @@
           "type": "string"
         },
         "rcid": {
-          "description": "Required request/correlation ID for rcid-bug workflow.",
+          "description": "Request or correlation ID to trace, when the user gives one (log-errors).",
           "type": "string"
         },
         "related_issue_keys": {

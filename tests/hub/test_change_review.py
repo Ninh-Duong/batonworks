@@ -199,6 +199,10 @@ class ChangeReviewContractAndRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(book.workflow.nodes["ticket"]["auto_sync_missing"])
         self.assertIn("jira__sync_ticket", book.tools)
         self.assertIn("source__trace", book.tools)
+        for stage in ("impact_scan", "ponytail_check"):
+            self.assertIn("source__callers", book.workflow.nodes[stage]["tools"])
+        self.assertIn("source__callers", book.workflow.nodes["confirm_risks"]["evidence_any"])
+        self.assertIn("branch@commit", book.body)
         self.assertNotIn("sql__run_select", book.tools)
         for phrase in ("Shared-caller impact analysis", "New function vs. existing codebase audit",
                        "/ponytail", "mermaid", "Test impact", "git diff --name-status -M HEAD",

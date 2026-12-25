@@ -5,8 +5,8 @@ order, how narrow each call must be, and when to stop. The same text serves ever
 run follow their own skill files and the plan the engine builds for them. Its frontmatter is what the Hub enforces:
 
     ---
-    id: rcid-bug
-    when: The user gives an rcid and wants the cause of a failure.
+    id: log-errors
+    when: The user gives an rcid or names a service and wants the cause of a failure.
     servers: [<logs-server-id>, <source-server-id>]
     tools: [<logs-exposed-tool>, <source-exposed-tool>]
     max_limit: 100

@@ -14,7 +14,7 @@ def playbook(pb_id: str, when: str) -> Playbook:
 
 
 PLAYBOOKS = {
-    "rcid-bug": playbook("rcid-bug", "The user gives an rcid and wants to know why that request failed."),
+    "log-errors": playbook("log-errors", "The user gives an rcid and wants to know why that request failed."),
     "source-search": playbook("source-search", "The user asks to search or count code in a source repository."),
 }
 TASK = "count the functions in the repository that split on a comma"
@@ -33,11 +33,11 @@ class ChoicesTest(unittest.TestCase):
         options = plan_confirm.choices(TASK, PLAYBOOKS)
         self.assertEqual(options[0][0], "source-search")
         self.assertEqual(options[-1][0], plan_confirm.NONE_CHOICE)
-        self.assertEqual([option for option, _ in options], ["source-search", "rcid-bug", plan_confirm.NONE_CHOICE])
+        self.assertEqual([option for option, _ in options], ["source-search", "log-errors", plan_confirm.NONE_CHOICE])
 
     def test_ties_keep_a_stable_order(self) -> None:
         options = plan_confirm.choices("zzzz", PLAYBOOKS)
-        self.assertEqual([option for option, _ in options[:2]], ["rcid-bug", "source-search"])
+        self.assertEqual([option for option, _ in options[:2]], ["log-errors", "source-search"])
 
 
 class NeedsConfirmationTest(unittest.TestCase):
@@ -70,7 +70,7 @@ class ConfirmTokensTest(unittest.TestCase):
 
     def test_a_choice_that_was_not_offered_is_refused(self) -> None:
         with self.assertRaisesRegex(PolicyRefused, "offered choices"):
-            self.tokens.redeem(self.token, TASK, "rcid-bug")
+            self.tokens.redeem(self.token, TASK, "log-errors")
 
     def test_a_token_for_another_task_is_refused(self) -> None:
         with self.assertRaisesRegex(PolicyRefused, "another task"):
@@ -107,7 +107,7 @@ class OfferTextTest(unittest.TestCase):
     def test_the_offer_names_the_token_and_every_choice(self) -> None:
         text = plan_confirm.offer_text("tok123", plan_confirm.choices(TASK, PLAYBOOKS))
         self.assertIn("confirm_token: tok123", text)
-        for choice in ("source-search", "rcid-bug", plan_confirm.NONE_CHOICE):
+        for choice in ("source-search", "log-errors", plan_confirm.NONE_CHOICE):
             self.assertIn(f"- {choice}:", text)
 
 

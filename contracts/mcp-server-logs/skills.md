@@ -17,7 +17,7 @@ All are read-only except `logs__export_openobserve_logs`. The OpenObserve tools,
 
 ## Using the tools well
 
-- For an rcid or a service investigation, follow the playbook `hub__plan` returns ([rcid-bug](../../playbooks/rcid-bug.md), [service-errors](../../playbooks/service-errors.md)) with the project's log targets.
+- For an rcid or a service investigation, follow the playbook `hub__plan` returns ([log-errors](../../playbooks/log-errors.md)) with the project's log targets.
 - Reading order of an export: `SUMMARY.lhub` (Bugs table, top patterns with file:line), then `read_ai_context(snapshot, env, file, offset)` at that line in `services/<service>/<level>.lhub`, then the failing request in `rcid/<field>-<id>.lhub`, or grep an rcid across files.
 - `services/` leaves out framework noise (health checks, the ASP.NET pipeline, EF Core SQL, HttpClient, gRPC); a request's `rcid/` file has all of it.
 - Use `logs__list_openobserve_organizations` for a smoke test and to explain a failed call, not as a warm-up before every query.

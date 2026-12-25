@@ -10,7 +10,7 @@ from batonworks.hub.ext.bitnet.client import BitnetClient
 
 class BitnetClientTest(unittest.IsolatedAsyncioTestCase):
     async def test_valid_json_reply(self) -> None:
-        expected = {"playbook": "rcid-bug", "env": "prod"}
+        expected = {"playbook": "log-errors", "env": "prod"}
 
         def handler(request: httpx.Request) -> httpx.Response:
             self.assertEqual(request.url.path, "/v1/chat/completions")
@@ -29,7 +29,7 @@ class BitnetClientTest(unittest.IsolatedAsyncioTestCase):
             await client.aclose()
 
     async def test_json_wrapped_in_prose(self) -> None:
-        wrapped_content = "Here is your plan: {\"playbook\": \"service-errors\", \"env\": \"stg\"} and nothing else."
+        wrapped_content = "Here is your plan: {\"playbook\": \"log-errors\", \"env\": \"stg\"} and nothing else."
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(
@@ -40,7 +40,7 @@ class BitnetClientTest(unittest.IsolatedAsyncioTestCase):
         client = BitnetClient(8080, transport=httpx.MockTransport(handler))
         try:
             res = await client.complete_json("system prompt", "user query")
-            self.assertEqual(res, {"playbook": "service-errors", "env": "stg"})
+            self.assertEqual(res, {"playbook": "log-errors", "env": "stg"})
         finally:
             await client.aclose()
 
