@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent, Tool
 
 from . import policy
+from .briefing import briefing
 from ...core.child_protocol import envelope_summary, normalize_result
 from .workflow import WorkflowError
 from .workflow_scope import WorkflowBusy, result_observations, error_kind, evidence_paths
@@ -60,7 +61,7 @@ def attach_workflow(result: CallToolResult, data: dict[str, Any]) -> CallToolRes
 
 
 class WorkflowRuntimeMixin:
-    def _workflow_operation(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+    async def _workflow_operation(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
         if not Draft202012Validator(_SCHEMA).is_valid(arguments):
             return error_result("Policy: invalid hub__workflow arguments.")
         plan = self.plans.get(arguments["hub_plan_id"])
@@ -85,7 +86,16 @@ class WorkflowRuntimeMixin:
             self._schedule_plan_save()
             if action == "finish" and self.settings.protocol.tool_exposure == "planned":
                 self._schedule_announcement(self._exposed_signature())
-        return CallToolResult(content=[TextContent(type="text", text=json.dumps(self._workflow_status(plan, receipts=action == "status")))])
+        status = TextContent(type="text", text=json.dumps(self._workflow_status(plan, receipts=action == "status")))
+        guidance = await self._briefing(plan)
+        return CallToolResult(content=[status, TextContent(type="text", text=guidance)] if guidance else [status])
+
+    async def _briefing(self, plan: Any) -> str:
+        """The guidance the plan's active stage needs and the client was not sent yet."""
+        text = await briefing(plan, {name: route.server_id for name, route in self.routes.items()})
+        if text:
+            self._schedule_plan_save()
+        return text
 
     def _workflow_catalog(self) -> policy.PlanCatalog:
         return policy.PlanCatalog(self._call_facts, self.playbooks, self.projects,

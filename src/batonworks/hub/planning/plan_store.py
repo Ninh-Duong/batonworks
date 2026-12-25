@@ -39,6 +39,7 @@ def serialize_plan(plan: Any, created_at: float) -> dict[str, Any]:
         "had_failure": bool(plan.had_failure),
         "execution": _serialize_execution(plan.execution),
         "workflow": _serialize_workflow(plan.workflow),
+        "briefed": sorted(plan.briefed),
     }
     return data
 

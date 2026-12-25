@@ -139,6 +139,12 @@ class BitnetPlannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hints.env, "prod")  # rule value preserved!
         self.assertEqual((hints.playbook, hints.source), ("rcid-bug", "bitnet"))  # bitnet filled the playbook it was missing
 
+    async def test_a_playbook_found_by_the_rules_never_waits_for_the_model(self) -> None:
+        client = _FakeBitnetClient(reply={"env": "dev"})
+        hints = await BitnetPlanAssistant(client).hints(self._context("find the cause of rcid 0HN-123"))
+        self.assertFalse(client.called)
+        self.assertEqual((hints.playbook, hints.env, hints.source), ("rcid-bug", None, "rules"))
+
     async def test_completely_empty_unresolved_returns_none(self) -> None:
         task = "hello world"
         client = _FakeBitnetClient(reply=None)

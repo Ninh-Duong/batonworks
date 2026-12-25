@@ -141,6 +141,8 @@ class Plan:
     execution: SessionExecution | None = None
     # Project alias -> its allowed environments: what a branch-selector `env` may name (spec 019).
     env_choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # The guidance sections already sent to the client (briefing.py).
+    briefed: set[str] = field(default_factory=set)
 
 
 def _env_choices(catalog: PlanCatalog) -> dict[str, tuple[str, ...]]:
@@ -328,6 +330,7 @@ class PlanBook:
             sql_target=sql_target, had_failure=bool(entry.get("had_failure", False)),
             repeat_after=self.repeat_after_seconds, clock=self.clock,
             workflow=workflow, execution=restore_execution(entry.get("execution")), env_choices=_env_choices(catalog),
+            briefed={name for name in (entry.get("briefed") or ()) if isinstance(name, str)},
         )
 
     def _continue(self, plan: Plan, previous_id: Any, catalog: PlanCatalog) -> None:
@@ -356,6 +359,7 @@ class PlanBook:
         plan.workflow.receipts = dict(old.receipts)
         plan.workflow.decisions = copy.deepcopy(old.decisions)
         plan.seen, plan.succeeded_at, plan.had_failure = dict(previous.seen), dict(previous.succeeded_at), previous.had_failure
+        plan.briefed = set(previous.briefed)
         old.stage = "superseded"
 
 
@@ -763,12 +767,14 @@ def _scope_lines(plan: Plan) -> list[str]:
     if playbook is not None:
         limit = f"; limit at most {playbook.max_limit}" if playbook.max_limit is not None else ""
         lines.append(f"Playbook {playbook.id}: only these tools: {', '.join(playbook.tools)}{limit}.")
-        lines.append(f"\n# Playbook {playbook.id}\n\n{playbook.body}")
+        if plan.workflow is not None and any(plan.workflow.meaning(tool).get("scope", {}).get("limit") for tool in playbook.tools):
+            lines.append(f"Log searches: pass an explicit limit, at most {plan.workflow.max_limit}.")
     return lines
 
 
 def plan_summary(plan: Plan, tools_by_server: Mapping[str, list[str]], contracts: Mapping[str, str]) -> str:
-    """The text `hub__plan` returns: the allowed tools, the enforced rules, and each child's contract."""
+    """The text `hub__plan` returns: the allowed tools and the enforced rules, then the playbook and each child's
+    contract. A plan with a workflow gets those last two in parts, when a stage needs them (briefing.py)."""
     lines = [
         f"Plan accepted. Pass {PLAN_ID_ARG}=\"{plan.plan_id}\" with every call of this task, "
         "including hub__batch.",
@@ -789,8 +795,15 @@ def plan_summary(plan: Plan, tools_by_server: Mapping[str, list[str]], contracts
         since_iso = plan.window[0].isoformat()
         until_iso = plan.window[1].isoformat()
         lines.append(f"Time window: {since_iso} to {until_iso} (UTC). Use exactly this window for every log and SQL time filter.")
+    if plan.workflow is not None:
+        lines.append("The Hub sends a child's rules and an included playbook with the answer that enters a stage using them.")
+        return "\n".join(lines)
+    if plan.playbook is not None:
+        lines.append(f"\n# Playbook {plan.playbook.id}\n\n{plan.playbook.full_text()}")
     for server_id in sorted(plan.servers):
-        lines.append(f"\n## {server_id}\nTools: {', '.join(tools_by_server.get(server_id, []))}")
+        lines.append(f"\n## {server_id}")
+        if plan.playbook is None:
+            lines.append(f"Tools: {', '.join(tools_by_server.get(server_id, []))}")
         if contracts.get(server_id):
             lines.append(contracts[server_id])
     return "\n".join(lines)

@@ -31,7 +31,7 @@ Overhead tokens are an estimate: characters / 3.5, with 10 matches a search. Evi
 - **FR-002** `refs` is optional. Omitted, a report cites the stage's successful calls, and a finish the plan's; when no call succeeded, or for `access_blocked` and `cache_missing`, failed calls count too. Every check on receipts stays.
 - **FR-003** A result of a tool whose manifest says `kind: read` with `file` or `ticket` evidence is returned whole, up to `results.wholeReadChars` for one answer (shared by the reads of a batch). A longer one is cut at its end, in order, with a `result_id`. It does not shrink the other results of its batch.
 - **FR-004** The Hub's JSON graph is not sent to clients.
-- **FR-005** With a workflow, the plan sends its own playbook, the standard and the contracts the first stage needs. The contract of another child, and an included playbook, are sent once, when a stage first needs them. A continuation repeats nothing. A plan without a workflow gets everything at once.
+- **FR-005** With a workflow, the plan sends its own playbook, the standard and the contracts the first stage needs. The contract of another child, and an included playbook, are sent once, when a stage first needs them. A continuation or a Hub restart repeats nothing. A plan without a workflow gets everything at once.
 - **FR-006** At `ready` the Hub sends the report standard that the playbook's `report` key names.
 - **FR-007** The plan states the limit the Hub enforces on log searches.
 - **FR-008** Plan assistance does not wait for the local model when the rules already found the playbook.

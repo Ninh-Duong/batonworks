@@ -103,7 +103,9 @@ class PlanningMixin:
         plan = self._checked_plan(arguments, execution, internal, fields)
         if isinstance(plan, CallToolResult):
             return plan
-        contracts = await asyncio.to_thread(lambda: {sid: child_contract(sid) for sid in plan.servers})
+        guidance = await self._briefing(plan) if plan.workflow is not None else ""
+        contracts = {} if plan.workflow is not None else await asyncio.to_thread(
+            lambda: {sid: child_contract(sid) for sid in plan.servers})
         self.audit.write(
             "hub.plan.created", **fields, plan_id=plan.plan_id, servers=sorted(plan.servers),
             env_set=plan.env is not None, writes=sorted(plan.writes), steps=len(plan.steps),
@@ -114,7 +116,7 @@ class PlanningMixin:
         )
         text = policy.plan_summary(plan, self.tools_by_server(), contracts) + self._plan_access_notes(plan)
         if plan.workflow is not None:
-            text += "\nWorkflow: " + json.dumps(self._workflow_status(plan))
+            text += (f"\n\n{guidance}\n" if guidance else "") + "\nWorkflow: " + json.dumps(self._workflow_status(plan))
         self._schedule_plan_save()
         if self.settings.protocol.tool_exposure == "planned":
             self._schedule_announcement(self._exposed_signature())

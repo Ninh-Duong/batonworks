@@ -25,7 +25,7 @@ The Hub therefore enforces the rules it can check. Before any child tool runs, a
 2. **Read the answer.** The Hub returns:
    - a `hub_plan_id`;
    - the tools allowed for each planned child;
-   - each child's rules and skills (`contracts/<server-id>/rules.md` then `skills.md`, whole), plus any configured log targets and SQL database hints. The child's MCP prompt returns the same text; the setup docs (`setup.md`) are for people and are never sent.
+   - each child's rules and skills (`contracts/<server-id>/rules.md` then `skills.md`, whole), plus any configured log targets and SQL database hints. With a playbook workflow these rules and an included playbook come in parts ([Staged guidance](#staged-guidance)). The child's MCP prompt returns the same text; the setup docs (`setup.md`) are for people and are never sent.
 3. **Pass the ID.** Every later call of the task carries `"hub_plan_id": "<id>"`, including `hub__batch`, where it goes at the top level beside `calls`. The Hub adds this argument to every tool schema it publishes and removes it before the call reaches the child.
 4. **Plan again to change scope.** For a new task, another child, or another environment the user named, the client calls `hub__plan` again and uses the new ID.
 
@@ -130,6 +130,10 @@ Use `hub__workflow` action `provide_input` with `inputs` to fill missing context
 | `finish` | outcome supported/insufficient/blocked and optional same-plan refs (omitted: the plan's successful calls). Supported requires ready stage and successful relevant evidence. A blocked workflow can finish only blocked. |
 
 A recognized access/configuration failure immediately blocks the workflow; finish blocked. A failed call does not complete a stage. Only a recognized missing-cache error allows the Jira cache_missing/cache_stale transition; an access/configuration error never does. For an unclassified failure, retry within policy limits or report access_blocked with a failed receipt and stop. Semantic grouping, snapshot coverage, reported freshness and root cause remain client assertions, not automatic truth inferred from arbitrary text.
+
+### Staged guidance
+
+The plan answer carries the playbook, the shared standard and the rules of the children its first stage uses. When an answer of `hub__workflow` enters a stage that uses another child or an included playbook, a second text block carries that child's rules or that playbook; at `ready` it carries the report standard the playbook's `report` key names. Each part is sent once: a continuation or a Hub restart does not repeat it. Only the Hub reads the workflow graph, so it is not sent. A plan of your own, and any plan while `policy.mode` is not `enforce`, gets everything at once.
 
 ### Refresh permissions and continuation
 

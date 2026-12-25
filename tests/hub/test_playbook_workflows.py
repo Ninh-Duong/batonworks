@@ -376,14 +376,6 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.operation(pid, "finish", outcome="insufficient", refs=[ref])).is_error)
         self.assertNotIn("list_openobserve_services", [name for name, _ in self.client.calls])
 
-    async def test_plan_summary_carries_standard_once(self):
-        result = await call(self.runtime, "hub__plan", {"task": "Bug EX-1", "playbook": "jira-ticket-bug", "project": "orders",
-                                                         "env": "dev", "issue_key": "EX-1"})
-        self.assertFalse(result.is_error, result.content)
-        text = result.content[0].text
-        self.assertEqual(text.count("# Playbook standard"), 1)
-        self.assertEqual(text.count("# Included: "), 2)
-
     async def test_stale_ticket_refresh_reads_new_revision_and_listed_asset_only(self):
         pid = await create_plan(self.runtime, playbook="jira-ticket-bug", issue_key="EX-1")
         self.client.result = CallToolResult(content=[TextContent(type="text", text="Screenshot: [image](assets/screenshot.png)")])

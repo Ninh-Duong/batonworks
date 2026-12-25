@@ -64,7 +64,8 @@ class LoadPlaybooksTest(unittest.TestCase):
         outer = load_playbooks(self.root)["outer"]
         self.assertEqual(outer.servers, ("child-b", "child-a"))
         self.assertEqual((outer.needs, outer.max_limit), (("logs",), 40))
-        self.assertIn("# Included: basic", outer.body)
+        self.assertEqual(set(outer.included), {"basic"})
+        self.assertIn("# Included: basic", outer.full_text())
         self.assertEqual(set(load_playbooks(self.root)), {"basic", "outer"})
 
     def test_unknown_or_nested_includes_are_refused(self) -> None:
@@ -86,6 +87,14 @@ class LoadPlaybooksTest(unittest.TestCase):
             with self.subTest(playbook.id):
                 self.assertEqual(playbook.body.count("# Playbook standard"), 1)
                 self.assertTrue(playbook.body.endswith("## Evidence\nCite receipts."))
+
+    def test_report_loads_a_known_standard_and_refuses_another_name(self) -> None:
+        write(self.root, "basic", BASIC.replace("needs: [logs]", "needs: [logs]\nreport: investigation"))
+        self.assertIn("## Questions and next steps", load_playbooks(self.root)["basic"].report)
+        for name in ("missing", "../investigation"):
+            write(self.root, "basic", BASIC.replace("needs: [logs]", f"needs: [logs]\nreport: {name}"))
+            with self.subTest(name), self.assertRaises(ConfigError):
+                load_playbooks(self.root)
 
     def test_missing_standard_appends_nothing(self) -> None:
         write(self.root, "basic", BASIC)
