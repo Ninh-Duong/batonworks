@@ -501,7 +501,7 @@ class TicketReviewExecutionRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((filled["active_stage"], filled["execution"]["active_tier"], filled["execution"]["delegate_stage"]),
                          ("confirm_sources", "orchestrate", False))
 
-        scope = filled["scope"]
+        scope = json.loads((await self.call_agy("hub__workflow", {"hub_plan_id": pid, "action": "status"})).content[0].text)["scope"]
         for extra in (
             {"client": "claude-code"},
             {"execution_mode": "single_agent", "orchestrate_model": "pro"},

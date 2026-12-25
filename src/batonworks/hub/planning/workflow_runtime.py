@@ -79,14 +79,13 @@ class WorkflowRuntimeMixin:
         except (WorkflowError, policy.PolicyRefused) as exc:
             return self._workflow_refusal(workflow, exc, request_id)
         if action != "status":
-            metrics = workflow.status()
             self.audit.write("hub.workflow.updated", request_id=request_id, action=action, stage=workflow.stage,
                              outcome=workflow.outcome, calls=len(workflow.receipts), refusals=workflow.refusals,
-                             tool_ms=metrics["tool_ms"], elapsed_ms=metrics["elapsed_ms"])
+                             **workflow.metrics())
             self._schedule_plan_save()
             if action == "finish" and self.settings.protocol.tool_exposure == "planned":
                 self._schedule_announcement(self._exposed_signature())
-        status = TextContent(type="text", text=json.dumps(self._workflow_status(plan, receipts=action == "status")))
+        status = TextContent(type="text", text=json.dumps(self._workflow_status(plan, full=action == "status")))
         guidance = await self._briefing(plan)
         return CallToolResult(content=[status, TextContent(type="text", text=guidance)] if guidance else [status])
 
@@ -106,14 +105,14 @@ class WorkflowRuntimeMixin:
         return [name for name in allowed_tools if name in self._call_facts
                 and not self._call_facts[name].read_only and name not in plan.writes]
 
-    def _workflow_status(self, plan: Any, *, receipts: bool = False) -> dict[str, Any]:
-        status = plan.workflow.status(receipts=receipts)
+    def _workflow_status(self, plan: Any, *, full: bool = False) -> dict[str, Any]:
+        status = plan.workflow.status(full=full)
         status["required_writes"] = self._required_writes(plan, status["allowed_tools"])
         if plan.workflow.definition.multi_source:
             status["source_choices"] = sorted(self.projects)
             status["source_roles"] = ["be_project", "db_project", "fe_project"]
         execution = self._execution_status(plan, status["active_tier"], status["required_writes"])
-        if execution is not None:
+        if execution is not None and (full or execution["mode"] == "multi_agent"):  # one model: nothing changes by stage
             status["execution"] = execution
         return status
 

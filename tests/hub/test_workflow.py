@@ -89,7 +89,7 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("receipts", status)
         self.assertEqual(status["calls_left"], 1)
         self.assertLess(len(json.dumps(status)) - empty, 150)  # counters and one limitation
-        listed = w.status(receipts=True)["receipts"]
+        listed = w.status(full=True)["receipts"]
         self.assertEqual(listed[0]["receipt_id"], "r1")
         self.assertNotIn("paths", listed[0])
         self.assertLess(len(json.dumps(listed)) / len(listed), 200)

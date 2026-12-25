@@ -97,6 +97,21 @@ class BriefingTest(unittest.IsolatedAsyncioTestCase):
         for server_id in (JIRA, LOGS):
             self.assertEqual(text.count(child_contract(server_id)), 1)
 
+    async def test_every_plan_answer_stays_short(self):
+        # Measured sizes plus some room (spec 022, SC-001): a ceiling that breaks asks whether the new text earns its tokens.
+        ceilings = {"log-errors": 12_500, "jira-ticket-bug": 12_500, "source-search": 12_500, "pr-review": 12_000,
+                    "ticket-review": 19_000, "change-review": 16_000}
+        self.assertEqual(set(ceilings), set(self.runtime.playbooks))
+        for playbook, ceiling in ceilings.items():
+            with self.subTest(playbook):
+                result = await call(self.runtime, "hub__plan", {"task": "Bug EX-1", "playbook": playbook, "project": "orders", "env": "dev"})
+                self.assertFalse(result.is_error, result.content)
+                self.assertLess(len(result.content[0].text), ceiling)
+
+    def test_the_shipped_playbooks_name_their_report_standard(self):
+        named = {name for name, playbook in self.runtime.playbooks.items() if playbook.report}
+        self.assertEqual(named, {"log-errors", "jira-ticket-bug", "pr-review", "ticket-review"})
+
     def test_an_included_playbook_without_stages_comes_with_the_first_stage(self):
         workflow = SimpleNamespace(stage="read", node=lambda: {"tools": ["a__read"]}, definition=SimpleNamespace(nodes={"read": {}}))
         plan = SimpleNamespace(playbook=SimpleNamespace(included={"prose": "text"}, report=""), workflow=workflow)

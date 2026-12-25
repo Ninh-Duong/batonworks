@@ -43,3 +43,17 @@ Overhead tokens are an estimate: characters / 3.5, with 10 matches a search. Evi
 
 - **SC-001** Tests bound the size of each playbook's plan answer and of a report after 100 calls.
 - **SC-002** Overhead per run falls by at least half for every playbook, measured the same way as in section 1.
+
+## 4. Result
+
+One modelled run per playbook, with the same script and the same calls on the commit before the change and after it (2026-12-25). Tokens are characters / 3.5 of the plan, every workflow answer and the report standard; evidence results are not counted. The script replaces the one behind the first estimate, so its "before" differs from the figures in section 1.
+
+| Playbook | Calls | Before | After |
+|---|---|---|---|
+| log-errors, from an rcid (was `rcid-bug`) | 10 | 12.0k | 6.0k |
+| log-errors, from a service (was `service-errors`) | 10 | 12.4k | 6.0k |
+| jira-ticket-bug | 11 | 18.8k | 8.5k |
+| source-search | 6 | 7.7k | 3.6k |
+| pr-review | 20 | 24.5k | 8.0k |
+| ticket-review | 64 | 86.3k | 10.9k |
+| change-review | 20 | 27.3k | 5.2k |

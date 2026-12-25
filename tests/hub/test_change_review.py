@@ -62,7 +62,7 @@ class ChangeReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(provided.is_error, provided.content)
         scan_status = json.loads(provided.content[0].text)
         self.assertEqual((scan_status["stage"], scan_status["active_tier"]), ("impact_scan", "execute"))
-        self.assertEqual(scan_status["scope"]["changed_paths"], "src/svc.cs")
+        self.assertEqual(json.loads((await self.op(pid)).content[0].text)["scope"]["changed_paths"], "src/svc.cs")
 
         # Unbound path is refused; changed_paths path is allowed for outline/read.
         self.assertTrue((await self.tool(pid, "source__read", project="backend", path="src/other.cs")).is_error)

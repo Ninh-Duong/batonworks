@@ -17,16 +17,12 @@ The Hub appends this standard to every playbook. It applies to every step and ev
 - **Medium**: consistent evidence with one link not verified.
 - **Low**: a hypothesis that fits the evidence but is not shown by it.
 
-## Severity (review findings)
-
-Two levels, **Blocking** and **Advice**, defined in `kb/standards/pr-review.md`.
-
 ## Answer shapes
 
 Answer in the user's language and keep technical identifiers as they are. A section with nothing to report says so in one line.
 
 - **Investigation**: the sections of `kb/standards/investigation.md`. Put the timeline (UTC) in What happened, and the change context in Other evidence, saying "not verified" when no tool shows a change.
-- **Review**: the sections of `kb/standards/pr-review.md`.
+- **Review**: the sections and the two severity levels, **Blocking** and **Advice**, of `kb/standards/pr-review.md`.
 - **Requirements**: the sections the playbook lists, each with its evidence, open confirmations and limitations; for `ticket-review`, the sections, verdict rules and bounds of `kb/standards/ticket-review.md`.
 
 ## Never

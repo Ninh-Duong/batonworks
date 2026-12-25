@@ -87,22 +87,27 @@ class Workflow:
     def active_tier(self) -> str:
         return "orchestrate" if self.missing() else node_tier(self.stage, self.node())
 
-    def status(self, *, receipts: bool = False) -> dict[str, Any]:
-        """Where the workflow stands; with `receipts`, also its calls and decisions (they grow with every call)."""
-        history = {"receipts": [receipt_view(r) for r in self.receipts.values()], "decisions": list(self.decisions)} if receipts else {}
-        return {
+    def status(self, *, full: bool = False) -> dict[str, Any]:
+        """What the next step needs; `full` adds the scope, the counters and the history, which grows with every call."""
+        state = {
             "stage": "awaiting_input" if self.missing() else self.stage, "active_stage": self.stage,
             "active_tier": self.active_tier(),
             "missing_inputs": self.missing(), "allowed_tools": self.allowed_tools(),
-            "report_options": [*self.node()["reports"], "access_blocked"], "busy": self.lock.locked(), "outcome": self.outcome,
-            "scope": {key: value for key, value in self.context.items() if key in {"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until"} | REVIEW_SELECTION},
-            "revision": self.revision,
-            "calls": len(self.receipts), "calls_left": self.max_receipts - len(self.receipts), "refusals": self.refusals,
-            "failed": sum(r.outcome != "succeeded" for r in self.receipts.values()),
-            "tool_ms": sum(r.duration_ms for r in self.receipts.values()),
-            "elapsed_ms": round(((self.stopped or monotonic()) - self.started) * 1000),
-            "limitations": self.limitations(), **history,
+            "report_options": [*self.node()["reports"], "access_blocked"], "outcome": self.outcome,
+            "calls_left": self.max_receipts - len(self.receipts), "limitations": self.limitations(),
         }
+        if not full:
+            return state
+        return {
+            **state, **self.metrics(), "busy": self.lock.locked(), "revision": self.revision, "calls": len(self.receipts),
+            "scope": {key: value for key, value in self.context.items() if key in {"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until"} | REVIEW_SELECTION},
+            "refusals": self.refusals, "failed": sum(r.outcome != "succeeded" for r in self.receipts.values()),
+            "receipts": [receipt_view(receipt) for receipt in self.receipts.values()], "decisions": list(self.decisions),
+        }
+
+    def metrics(self) -> dict[str, int]:
+        return {"tool_ms": sum(r.duration_ms for r in self.receipts.values()),
+                "elapsed_ms": round(((self.stopped or monotonic()) - self.started) * 1000)}
 
     def meaning(self, tool: str) -> dict[str, Any]:
         return self.meanings.get(tool, {})
