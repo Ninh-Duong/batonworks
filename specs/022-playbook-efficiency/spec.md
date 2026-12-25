@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/022-playbook-efficiency` (spec folder `022-playbook-efficiency`)
 **Created**: `2026-12-25`
-**Status**: `In progress`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-25: review every playbook for strengths, weaknesses, speed, accuracy and token cost, then optimize them; merge playbooks that duplicate each other.
 
