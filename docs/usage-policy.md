@@ -124,10 +124,10 @@ Use `hub__workflow` action `provide_input` with `inputs` to fill missing context
 
 | Action | Input and behavior |
 |---|---|
-| `status` | Returns stage/active_stage, missing_inputs, allowed_tools, required_writes, report_options, scope, busy, receipts, decisions, revision, counters, timings and limitations. |
+| `status` | Returns stage/active_stage, missing_inputs, allowed_tools, required_writes, report_options, scope, busy, receipts, decisions, revision, counters (`calls_left` is the remaining call budget), timings and limitations. Only this action lists `receipts` and `decisions`, without internal or empty fields; every other answer omits them. |
 | `provide_input` | `inputs` object with project, env, rcid, issue_key, service, pr_url, query, glob, path, since or until. Ask the user or identify evidence provenance before supplying a missing value. Existing values stay locked. |
-| `report` | `decision` from report_options and `refs` from this stage's actual receipts. `findings` plus needs_source true/false is shorthand for need_source/sufficient. Decisions are explicitly client-reported, not verified conclusions. |
-| `finish` | outcome supported/insufficient/blocked and optional same-plan refs. Supported requires ready stage and successful relevant evidence. A blocked workflow can finish only blocked. |
+| `report` | `decision` from report_options and optional `refs` from this stage's actual receipts (`r1`, `r2`, ...). Omitted refs cite the stage's successful calls, or all of its calls when none succeeded or the decision is `access_blocked`. `findings` plus needs_source true/false is shorthand for need_source/sufficient. Decisions are explicitly client-reported, not verified conclusions. |
+| `finish` | outcome supported/insufficient/blocked and optional same-plan refs (omitted: the plan's successful calls). Supported requires ready stage and successful relevant evidence. A blocked workflow can finish only blocked. |
 
 A recognized access/configuration failure immediately blocks the workflow; finish blocked. A failed call does not complete a stage. Only a recognized missing-cache error allows the Jira cache_missing/cache_stale transition; an access/configuration error never does. For an unclassified failure, retry within policy limits or report access_blocked with a failed receipt and stop. Semantic grouping, snapshot coverage, reported freshness and root cause remain client assertions, not automatic truth inferred from arbitrary text.
 

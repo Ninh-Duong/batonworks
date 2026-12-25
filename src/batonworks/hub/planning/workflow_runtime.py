@@ -32,7 +32,8 @@ _SCHEMA = {
         "action": {"enum": ["status", "report", "finish", "provide_input"]},
         "decision": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
         "inputs": {"type": "object", "additionalProperties": {"type": "string"}},
-        "refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+        "refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True,
+                 "description": "Receipt IDs this cites. Omit to cite the successful calls of this stage (finish: of the plan)."},
         "needs_source": {"type": "boolean"},
         "outcome": {"enum": ["supported", "insufficient", "blocked"]},
     },
@@ -43,13 +44,13 @@ _SCHEMA = {
 def workflow_tool() -> Tool:
     return Tool(
         name=WORKFLOW_TOOL, description=(
-            "Inspect a playbook workflow, provide missing user context, report findings with receipt refs, or finish. "
+            "Inspect a playbook workflow, provide missing user context, report a decision, or finish. "
             "Follow status missing_inputs, required_writes, allowed_tools and report_options. Ask the user before "
             "log time selection or write-capable cache reads/refresh. Fill locked context once; use continue_from "
             "in hub__plan after permission for additional refresh writes. Findings are client-reported. "
             "For ticket-review, select registered be_project/db_project/optional fe_project, optional related_issue_keys and baseline_env, "
             "wait for user confirmation, then report sources_confirmed before additional ticket or source reads. "
-            "Finish supported only at ready, otherwise insufficient/blocked. Never invent refs."
+            "Finish supported only at ready, otherwise insufficient/blocked. Only status lists the receipts."
         ), input_schema=_SCHEMA, annotations={"readOnlyHint": False, "openWorldHint": False},
     )
 
@@ -69,9 +70,9 @@ class WorkflowRuntimeMixin:
         try:
             action = arguments["action"]
             if action == "report":
-                workflow.report(arguments.get("decision"), arguments.get("refs", []), arguments.get("needs_source"))
+                workflow.report(arguments.get("decision"), arguments.get("refs"), arguments.get("needs_source"))
             elif action == "finish":
-                workflow.finish(arguments.get("outcome"), arguments.get("refs", []))
+                workflow.finish(arguments.get("outcome"), arguments.get("refs"))
             elif action == "provide_input":
                 policy.provide_workflow_input(plan, arguments.get("inputs", {}), self._workflow_catalog())
         except (WorkflowError, policy.PolicyRefused) as exc:
@@ -84,7 +85,7 @@ class WorkflowRuntimeMixin:
             self._schedule_plan_save()
             if action == "finish" and self.settings.protocol.tool_exposure == "planned":
                 self._schedule_announcement(self._exposed_signature())
-        return CallToolResult(content=[TextContent(type="text", text=json.dumps(self._workflow_status(plan)))])
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(self._workflow_status(plan, receipts=action == "status")))])
 
     def _workflow_catalog(self) -> policy.PlanCatalog:
         return policy.PlanCatalog(self._call_facts, self.playbooks, self.projects,
@@ -95,8 +96,8 @@ class WorkflowRuntimeMixin:
         return [name for name in allowed_tools if name in self._call_facts
                 and not self._call_facts[name].read_only and name not in plan.writes]
 
-    def _workflow_status(self, plan: Any) -> dict[str, Any]:
-        status = plan.workflow.status()
+    def _workflow_status(self, plan: Any, *, receipts: bool = False) -> dict[str, Any]:
+        status = plan.workflow.status(receipts=receipts)
         status["required_writes"] = self._required_writes(plan, status["allowed_tools"])
         if plan.workflow.definition.multi_source:
             status["source_choices"] = sorted(self.projects)

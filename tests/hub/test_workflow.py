@@ -56,6 +56,45 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
             w.finish("insufficient", [])
         w.finish("blocked", [failed.receipt_id])
 
+    def test_omitted_refs_cite_the_successful_calls_of_the_stage(self):
+        w = workflow()
+        w.record("logs__list_ai_context_snapshots", "failed", 1)
+        with self.assertRaises(WorkflowError):
+            w.report("cache_miss")  # nothing succeeded: the failure still blocks the step
+        listed = w.record("logs__list_ai_context_snapshots", "succeeded", 1)
+        w.report("cache_hit")
+        self.assertEqual(w.decisions[-1]["refs"], [listed.receipt_id])
+        with self.assertRaises(WorkflowError):
+            w.report("findings", needs_source=False)  # no call in this stage yet
+        read = w.record("logs__read_ai_context", "succeeded", 1)
+        w.report("findings", needs_source=False)
+        self.assertEqual(w.decisions[-1]["refs"], [read.receipt_id])
+        w.finish("supported")
+        self.assertEqual(w.outcome, "supported")
+
+    def test_omitted_refs_of_a_block_include_the_failure(self):
+        w = workflow()
+        w.record("logs__list_ai_context_snapshots", "succeeded", 1)
+        failed = w.record("logs__list_ai_context_snapshots", "failed", 1)
+        w.report("access_blocked")
+        self.assertIn(failed.receipt_id, w.decisions[-1]["refs"])
+        w.finish("blocked")
+
+    def test_answers_stay_small_however_many_calls_ran(self):
+        w = workflow()
+        empty = len(json.dumps(w.status()))
+        paths = tuple(f"src/module/file_{i}.py" for i in range(10))
+        for _ in range(w.max_receipts - 1):
+            w.record("source__search", "succeeded", 5, observations={"paths": paths})
+        status = w.status()
+        self.assertNotIn("receipts", status)
+        self.assertEqual(status["calls_left"], 1)
+        self.assertLess(len(json.dumps(status)) - empty, 150)  # counters and one limitation
+        listed = w.status(receipts=True)["receipts"]
+        self.assertEqual(listed[0]["receipt_id"], "r1")
+        self.assertNotIn("paths", listed[0])
+        self.assertLess(len(json.dumps(listed)) / len(listed), 200)
+
     async def test_busy_transitions(self):
         w = workflow()
         async with w.lock:

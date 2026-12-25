@@ -222,7 +222,8 @@ class PlaybookJourneysTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.tool(pid, "source__search", project="orders", query="retry", glob="*.cs")).is_error)
         ref = self.receipt(await self.tool(pid, "source__search", project="orders", query="retry", glob="*.py"))
         state = await self.report(pid, "answered", ref)
-        self.assertFalse(state["receipts"][0]["complete"])
+        listed = json.loads((await self.operation(pid)).content[0].text)["receipts"]
+        self.assertFalse(listed[0]["complete"])
         self.assertIn("exact repository-wide count", state["limitations"][0])
         self.assertNotIn("500", state["limitations"][0])
 

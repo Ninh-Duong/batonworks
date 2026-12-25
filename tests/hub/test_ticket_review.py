@@ -118,7 +118,8 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(finished.is_error)
         state = json.loads(finished.content[0].text)
         self.assertEqual(state["outcome"], "supported")
-        projects = {r["project"] for r in state["receipts"] if r["tool"] == "source__read"}
+        listed = json.loads((await self.op()).content[0].text)["receipts"]
+        projects = {r["project"] for r in listed if r["tool"] == "source__read"}
         self.assertEqual(projects, {"backend", "database"})
 
     async def test_selection_may_be_corrected_before_confirmation_but_never_expanded_after(self):
