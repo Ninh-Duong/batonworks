@@ -18,7 +18,7 @@ from mcp.types import (
 )
 from ..core.audit import describe_exception
 from .results.shape import result_succeeded
-from .results.condense import condense_text_rules
+from .results.condense import condense_text_rules, fair_share
 from ..core.extensions import ProcessingEvent, emit_processing
 from .planning import policy
 from .planning.policy import CallFacts
@@ -220,6 +220,7 @@ class BatchMixin:
 
         items = await self._run_reserved_batch(plan, calls, request_id, client_name, gave_up, on_done)
         self._audit_raised_items(items, request_id)
+        items = await self._fit_whole_reads(items, request_id)
         items = await self._pack_batch_items(items, plan.task if plan else None, request_id, gave_up)
         items = [replace(item, result=self._workflow_result(plan, item.result)) if item.result else item for item in items]
         result = batch_result(items)
@@ -245,6 +246,8 @@ class BatchMixin:
                 plan, tool, tool_arguments,
                 lambda: self._workflow_child_call(plan, tool, tool_arguments, item_id, client_name),
             )
+            if self._is_whole_read(tool):  # cut and shaped in _fit_whole_reads, when the sizes of all are known
+                return res
             return self._shape_child_result(tool, await self._maybe_condense(tool, res, plan.task if plan else None, item_id, gave_up))
 
         try:
@@ -263,23 +266,36 @@ class BatchMixin:
                     error_type=item.error[0], error=item.error[1],
                 )
 
+    async def _fit_whole_reads(self, items: list[BatchItem], request_id: str) -> list[BatchItem]:
+        """Share `results.wholeReadChars` among the batch's whole reads: small ones stay whole, big ones are cut."""
+        reads = [item for item in items if item.result and item.error is None and self._is_whole_read(item.call.tool)]
+        share = fair_share([len(join_text(item.result.content)) for item in reads], self.settings.results.whole_read_chars)
+        fitted = {}
+        for item in reads:
+            name, index = item.call.tool, item.call.index
+            result = await self._maybe_condense(name, item.result, None, f"{request_id}.{index}", whole_chars=share)
+            fitted[index] = replace(item, result=self._shape_child_result(name, result))
+        return [fitted.get(item.call.index, item) for item in items]
+
     async def _pack_batch_items(
         self, items: list[BatchItem], task: str | None, request_id: str, gave_up: Collection[str] = frozenset(),
     ) -> list[BatchItem]:
         """Shrink oversized un-condensed batch items proportionally to keep the whole batch inline.
 
+        Whole reads have their own budget (`_fit_whole_reads`) and neither count here nor shrink.
         An item in `gave_up` (the store could not hold it) is left as it is: packing it again would fail the same way.
         """
         if self.condenser is None or self.full_results is None:
             return items
         pack_limit = self.settings.batch.pack_chars
-        total = sum(len(join_text(item.result.content)) for item in items if item.result and item.ok)
+        total = sum(len(join_text(item.result.content)) for item in items
+                    if item.result and item.ok and not self._is_whole_read(item.call.tool))
         if total <= pack_limit:
             return items
         eligible = [
             (idx, item, join_text(item.result.content))
             for idx, item in enumerate(items)
-            if item.ok and item.result and item.call.tool != FULL_RESULT_TOOL
+            if item.ok and item.result and item.call.tool != FULL_RESULT_TOOL and not self._is_whole_read(item.call.tool)
             and f"{request_id}.{item.call.index}" not in gave_up
             and "[Condensed by batonworks:" not in join_text(item.result.content)
             and "[Compacted losslessly by batonworks.]" not in join_text(item.result.content)

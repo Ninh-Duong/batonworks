@@ -16,6 +16,7 @@ from mcp.types import (
 
 from ...core.child_protocol import FETCH_TOOL, envelope_summary, normalize_result
 from ...core.extensions import processing_step
+from .condense import cut_end
 from .full_results import CHILD_PAGE_PREFIX
 from .shape import is_condensable, parse_page_args, result_error_summary, with_condensed_meta
 
@@ -124,9 +125,11 @@ class ResultsMixin:
 
     async def _maybe_condense(
         self, name: str, result: CallToolResult, task: str | None, request_id: str,
-        gave_up: set[str] | None = None,
+        gave_up: set[str] | None = None, whole_chars: int | None = None,
     ) -> CallToolResult:
         """Condense a large read-only success result; any failure returns `result` unchanged.
+
+        A whole read is only cut at its end, above `whole_chars` (default `results.wholeReadChars`).
 
         A caller that packs later passes `gave_up`: it receives `request_id` when the store could not hold the
         original, because condensing that result again cannot succeed either.
@@ -136,7 +139,9 @@ class ResultsMixin:
         if name not in self._read_only or not is_condensable(self._output_schema(name), result):
             return result
         total_len = sum(len(getattr(item, "text", "")) for item in result.content if isinstance(item, TextContent))
-        if total_len < self.settings.bitnet.condense_min_chars:
+        whole = self._is_whole_read(name)
+        budget = whole_chars or self.settings.results.whole_read_chars
+        if total_len <= budget if whole else total_len < self.settings.bitnet.condense_min_chars:
             return result
         text = await asyncio.to_thread(join_text, result.content) if total_len > OFFLOAD_CHARS else join_text(result.content)
         route = self.routes.get(name)
@@ -144,7 +149,7 @@ class ResultsMixin:
         started = monotonic()
         try:
             condensed = await processing_step(self.processing_observer, "condense", asyncio.wait_for(
-                self.condenser.condense(text, task),
+                asyncio.to_thread(cut_end, text, budget) if whole else self.condenser.condense(text, task),
                 self.settings.bitnet.condense_timeout_seconds,
             ))
         except Exception:
@@ -160,6 +165,12 @@ class ResultsMixin:
         if finished is result and gave_up is not None:
             gave_up.add(request_id)
         return finished
+
+    def _is_whole_read(self, name: str) -> bool:
+        """Whether the child's manifest says the tool reads a file or a ticket: its result keeps its text and order."""
+        facts = self._call_facts.get(name)
+        meaning = facts.meaning if facts else {}
+        return meaning.get("kind") == "read" and not {"file", "ticket"}.isdisjoint(meaning.get("evidence") or ())
 
     def _output_schema(self, name: str) -> Mapping[str, Any] | None:
         """The output schema the child declared for a routed tool, or None."""
