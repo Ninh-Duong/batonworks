@@ -59,7 +59,7 @@ class InstructionsTest(unittest.TestCase):
         rules = (HUB_ROOT / "docs" / "client-rules.md").read_text(encoding="utf-8")
         start = rules.index("## Where a request goes")
         table = [line for line in rules[start:rules.index("## Common rules")].splitlines() if line.startswith("|")]
-        self.assertEqual(len(table), 11)  # the header, the rule line and nine intents
+        self.assertEqual(len(table), 10)  # the header, the rule line and eight intents
         for line in table:
             self.assertIn(line, text)
         self.assertIn("COMMON-R01", text)

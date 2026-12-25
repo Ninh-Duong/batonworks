@@ -51,6 +51,7 @@ The values an operator may want to change live in one optional `settings` object
 | `cache` | `maxBytes` | `4194304` (4 MiB) | Total size of those cached results. |
 | `results` | `fullResultMaxRegexChars` | `256` | Longest `regex` a client may pass to `hub__get_full_result`; a longer one is refused. The search runs on a worker thread, but Python's `re` cannot be interrupted. A `regex` with nested quantifiers (a quantified group that holds a quantifier, such as `(a+)+` or `(.*)*`) is refused before it runs. This is a heuristic, not a guarantee: it does not see alternation overlap such as `(a\|a)+`, and a pattern like `a*a*a*c` is still slow (polynomial); only `fullResultMaxRegexLineChars` bounds that cost. |
 | `results` | `fullResultMaxRegexLineChars` | `1024` | Most characters of one line or row that a `regex` of `hub__get_full_result` is run on; a longer line or row is matched on its first characters only, and the answer says how many were cut (`regex_cut` in JSON answers, a closing note in text answers). A single line of text with no line breaks is searched window by window instead. `contains` is not capped. |
+| `results` | `wholeReadChars` | `48000` | Most characters of code and ticket reads that one answer returns whole: the results of the tools whose manifest says `kind: read` with `file` or `ticket` evidence. The reads of one `hub__batch` share it (small ones stay whole, big ones get equal parts) and do not count toward `batch.packChars`. A longer read is cut at its end, in order, with a `result_id` for the full text. |
 | `activity` | `batchSize` | `50` | Events the activity UI's recorder writes to its store in one batch. |
 | `activity` | `batchSeconds` | `1` | Longest wait before a partly filled batch is written. |
 | `activity` | `queueLimit` | `10000` | Events the recorder holds while it waits to write; more are dropped and counted. |
@@ -97,7 +98,7 @@ The values an operator may want to change live in one optional `settings` object
 | `bitnet` | `maxRestarts` | `3` | Sidecar restarts before marked unavailable. |
 | `bitnet` | `planTimeoutSeconds` | `3` | Time budget in seconds for the local model's answer in `hub__plan`. When it runs out, the rule hints are still used; the Hub stops waiting for the assistant one second later. |
 | `bitnet` | `condenseTimeoutSeconds` | `8` | Time budget in seconds for `ResultCondenser.condense`. |
-| `bitnet` | `condenseMinChars` | `9000` | Minimum tool result text length to condense. |
+| `bitnet` | `condenseMinChars` | `9000` | Minimum tool result text length to condense (code and ticket reads follow `results.wholeReadChars`). |
 | `bitnet` | `fullResultTtlSeconds` | `1800` | Lifetime in seconds of a stored original result. |
 | `bitnet` | `fullResultMaxEntries` | `50` | Maximum number of original results kept in memory (LRU). |
 | `bitnet` | `fullResultMaxBytes` | `33554432` | Total bytes of original results kept in memory; the oldest are dropped first (32 MiB). |

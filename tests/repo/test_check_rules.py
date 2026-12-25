@@ -34,7 +34,7 @@ class CheckRulesTest(unittest.TestCase):
         self.write("rules/common.md", COMMON)
         self.write("contracts/mcp-server-logs/rules.md", LOGS)
         self.write("docs/client-rules.md", "# Client\n\n" + BLOCK.format(COMMON.split("\n", 2)[2]))
-        self.write("playbooks/rcid-bug.md", "---\nid: rcid-bug\n---\n# Goal\n\nRules: COMMON-R01, LOGS-R01\n")
+        self.write("playbooks/log-errors.md", "---\nid: log-errors\n---\n# Goal\n\nRules: COMMON-R01, LOGS-R01\n")
 
     def write(self, name: str, text: str) -> None:
         path = self.root / name
@@ -68,24 +68,24 @@ class CheckRulesTest(unittest.TestCase):
         self.assertProblem("JIRA-R01")
 
     def test_an_unknown_reference_fails(self) -> None:
-        self.write("playbooks/rcid-bug.md", "# Goal\n\nRules: COMMON-R01, LOGS-R09\n")
+        self.write("playbooks/log-errors.md", "# Goal\n\nRules: COMMON-R01, LOGS-R09\n")
         self.assertProblem("unknown rule LOGS-R09")
 
     def test_a_copied_rule_sentence_fails_and_names_both_files(self) -> None:
-        self.write("playbooks/rcid-bug.md", "# Goal\n\nNever repeat an identical call within one task\nbecause the result is already known.\n")
-        self.assertProblem("playbooks/rcid-bug.md copies COMMON-R02")
+        self.write("playbooks/log-errors.md", "# Goal\n\nNever repeat an identical call within one task\nbecause the result is already known.\n")
+        self.assertProblem("playbooks/log-errors.md copies COMMON-R02")
 
     def test_a_short_sentence_may_repeat(self) -> None:
-        self.write("playbooks/rcid-bug.md", "# Goal\n\nMust call the planning tool.\n")
+        self.write("playbooks/log-errors.md", "# Goal\n\nMust call the planning tool.\n")
         self.assertEqual(self.problems(), [])
 
     def test_a_child_owned_number_in_prose_fails_but_not_in_frontmatter_or_the_workflow(self) -> None:
-        self.write("playbooks/rcid-bug.md", "---\nmax_limit: 200\n---\n# Goal\n\n```workflow\n{\"limit\": 50}\n```\n")
+        self.write("playbooks/log-errors.md", "---\nmax_limit: 200\n---\n# Goal\n\n```workflow\n{\"limit\": 50}\n```\n")
         self.assertEqual(self.problems(), [])
-        self.write("playbooks/rcid-bug.md", "# Goal\n\nSearch at most 200 lines of source.\n")
-        self.assertProblem("playbooks/rcid-bug.md:3")
-        self.write("playbooks/rcid-bug.md", "# Goal\n\nStart with `limit` 50 rows.\n")
-        self.assertProblem("playbooks/rcid-bug.md:3")
+        self.write("playbooks/log-errors.md", "# Goal\n\nSearch at most 200 lines of source.\n")
+        self.assertProblem("playbooks/log-errors.md:3")
+        self.write("playbooks/log-errors.md", "# Goal\n\nStart with `limit` 50 rows.\n")
+        self.assertProblem("playbooks/log-errors.md:3")
 
     def test_a_differing_common_block_fails_and_write_repairs_it(self) -> None:
         self.write("docs/client-rules.md", "# Client\n\n" + BLOCK.format("- stale\n"))

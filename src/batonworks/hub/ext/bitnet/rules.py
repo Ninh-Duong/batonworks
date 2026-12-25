@@ -57,7 +57,7 @@ def _parse_env(folded: str, allowed_envs: tuple[str, ...]) -> str | None:
 def _parse_playbook(original: str, folded: str, playbooks: Mapping[str, str]) -> str | None:
     """The playbook of the client rules' routing table that the words point to, when it is installed."""
     if _RCID_RE.search(folded):
-        name = "rcid-bug"
+        name = "log-errors"
     elif _PR_RE.search(original):
         name = "pr-review"
     elif _JIRA_RE.search(original):
@@ -65,7 +65,7 @@ def _parse_playbook(original: str, folded: str, playbooks: Mapping[str, str]) ->
     elif _CHANGE_RE.search(folded):
         name = "change-review"
     elif _SERVICE_RE.search(folded) and _ERROR_RE.search(folded):
-        name = "service-errors"
+        name = "log-errors"
     elif _SOURCE_RE.search(folded):
         name = "source-search"
     else:

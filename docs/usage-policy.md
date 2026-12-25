@@ -25,7 +25,7 @@ The Hub therefore enforces the rules it can check. Before any child tool runs, a
 2. **Read the answer.** The Hub returns:
    - a `hub_plan_id`;
    - the tools allowed for each planned child;
-   - each child's rules and skills (`contracts/<server-id>/rules.md` then `skills.md`, whole), plus any configured log targets and SQL database hints. The child's MCP prompt returns the same text; the setup docs (`setup.md`) are for people and are never sent.
+   - each child's rules and skills (`contracts/<server-id>/rules.md` then `skills.md`, whole), plus any configured log targets and SQL database hints. With a playbook workflow these rules and an included playbook come in parts ([Staged guidance](#staged-guidance)). The child's MCP prompt returns the same text; the setup docs (`setup.md`) are for people and are never sent.
 3. **Pass the ID.** Every later call of the task carries `"hub_plan_id": "<id>"`, including `hub__batch`, where it goes at the top level beside `calls`. The Hub adds this argument to every tool schema it publishes and removes it before the call reaches the child.
 4. **Plan again to change scope.** For a new task, another child, or another environment the user named, the client calls `hub__plan` again and uses the new ID.
 
@@ -51,7 +51,7 @@ Curated per-client execution profiles live in `config/client_profiles.example.js
 A plan can name a playbook (`playbooks/<id>.md`, [list](../playbooks/README.md)): a recipe for one kind of input, such as an rcid, a Jira key, a service, or a PR. The `hub__plan` description lists each playbook with its `when` line, so every client can choose one.
 
 ```json
-{"task": "Why did request 0HN7ABC fail?", "playbook": "rcid-bug", "project": "orders", "env": "stg", "rcid": "0HN7ABC"}
+{"task": "Why did request 0HN7ABC fail?", "playbook": "log-errors", "project": "orders", "env": "stg", "rcid": "0HN7ABC"}
 ```
 
 A plan with a playbook:
@@ -110,7 +110,7 @@ Arguments are checked against the child's input schema (`protocol.validateArgume
 
 ## Client workflow harness
 
-All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](../playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the rcid and service subflows. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
+All shipped playbooks have a client-controlled workflow in policy enforce mode. The client chooses actions; the Hub checks scope, dependencies, permissions and progress. No Hub model loop is added. Each playbook owns a validated JSON graph in a fenced `workflow` block; see [writing a playbook](../playbooks/README.md#writing-a-playbook). `includes` merges tools/prose only; Jira explicitly references the log-errors subflow. Graph tools, inputs, targets, references and cycles are checked at startup. Arbitrary scripts/conditions are not executed.
 
 ### Context and missing inputs
 
@@ -124,12 +124,16 @@ Use `hub__workflow` action `provide_input` with `inputs` to fill missing context
 
 | Action | Input and behavior |
 |---|---|
-| `status` | Returns stage/active_stage, missing_inputs, allowed_tools, required_writes, report_options, scope, busy, receipts, decisions, revision, counters, timings and limitations. |
+| `status` | Returns stage/active_stage, missing_inputs, allowed_tools, required_writes, report_options, scope, busy, receipts, decisions, revision, counters (`calls_left` is the remaining call budget), timings and limitations. Only this action returns `scope`, `busy`, `revision`, the counters, `receipts` and `decisions` (without internal or empty fields), and `execution` for a single-agent session; the plan and the other answers carry only what the next step needs. |
 | `provide_input` | `inputs` object with project, env, rcid, issue_key, service, pr_url, query, glob, path, since or until. Ask the user or identify evidence provenance before supplying a missing value. Existing values stay locked. |
-| `report` | `decision` from report_options and `refs` from this stage's actual receipts. `findings` plus needs_source true/false is shorthand for need_source/sufficient. Decisions are explicitly client-reported, not verified conclusions. |
-| `finish` | outcome supported/insufficient/blocked and optional same-plan refs. Supported requires ready stage and successful relevant evidence. A blocked workflow can finish only blocked. |
+| `report` | `decision` from report_options and optional `refs` from this stage's actual receipts (`r1`, `r2`, ...). Omitted refs cite the stage's successful calls, or all of its calls when none succeeded or the decision is `access_blocked`. `findings` plus needs_source true/false is shorthand for need_source/sufficient. Decisions are explicitly client-reported, not verified conclusions. |
+| `finish` | outcome supported/insufficient/blocked and optional same-plan refs (omitted: the plan's successful calls). Supported requires ready stage and successful relevant evidence. A blocked workflow can finish only blocked. |
 
 A recognized access/configuration failure immediately blocks the workflow; finish blocked. A failed call does not complete a stage. Only a recognized missing-cache error allows the Jira cache_missing/cache_stale transition; an access/configuration error never does. For an unclassified failure, retry within policy limits or report access_blocked with a failed receipt and stop. Semantic grouping, snapshot coverage, reported freshness and root cause remain client assertions, not automatic truth inferred from arbitrary text.
+
+### Staged guidance
+
+The plan answer carries the playbook, the shared standard and the rules of the children its first stage uses. When an answer of `hub__workflow` enters a stage that uses another child or an included playbook, a second text block carries that child's rules or that playbook; at `ready` it carries the report standard the playbook's `report` key names. Each part is sent once: a continuation or a Hub restart does not repeat it. Only the Hub reads the workflow graph, so it is not sent. A plan of your own, and any plan while `policy.mode` is not `enforce`, gets everything at once.
 
 ### Refresh permissions and continuation
 

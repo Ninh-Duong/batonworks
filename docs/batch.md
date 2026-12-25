@@ -38,7 +38,7 @@ Each result is headed `[i] <tool>: ok|error (<ms> ms)`. The `hub_plan_id` comes 
 - **Limits come from [settings](settings.md):**
   - `settings.batch.maxCalls` (8): the most calls in one batch;
   - `timeoutSeconds` (120): the time the whole batch may take;
-  - `packChars` (9500): combined output budget before large items are compacted structurally.
+  - `packChars` (9500): combined output budget before large items are compacted structurally. Code and ticket reads are not part of it: they share `settings.results.wholeReadChars` (48000) and are cut only at their end.
 - **A batch reports progress** to a client that sent a progress token: one notification as each call ends (`<tool> finished, <n> left`), and a heartbeat every `protocol.progressHeartbeatSeconds` (5) while nothing has ended. Single child calls get the same heartbeat.
 - **One child serves a limited number of calls at once**, for a batch and for single calls alike: `settings.children.maxConcurrentCalls` (4). A call over the limit waits for a slot, and the child's own timeout starts when it gets one. A call that waits as long as the child's call timeout is refused with `error_type=QueueTimeout`. (`batch.maxPerChild` was replaced by this setting; a config that still holds it loads with a warning.)
 

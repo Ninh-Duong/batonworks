@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from bisect import bisect_left
+from collections.abc import Callable
 from typing import Any
 
 from ...core.extensions import Condensed, ResultCondenser
@@ -18,6 +20,8 @@ _LONG_STR_RE = re.compile(r'(["\'])(?:\\.|[^\\]){41,}\1')
 ERROR_MARKER_RE = re.compile(r"\b(error|exception|fail|fatal|timeout|loi)\b")
 _KEYWORD_RE = re.compile(r"[A-Za-z0-9_]{3,}")
 _LARGE_OFFLOAD_CHARS = 100_000
+# A cut read keeps this much of every string before it drops list items.
+_MIN_STRING_CHARS = 2000
 
 
 def template_of(line: str) -> str:
@@ -195,6 +199,67 @@ def condense_text_rules(text: str, max_chars: int, task: str | None = None) -> C
         return Condensed(preview, len(preview.splitlines()), total, "rules", lossless=False)
     capped = format_capped(lines, max_chars)
     return Condensed(capped, len(capped.splitlines()), total, "rules", lossless=False)
+
+
+def fair_share(sizes: list[int], budget: int) -> int:
+    """The most characters each text may keep so that together they fit `budget`: small ones whole, big ones equal parts."""
+    left = budget
+    for index, size in enumerate(sorted(sizes)):
+        share = left // (len(sizes) - index)
+        if size > share:
+            return max(1, share)
+        left -= size
+    return budget
+
+
+def cut_end(text: str, max_chars: int) -> Condensed:
+    """The start of a code or ticket read, in its own order; JSON stays valid JSON."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, (dict, list)):
+        return _cut_json_end(data, max_chars)
+    lines = text.split("\n")
+    capped = format_capped(lines, max_chars)
+    return Condensed(capped, len(capped.splitlines()), len(lines), "rules", lossless=False)
+
+
+def _cut_json_end(data: Any, max_chars: int) -> Condensed:
+    """Tables first (lossless), then the longest strings cut, then the last list items dropped."""
+    table = _dump(_compact_table_node(data))
+    if len(table) <= max_chars:
+        return Condensed(table, 1, 1, "rules", lossless=True)
+    cut = (
+        _longest_fit(lambda n: _dump(_keep_start(data, n, max_chars)), _MIN_STRING_CHARS, max_chars)
+        or _longest_fit(lambda n: _dump(_keep_start(data, _MIN_STRING_CHARS, n)), 0, max_chars)
+        or _longest_fit(lambda n: _dump({"_cut": table[:n]}), 0, max_chars)
+        or "{}"
+    )
+    return Condensed(cut, 1, 1, "rules", lossless=False)
+
+
+def _dump(node: Any) -> str:
+    return json.dumps(node, ensure_ascii=False, separators=(",", ":"))
+
+
+def _longest_fit(render: Callable[[int], str], low: int, max_chars: int) -> str | None:
+    """`render(n)` for the largest n from `low` to `max_chars` that fits `max_chars`; None when `low` does not fit."""
+    sizes = range(low, max_chars + 1)
+    over = bisect_left(sizes, True, key=lambda n: len(render(n)) > max_chars)
+    return render(sizes[over - 1]) if over else None
+
+
+def _keep_start(node: Any, chars: int, items: int) -> Any:
+    """Each string cut to `chars` and each list to its first `items`, with a note of what is missing."""
+    if isinstance(node, str):
+        return node if len(node) <= chars else f"{node[:chars]}...(+{len(node) - chars}c)"
+    if isinstance(node, dict):
+        return {key: _keep_start(value, chars, items) for key, value in node.items()}
+    if isinstance(node, list):
+        kept = [_keep_start(item, chars, items) for item in node[:items]]
+        return kept if len(node) <= items else [*kept, f"...(+{len(node) - items} items)"]
+    return node
 
 
 class RuleCondenser(ResultCondenser):

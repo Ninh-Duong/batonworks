@@ -85,6 +85,7 @@
   "protocol.validate_arguments": "warn",
   "results.full_result_max_regex_chars": 256,
   "results.full_result_max_regex_line_chars": 1024,
+  "results.whole_read_chars": 48000,
   "security.max_description_chars": 4096,
   "security.redact_results": true,
   "security.tool_pin_mode": "warn"

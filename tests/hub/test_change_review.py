@@ -62,7 +62,7 @@ class ChangeReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(provided.is_error, provided.content)
         scan_status = json.loads(provided.content[0].text)
         self.assertEqual((scan_status["stage"], scan_status["active_tier"]), ("impact_scan", "execute"))
-        self.assertEqual(scan_status["scope"]["changed_paths"], "src/svc.cs")
+        self.assertEqual(json.loads((await self.op(pid)).content[0].text)["scope"]["changed_paths"], "src/svc.cs")
 
         # Unbound path is refused; changed_paths path is allowed for outline/read.
         self.assertTrue((await self.tool(pid, "source__read", project="backend", path="src/other.cs")).is_error)
@@ -199,6 +199,10 @@ class ChangeReviewContractAndRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(book.workflow.nodes["ticket"]["auto_sync_missing"])
         self.assertIn("jira__sync_ticket", book.tools)
         self.assertIn("source__trace", book.tools)
+        for stage in ("impact_scan", "ponytail_check"):
+            self.assertIn("source__callers", book.workflow.nodes[stage]["tools"])
+        self.assertIn("source__callers", book.workflow.nodes["confirm_risks"]["evidence_any"])
+        self.assertIn("branch@commit", book.body)
         self.assertNotIn("sql__run_select", book.tools)
         for phrase in ("Shared-caller impact analysis", "New function vs. existing codebase audit",
                        "/ponytail", "mermaid", "Test impact", "git diff --name-status -M HEAD",

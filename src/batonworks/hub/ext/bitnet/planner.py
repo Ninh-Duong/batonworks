@@ -82,7 +82,8 @@ class BitnetPlanAssistant(PlanAssistant):
 
     async def _get_hints(self, context: PlanContext) -> PlanHints | None:
         rule_res = parse_rules(context)
-        if not rule_res.unresolved:
+        # A playbook the rules found settles the plan: waiting for the model would only add seconds.
+        if rule_res.hints.playbook or not rule_res.unresolved:
             return rule_res.hints
 
         system = _build_system_prompt(context, rule_res.unresolved)

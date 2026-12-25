@@ -74,10 +74,9 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         ref = self.receipt(result)
         self.assertFalse((await self.operation("report", decision="findings", refs=[ref], needs_source=True)).is_error)
         self.assertTrue((await self.child("source__read", project="orders")).is_error)
-        search = self.receipt(await self.child("source__search", project="orders", query="failure"))
-        self.assertFalse((await self.operation("report", decision="source_found", refs=[search])).is_error)
+        self.receipt(await self.child("source__search", project="orders", query="failure"))
         read = self.receipt(await self.child("source__read", project="orders", path="app.py"))
-        self.assertFalse((await self.operation("report", decision="source_read", refs=[read])).is_error)
+        self.assertFalse((await self.operation("report", decision="answered", refs=[read])).is_error)
         self.assertFalse((await self.operation("finish", outcome="supported", refs=[read])).is_error)
 
     async def test_failure_retry_and_cross_plan_references(self):
@@ -174,7 +173,7 @@ class WorkflowRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.child("logs__list_ai_context_snapshots", env="dev")).is_error)
 
     async def test_invalid_pilot_and_non_enforcing_modes(self):
-        invalid = await call(self.runtime, "hub__plan", {"task": "request", "playbook": "rcid-bug",
+        invalid = await call(self.runtime, "hub__plan", {"task": "request", "playbook": "log-errors",
                                                         "project": "orders", "env": "dev"})
         self.assertFalse(invalid.is_error)
         self.assertIn('"stage": "awaiting_input"', invalid.content[0].text)

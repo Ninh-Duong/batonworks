@@ -57,7 +57,7 @@ class PlannerRoutingTest(unittest.TestCase):
     def test_the_planner_sends_an_anchored_request_to_its_playbook(self) -> None:
         # one owner for each intent: the table in docs/client-rules.md
         prompt = load_roster()["planner"].prompt
-        for playbook in ("rcid-bug", "service-errors", "jira-ticket-bug", "ticket-review", "source-search", "change-review"):
+        for playbook in ("log-errors", "jira-ticket-bug", "ticket-review", "source-search", "change-review"):
             self.assertIn(f"`{playbook}`", prompt)
         self.assertNotIn("pr-review", prompt)  # a pull request is a flow (review-pr)
 

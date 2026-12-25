@@ -5,7 +5,7 @@ import unittest
 from batonworks.hub.ext.bitnet.rules import fold, parse_rules
 from batonworks.core.extensions import PlanContext
 
-PLAYBOOKS = ("rcid-bug", "service-errors", "jira-ticket-bug", "ticket-review", "pr-review", "source-search", "change-review")
+PLAYBOOKS = ("log-errors", "jira-ticket-bug", "ticket-review", "pr-review", "source-search", "change-review")
 
 
 class BitnetRulesTest(unittest.TestCase):
@@ -74,10 +74,10 @@ class BitnetRulesTest(unittest.TestCase):
 
     def test_each_playbook_has_a_rule(self) -> None:
         cases = {
-            "check rcid: 12345678-1234-1234-1234-123456789abc": "rcid-bug",
+            "check rcid: 12345678-1234-1234-1234-123456789abc": "log-errors",
             "ABC-123 crash": "jira-ticket-bug",
             "check /pull-requests/456": "pr-review",
-            "what is failing in service orders-api": "service-errors",
+            "what is failing in service orders-api": "log-errors",
             "search the repository for functions that split on a comma": "source-search",
             "review my git changes before I push": "change-review",
         }
@@ -94,7 +94,7 @@ class BitnetRulesTest(unittest.TestCase):
         self.assertEqual(parse_rules(self._context("ABC-123 crash")).hints.playbook, "jira-ticket-bug")
 
     def test_a_playbook_that_is_not_installed_is_never_suggested(self) -> None:
-        playbooks = {"rcid-bug": "when rcid-bug"}
+        playbooks = {"log-errors": "when log-errors"}
         res = parse_rules(self._context("review the requirements of ABC-123 before coding", playbooks=playbooks))
         self.assertIsNone(res.hints.playbook)
 

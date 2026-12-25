@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from time import monotonic
@@ -33,6 +32,16 @@ class Receipt:
     status: str | None = None  # the result envelope's status (docs/child-protocol.md)
     evidence: tuple[str, ...] = ()  # its evidence IDs, each prefixed with the server
     env: str | None = None  # the environment whose branch a source read used (spec 019)
+
+
+# What only the Hub's own checks read, or the result itself already showed.
+_INTERNAL_FIELDS = frozenset({"paths", "evidence", "assets", "duration_ms", "revision", "file_id"})
+
+
+def receipt_view(receipt: Receipt) -> dict[str, Any]:
+    """A receipt as `hub__workflow status` lists it: no internal, empty or unremarkable field."""
+    return {key: value for key, value in asdict(receipt).items()
+            if key not in _INTERNAL_FIELDS and value is not None and (key, value) not in (("complete", True), ("status", "ok"))}
 
 
 @dataclass
@@ -78,21 +87,27 @@ class Workflow:
     def active_tier(self) -> str:
         return "orchestrate" if self.missing() else node_tier(self.stage, self.node())
 
-    def status(self) -> dict[str, Any]:
-        return {
+    def status(self, *, full: bool = False) -> dict[str, Any]:
+        """What the next step needs; `full` adds the scope, the counters and the history, which grows with every call."""
+        state = {
             "stage": "awaiting_input" if self.missing() else self.stage, "active_stage": self.stage,
             "active_tier": self.active_tier(),
             "missing_inputs": self.missing(), "allowed_tools": self.allowed_tools(),
-            "report_options": [*self.node()["reports"], "access_blocked"], "busy": self.lock.locked(), "outcome": self.outcome,
-            "scope": {key: value for key, value in self.context.items() if key in {"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until"} | REVIEW_SELECTION},
-            "revision": self.revision,
-            "receipts": [asdict(receipt) for receipt in self.receipts.values()],
-            "decisions": list(self.decisions), "calls": len(self.receipts), "refusals": self.refusals,
-            "failed": sum(r.outcome != "succeeded" for r in self.receipts.values()),
-            "tool_ms": sum(r.duration_ms for r in self.receipts.values()),
-            "elapsed_ms": round(((self.stopped or monotonic()) - self.started) * 1000),
-            "limitations": self.limitations(),
+            "report_options": [*self.node()["reports"], "access_blocked"], "outcome": self.outcome,
+            "calls_left": self.max_receipts - len(self.receipts), "limitations": self.limitations(),
         }
+        if not full:
+            return state
+        return {
+            **state, **self.metrics(), "busy": self.lock.locked(), "revision": self.revision, "calls": len(self.receipts),
+            "scope": {key: value for key, value in self.context.items() if key in {"project", "env", "rcid", "service", "issue_key", "pr_url", "query", "glob", "path", "since", "until"} | REVIEW_SELECTION},
+            "refusals": self.refusals, "failed": sum(r.outcome != "succeeded" for r in self.receipts.values()),
+            "receipts": [receipt_view(receipt) for receipt in self.receipts.values()], "decisions": list(self.decisions),
+        }
+
+    def metrics(self) -> dict[str, int]:
+        return {"tool_ms": sum(r.duration_ms for r in self.receipts.values()),
+                "elapsed_ms": round(((self.stopped or monotonic()) - self.started) * 1000)}
 
     def meaning(self, tool: str) -> dict[str, Any]:
         return self.meanings.get(tool, {})
@@ -202,7 +217,7 @@ class Workflow:
         data = observations or {}
         project = data.get("project") or (self.context.get("project") if self.carries(tool, "project") and not self.definition.multi_source else None)
         issue = data.get("issue_key") or (self.context.get("issue_key") if self.carries(tool, "issue_key") else None)
-        receipt = Receipt(f"wf-{secrets.token_hex(12)}", tool, self.stage, outcome, duration_ms, result_id, project=project, issue_key=issue,
+        receipt = Receipt(f"r{len(self.receipts) + 1}", tool, self.stage, outcome, duration_ms, result_id, project=project, issue_key=issue,
                           **{key: data[key] for key in ("complete", "paths", "revision", "error_kind", "file_id", "assets", "status", "evidence", "env")
                              if key in data})
         self.receipts[receipt.receipt_id] = receipt
@@ -215,8 +230,15 @@ class Workflow:
                 self.revision = receipt.revision
         return receipt
 
-    def report(self, decision: Any, refs: Any, needs_source: Any = None) -> None:
+    def _default_refs(self, receipts: list[Receipt], decision: Any = None) -> list[str]:
+        """The calls an answer without `refs` cites: the successful ones, or all when none succeeded or a failure is reported."""
+        succeeded = [r.receipt_id for r in receipts if r.outcome == "succeeded"]
+        return succeeded if succeeded and decision != "access_blocked" else [r.receipt_id for r in receipts]
+
+    def report(self, decision: Any, refs: Any = None, needs_source: Any = None) -> None:
         self._idle()
+        if refs is None:
+            refs = self._default_refs([r for r in self.receipts.values() if r.stage == self.stage], decision)
         if self.missing():
             raise WorkflowError("Provide missing context before reporting this stage.")
         if decision == "sources_confirmed":
@@ -274,8 +296,10 @@ class Workflow:
             raise WorkflowError("Use a report_option for this stage.")
         return target if isinstance(target, str) else target["present" if self.context.get(target["input"]) else "missing"]
 
-    def finish(self, outcome: Any, refs: Any) -> None:
+    def finish(self, outcome: Any, refs: Any = None) -> None:
         self._idle()
+        if refs is None:
+            refs = self._default_refs(list(self.receipts.values()))
         receipts = self._references(refs)
         if outcome not in {"supported", "insufficient", "blocked"}:
             raise WorkflowError("Finish outcome must be supported, insufficient or blocked.")

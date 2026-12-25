@@ -869,7 +869,7 @@ class PlaybookRuntimeTest(RuntimeGateTest):
 
     async def test_the_runtime_loads_the_repository_playbooks_by_default(self) -> None:
         self.assertEqual(set(HubRuntime(self.runtime.config, self.audit).playbooks), set(load_playbooks()))
-        self.assertIn("rcid-bug", policy.plan_tool(load_playbooks()).description)
+        self.assertIn("log-errors", policy.plan_tool(load_playbooks()).description)
 
     async def test_plan_allows_builtin_full_result_in_batch_and_includes_sql_hints(self) -> None:
         from batonworks.hub.results.full_results import FullResultStore
@@ -1049,7 +1049,7 @@ class PlanPersistenceTest(unittest.TestCase):
             exec_cfg = SessionExecution("antigravity", "multi_agent", "subagent", "pro", "flash")
             plan = book.create(
                 {
-                    "task": "Trace rcid", "playbook": "rcid-bug", "project": "orders", "env": "stg",
+                    "task": "Trace rcid", "playbook": "log-errors", "project": "orders", "env": "stg",
                     "rcid": "0HN-1", "since": "2026-11-25T00:00:00Z", "until": "2026-11-25T01:00:00Z",
                 },
                 catalog,

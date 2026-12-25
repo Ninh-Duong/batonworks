@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent, Tool
 
 from . import policy
+from .briefing import briefing
 from ...core.child_protocol import envelope_summary, normalize_result
 from .workflow import WorkflowError
 from .workflow_scope import WorkflowBusy, result_observations, error_kind, evidence_paths
@@ -32,7 +33,8 @@ _SCHEMA = {
         "action": {"enum": ["status", "report", "finish", "provide_input"]},
         "decision": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
         "inputs": {"type": "object", "additionalProperties": {"type": "string"}},
-        "refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+        "refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True,
+                 "description": "Receipt IDs this cites. Omit to cite the successful calls of this stage (finish: of the plan)."},
         "needs_source": {"type": "boolean"},
         "outcome": {"enum": ["supported", "insufficient", "blocked"]},
     },
@@ -43,13 +45,13 @@ _SCHEMA = {
 def workflow_tool() -> Tool:
     return Tool(
         name=WORKFLOW_TOOL, description=(
-            "Inspect a playbook workflow, provide missing user context, report findings with receipt refs, or finish. "
+            "Inspect a playbook workflow, provide missing user context, report a decision, or finish. "
             "Follow status missing_inputs, required_writes, allowed_tools and report_options. Ask the user before "
             "log time selection or write-capable cache reads/refresh. Fill locked context once; use continue_from "
             "in hub__plan after permission for additional refresh writes. Findings are client-reported. "
             "For ticket-review, select registered be_project/db_project/optional fe_project, optional related_issue_keys and baseline_env, "
             "wait for user confirmation, then report sources_confirmed before additional ticket or source reads. "
-            "Finish supported only at ready, otherwise insufficient/blocked. Never invent refs."
+            "Finish supported only at ready, otherwise insufficient/blocked. Only status lists the receipts."
         ), input_schema=_SCHEMA, annotations={"readOnlyHint": False, "openWorldHint": False},
     )
 
@@ -59,7 +61,7 @@ def attach_workflow(result: CallToolResult, data: dict[str, Any]) -> CallToolRes
 
 
 class WorkflowRuntimeMixin:
-    def _workflow_operation(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
+    async def _workflow_operation(self, arguments: dict[str, Any], request_id: str) -> CallToolResult:
         if not Draft202012Validator(_SCHEMA).is_valid(arguments):
             return error_result("Policy: invalid hub__workflow arguments.")
         plan = self.plans.get(arguments["hub_plan_id"])
@@ -69,22 +71,30 @@ class WorkflowRuntimeMixin:
         try:
             action = arguments["action"]
             if action == "report":
-                workflow.report(arguments.get("decision"), arguments.get("refs", []), arguments.get("needs_source"))
+                workflow.report(arguments.get("decision"), arguments.get("refs"), arguments.get("needs_source"))
             elif action == "finish":
-                workflow.finish(arguments.get("outcome"), arguments.get("refs", []))
+                workflow.finish(arguments.get("outcome"), arguments.get("refs"))
             elif action == "provide_input":
                 policy.provide_workflow_input(plan, arguments.get("inputs", {}), self._workflow_catalog())
         except (WorkflowError, policy.PolicyRefused) as exc:
             return self._workflow_refusal(workflow, exc, request_id)
         if action != "status":
-            metrics = workflow.status()
             self.audit.write("hub.workflow.updated", request_id=request_id, action=action, stage=workflow.stage,
                              outcome=workflow.outcome, calls=len(workflow.receipts), refusals=workflow.refusals,
-                             tool_ms=metrics["tool_ms"], elapsed_ms=metrics["elapsed_ms"])
+                             **workflow.metrics())
             self._schedule_plan_save()
             if action == "finish" and self.settings.protocol.tool_exposure == "planned":
                 self._schedule_announcement(self._exposed_signature())
-        return CallToolResult(content=[TextContent(type="text", text=json.dumps(self._workflow_status(plan)))])
+        status = TextContent(type="text", text=json.dumps(self._workflow_status(plan, full=action == "status")))
+        guidance = await self._briefing(plan)
+        return CallToolResult(content=[status, TextContent(type="text", text=guidance)] if guidance else [status])
+
+    async def _briefing(self, plan: Any) -> str:
+        """The guidance the plan's active stage needs and the client was not sent yet."""
+        text = await briefing(plan, {name: route.server_id for name, route in self.routes.items()})
+        if text:
+            self._schedule_plan_save()
+        return text
 
     def _workflow_catalog(self) -> policy.PlanCatalog:
         return policy.PlanCatalog(self._call_facts, self.playbooks, self.projects,
@@ -95,14 +105,14 @@ class WorkflowRuntimeMixin:
         return [name for name in allowed_tools if name in self._call_facts
                 and not self._call_facts[name].read_only and name not in plan.writes]
 
-    def _workflow_status(self, plan: Any) -> dict[str, Any]:
-        status = plan.workflow.status()
+    def _workflow_status(self, plan: Any, *, full: bool = False) -> dict[str, Any]:
+        status = plan.workflow.status(full=full)
         status["required_writes"] = self._required_writes(plan, status["allowed_tools"])
         if plan.workflow.definition.multi_source:
             status["source_choices"] = sorted(self.projects)
             status["source_roles"] = ["be_project", "db_project", "fe_project"]
         execution = self._execution_status(plan, status["active_tier"], status["required_writes"])
-        if execution is not None:
+        if execution is not None and (full or execution["mode"] == "multi_agent"):  # one model: nothing changes by stage
             status["execution"] = execution
         return status
 

@@ -110,6 +110,8 @@ class ResultsSettings:
     full_result_max_regex_chars: int = 256
     # Most characters of one line or row a `regex` is run on; longer ones are matched on their start, and the answer says so.
     full_result_max_regex_line_chars: int = 1024
+    # Most characters of code and ticket reads one answer returns whole (shared by the reads of a batch); more is cut at the end.
+    whole_read_chars: int = 48000
 
 
 @dataclass(frozen=True)

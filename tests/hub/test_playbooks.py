@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from batonworks.core.config import HUB_ROOT, ConfigError
-from batonworks.hub.planning.playbooks import load_playbooks, parse_playbook
+from batonworks.hub.planning import policy
+from batonworks.hub.planning.playbooks import Playbook, load_playbooks, parse_playbook
+from batonworks.hub.planning.workflow import Workflow
+from tests.helpers.workflow import exposed_meanings
 
 BASIC = """---
 id: basic
@@ -64,7 +68,8 @@ class LoadPlaybooksTest(unittest.TestCase):
         outer = load_playbooks(self.root)["outer"]
         self.assertEqual(outer.servers, ("child-b", "child-a"))
         self.assertEqual((outer.needs, outer.max_limit), (("logs",), 40))
-        self.assertIn("# Included: basic", outer.body)
+        self.assertEqual(set(outer.included), {"basic"})
+        self.assertIn("# Included: basic", outer.full_text())
         self.assertEqual(set(load_playbooks(self.root)), {"basic", "outer"})
 
     def test_unknown_or_nested_includes_are_refused(self) -> None:
@@ -87,6 +92,14 @@ class LoadPlaybooksTest(unittest.TestCase):
                 self.assertEqual(playbook.body.count("# Playbook standard"), 1)
                 self.assertTrue(playbook.body.endswith("## Evidence\nCite receipts."))
 
+    def test_report_loads_a_known_standard_and_refuses_another_name(self) -> None:
+        write(self.root, "basic", BASIC.replace("needs: [logs]", "needs: [logs]\nreport: investigation"))
+        self.assertIn("## Questions and next steps", load_playbooks(self.root)["basic"].report)
+        for name in ("missing", "../investigation"):
+            write(self.root, "basic", BASIC.replace("needs: [logs]", f"needs: [logs]\nreport: {name}"))
+            with self.subTest(name), self.assertRaises(ConfigError):
+                load_playbooks(self.root)
+
     def test_missing_standard_appends_nothing(self) -> None:
         write(self.root, "basic", BASIC)
         self.assertNotIn("# Playbook standard", load_playbooks(self.root)["basic"].body)
@@ -95,7 +108,7 @@ class LoadPlaybooksTest(unittest.TestCase):
 class RepositoryPlaybooksTest(unittest.TestCase):
     def test_the_shipped_playbooks_load_and_name_only_allowlisted_tools(self) -> None:
         playbooks = load_playbooks()
-        self.assertEqual(set(playbooks), {"rcid-bug", "jira-ticket-bug", "service-errors", "pr-review", "source-search", "ticket-review", "change-review"})
+        self.assertEqual(set(playbooks), {"log-errors", "jira-ticket-bug", "pr-review", "source-search", "ticket-review", "change-review"})
         example = json.loads((HUB_ROOT / "config" / "hub.example.json").read_text(encoding="utf-8"))
         allowlisted = {tool["exposeAs"]: tool["server"] for feature in example["features"].values()
                        for tool in feature["tools"]}
@@ -148,6 +161,72 @@ class RepositoryPlaybooksTest(unittest.TestCase):
         for playbook in load_playbooks().values():
             with self.subTest(playbook.id):
                 self.assertRegex(playbook.body, r"\((?:[A-Z]+-R\d{2},? ?)+\)")
+
+
+    def test_every_listed_tool_is_usable_in_a_stage(self) -> None:
+        for playbook in load_playbooks().values():
+            with self.subTest(playbook.id):
+                self.assertEqual(set(playbook.tools), {tool for node in playbook.workflow.nodes.values() for tool in node["tools"]})
+
+    def test_every_call_signature_passes_the_policy_check(self) -> None:
+        meanings, prefixes = exposed_meanings(), set()
+        for playbook in load_playbooks().values():
+            found = set(SIGNATURE.findall(playbook.body))
+            prefixes |= {tool.split("__")[0] for tool, _ in found}
+            for tool, arguments in sorted(found):
+                with self.subTest(playbook.id, call=f"{tool}({arguments})"):
+                    self.assertEqual(signature_problems(playbook, tool, arguments, meanings), [])
+        self.assertEqual(prefixes, {"source", "logs", "sql"})  # the pattern still finds the calls
+
+    def test_the_signature_check_catches_a_missing_env(self) -> None:
+        meanings, playbooks = exposed_meanings(), load_playbooks()
+        for name, tool, arguments in (("source-search", "source__search", "project, query, glob, limit"),
+                                      ("log-errors", "logs__find_openobserve_logs_by_rcid", "organization, stream, field, rcid, from, to, limit"),
+                                      ("jira-ticket-bug", "sql__run_select", "database, query")):
+            with self.subTest(tool):
+                self.assertIn("Pass env='dev'", signature_problems(playbooks[name], tool, arguments, meanings)[0])
+
+
+SIGNATURE = re.compile(r"`((?:source|logs|sql)__\w+)\(([^)`]*)\)`")
+CONTEXT = {"project": "orders", "env": "dev", "rcid": "request-1", "service": "orders-api", "path": "app.py", "glob": "*.py",
+           "organization": "org", "stream": "stream", "field": "request_id", "issue_key": "EX-1", "pr_url": "https://example.com/pr/1",
+           "since": "2026-11-22T00:00:00+00:00", "until": "2026-11-22T01:00:00+00:00"}
+
+
+def signature_problems(playbook: Playbook, tool: str, signature: str, meanings: dict[str, dict]) -> list[str]:
+    """Why the Hub refuses a call written as `tool(signature)`, or no stage of `playbook` that offers the tool takes it.
+
+    A bare argument gets the plan's value or a valid placeholder; `name: value` and `name=value` keep the written value."""
+    meaning = meanings[tool]
+    context = {**CONTEXT, **({"be_project": "orders", "changed_paths": "app.py"} if playbook.workflow.multi_source else {})}
+    values = {**context, "from": context["since"], "to": context["until"], "limit": 50}
+    arguments = {}
+    for part in signature.split(","):
+        name, _, written = re.sub(r"[:=]", "=", part.strip(), count=1).partition("=")
+        arguments[name] = written.strip(' "') if written else values.get(name, "text")
+    plan = policy.Plan("plan-1", frozenset({meaning["server"]}), "dev", frozenset(), False, ("read",), playbook, "orders",
+                       env_choices={"orders": ("dev",)},
+                       workflow=Workflow(playbook.workflow, context, 20, 50, meanings=meanings))
+    facts = policy.CallFacts(tool, meaning["server"], True, "env" in meaning.get("entities", {}), meaning)
+    violation = policy.check(plan, facts, arguments, frozenset())
+    if violation is not None:
+        return [violation.message]
+    return stage_problems(plan.workflow, tool, arguments)
+
+
+def stage_problems(workflow: Workflow, tool: str, arguments: dict) -> list[str]:
+    """[] when a stage that offers `tool` accepts the call, else what each such stage answers."""
+    problems = []
+    for stage, node in workflow.definition.nodes.items():
+        if tool not in node["tools"]:
+            continue
+        workflow.stage = stage
+        try:
+            workflow.check(tool, arguments)
+            return []
+        except ValueError as exc:
+            problems.append(f"{stage}: {exc}")
+    return problems or ["no stage offers the tool"]
 
 
 ANSWER_SHAPE = r"Use the \*\*(Investigation|Review|Requirements)\*\* answer of the playbook standard"

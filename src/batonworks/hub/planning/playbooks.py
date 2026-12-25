@@ -5,33 +5,36 @@ order, how narrow each call must be, and when to stop. The same text serves ever
 run follow their own skill files and the plan the engine builds for them. Its frontmatter is what the Hub enforces:
 
     ---
-    id: rcid-bug
-    when: The user gives an rcid and wants the cause of a failure.
+    id: log-errors
+    when: The user gives an rcid or names a service and wants the cause of a failure.
     servers: [<logs-server-id>, <source-server-id>]
     tools: [<logs-exposed-tool>, <source-exposed-tool>]
     max_limit: 100
     needs: [logs]
     includes: [other-playbook]
+    report: investigation
     ---
 
 `needs: [logs]` means the plan must name a project and an environment with log targets in
-`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. The shared
-standard in `shared/playbook-standard.md` is appended once to every final body. Pure parsing: the files are
-read once at start, never on the tool-call path.
+`config/private/projects.json`. `includes` adds other playbooks' servers, tools, and steps. `report` names the
+report standard in `kb/standards/` that the Hub sends at `ready`. The shared standard in
+`shared/playbook-standard.md` is appended once to every final body, and the workflow graph, which only the Hub reads,
+is left out of it. Pure parsing: the files are read once at start, never on the tool-call path.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ...core.config import PLAYBOOKS_ROOT, ConfigError
+from ...core.config import KB_ROOT, PLAYBOOKS_ROOT, ConfigError
 from .workflow_definition import WorkflowDefinition, parse_definition, compile_definition
 
 PLAYBOOK_DIR = PLAYBOOKS_ROOT
 STANDARD_FILE = Path("shared") / "playbook-standard.md"
 NEEDS = frozenset({"logs", "source"})
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_GRAPH_RE = re.compile(r"(?:^## Workflow definition\s*\n)?^```workflow\s*\n.*?^```\s*$", re.M | re.S)
 _LIST_KEYS = ("servers", "tools", "needs", "includes")
 
 
@@ -46,6 +49,14 @@ class Playbook:
     includes: tuple[str, ...]
     body: str
     workflow: WorkflowDefinition | None = None
+    # Included playbook ID -> its own steps, sent when a stage of it starts (briefing.py).
+    included: dict[str, str] = field(default_factory=dict)
+    report: str = ""  # the text of the report standard, sent at `ready`
+
+    def full_text(self) -> str:
+        """Everything at once, for a plan whose stages the Hub does not follow."""
+        report = [f"# Report standard\n\n{self.report}"] if self.report else []
+        return "\n\n".join([self.body, *(f"# Included: {name}\n\n{text}" for name, text in self.included.items()), *report])
 
 
 def load_playbooks(directory: Path = PLAYBOOK_DIR) -> dict[str, Playbook]:
@@ -86,8 +97,18 @@ def parse_playbook(text: str, file_id: str) -> Playbook:
         raise ConfigError(f"Playbook {file_id}: 'needs' may contain only: {', '.join(sorted(NEEDS))}")
     return Playbook(
         playbook_id, fields["when"], lists["servers"], lists["tools"], _parse_limit(fields.get("max_limit"), file_id),
-        lists["needs"], lists["includes"], body.strip(), parse_definition(body, file_id),
+        lists["needs"], lists["includes"], _GRAPH_RE.sub("", body).strip(), parse_definition(body, file_id),
+        report=_report_standard(fields.get("report"), file_id),
     )
+
+
+def _report_standard(name: str | None, file_id: str) -> str:
+    if name is None:
+        return ""
+    path = KB_ROOT / "standards" / f"{name}.md"
+    if not _ID_RE.match(name) or not path.is_file():
+        raise ConfigError(f"Playbook {file_id}: 'report' must name a file in kb/standards/")
+    return path.read_text(encoding="utf-8").strip()
 
 
 def _split_frontmatter(text: str, file_id: str) -> tuple[dict[str, str], str]:
@@ -135,9 +156,9 @@ def _merged(playbook: Playbook, all_playbooks: dict[str, Playbook]) -> Playbook:
         return playbook
     group = (playbook, *included)
     limits = [p.max_limit for p in group if p.max_limit is not None]
-    body = "\n\n".join([playbook.body, *(f"# Included: {p.id}\n\n{p.body}" for p in included)])
-    return Playbook(playbook.id, playbook.when, _union(group, "servers"), _union(group, "tools"),
-                    min(limits) if limits else None, _union(group, "needs"), playbook.includes, body, playbook.workflow)
+    return replace(playbook, servers=_union(group, "servers"), tools=_union(group, "tools"),
+                   max_limit=min(limits) if limits else None, needs=_union(group, "needs"),
+                   included={p.id: p.body for p in included})
 
 
 def _union(group: tuple[Playbook, ...], attr: str) -> tuple[str, ...]:

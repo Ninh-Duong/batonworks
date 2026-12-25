@@ -141,7 +141,7 @@ class SelectionTest(TemporaryRepoCase):
 
     def test_the_architecture_tests_run_with_python_changes_only(self) -> None:
         self.assertTrue(ALWAYS <= set(self.chosen("tests/flow/test_engine.py").tests))
-        self.assertFalse(ALWAYS & set(self.chosen("playbooks/rcid-bug.md").tests))
+        self.assertFalse(ALWAYS & set(self.chosen("playbooks/log-errors.md").tests))
 
     def test_a_changed_test_file_selects_itself(self) -> None:
         self.assertEqual(set(self.chosen("tests/flow/test_engine.py").tests) - ALWAYS, {"tests.flow.test_engine"})
@@ -150,7 +150,7 @@ class SelectionTest(TemporaryRepoCase):
         self.assertEqual(set(self.chosen("tests/helpers/fakes.py").tests) - ALWAYS, {"tests.flow.test_engine"})
 
     def test_a_data_file_selects_the_tests_of_the_code_that_reads_it(self) -> None:
-        selection = self.chosen("playbooks/rcid-bug.md")
+        selection = self.chosen("playbooks/log-errors.md")
         self.assertFalse(selection.full)
         self.assertEqual(set(selection.tests), {"tests.hub.test_playbooks", "tests.hub.test_server", "tests.app.test_stdio"})
 
@@ -284,7 +284,7 @@ class RealRepositoryTest(unittest.TestCase):
         self.assertEqual([name for name in select_tests.ALWAYS_WITH_PYTHON if name not in self.graph.paths], [])
 
     def test_a_playbook_change_does_not_run_the_slow_tests_of_git_powershell_and_qt(self) -> None:
-        for changed in (PLAYBOOKS, "playbooks/rcid-bug.md"):
+        for changed in (PLAYBOOKS, "playbooks/log-errors.md"):
             with self.subTest(changed=changed):
                 selection = select_tests.select([changed], self.graph)
                 self.assertFalse(selection.full)

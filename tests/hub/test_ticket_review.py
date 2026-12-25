@@ -118,7 +118,8 @@ class TicketReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(finished.is_error)
         state = json.loads(finished.content[0].text)
         self.assertEqual(state["outcome"], "supported")
-        projects = {r["project"] for r in state["receipts"] if r["tool"] == "source__read"}
+        listed = json.loads((await self.op()).content[0].text)["receipts"]
+        projects = {r["project"] for r in listed if r["tool"] == "source__read"}
         self.assertEqual(projects, {"backend", "database"})
 
     async def test_selection_may_be_corrected_before_confirmation_but_never_expanded_after(self):
@@ -500,7 +501,7 @@ class TicketReviewExecutionRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((filled["active_stage"], filled["execution"]["active_tier"], filled["execution"]["delegate_stage"]),
                          ("confirm_sources", "orchestrate", False))
 
-        scope = filled["scope"]
+        scope = json.loads((await self.call_agy("hub__workflow", {"hub_plan_id": pid, "action": "status"})).content[0].text)["scope"]
         for extra in (
             {"client": "claude-code"},
             {"execution_mode": "single_agent", "orchestrate_model": "pro"},

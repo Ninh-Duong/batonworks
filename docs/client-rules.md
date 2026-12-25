@@ -6,8 +6,7 @@ One owner for each intent. A playbook is a `hub__plan` call with that `playbook`
 
 | The user gives | Owner | Entry |
 |---|---|---|
-| an rcid, request ID or correlation ID | playbook | `rcid-bug` |
-| a service name (and maybe a time), no rcid | playbook | `service-errors` |
+| an rcid, request ID or correlation ID, or a service name (and maybe a time) | playbook | `log-errors` |
 | a Jira issue key or URL for a bug | playbook | `jira-ticket-bug` |
 | a Jira ticket to read, or to review before coding | playbook | `ticket-review` |
 | a code search or file read in a registered repository | playbook | `source-search` |
@@ -125,6 +124,6 @@ Use direct child tools for a narrow request to read one ticket or query one log 
 
 ## About this file
 
-Version: 2026-12-23.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
+Version: 2026-12-25.1. A copy with an older version, or without this line, is stale; refresh it (connecting-a-client.md, prompt C).
 
 These rules apply in any workspace where the `batonworks` MCP server is connected. The Hub also sends them as its server instructions. Step 7 of `docs/connecting-a-client.md` in the batonworks repo installs them as an always-on client rule. The file has no machine-specific paths; its relative links are for readers in this repository.
