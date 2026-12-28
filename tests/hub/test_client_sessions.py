@@ -5,9 +5,10 @@ import json
 import socket
 import tempfile
 import unittest
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from datetime import datetime, timedelta, UTC
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx2
 import uvicorn
@@ -93,6 +94,25 @@ class ClientSessionsTest(unittest.TestCase):
         self.assertEqual(snapshot[0]["connected_at"], "2026-10-30T09:00:00+00:00")
         self.assertEqual(snapshot[0]["last_seen"], "2026-10-30T09:00:05+00:00")
         self.assertNotIn("secret-session", json.dumps(snapshot))
+
+
+class PresenceCancelTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_cancel_that_the_closing_stream_swallowed_still_ends_the_presence(self) -> None:
+        listening, streams = asyncio.Event(), []
+
+        async def swallow(*_args: object) -> None:
+            streams.append(1)
+            listening.set()
+            with suppress(asyncio.CancelledError):
+                await asyncio.sleep(60)
+
+        with patch("batonworks.hub.bridge._listen_once", swallow):
+            presence = asyncio.create_task(hold_presence("url", "token", Implementation(name="A", version="1")))
+            await listening.wait()
+            presence.cancel()
+            await asyncio.wait({presence}, timeout=5)
+        self.assertTrue(presence.cancelled())
+        self.assertEqual(len(streams), 1)
 
 
 class ClientPresenceOverHTTPTest(unittest.TestCase):

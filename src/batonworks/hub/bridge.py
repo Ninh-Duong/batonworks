@@ -93,6 +93,8 @@ async def hold_presence(
             if is_method_not_found(exc):
                 return
             # Hub restarting or briefly unreachable; retry below.
+        if (task := asyncio.current_task()) is not None and task.cancelling():
+            raise asyncio.CancelledError  # the MCP client can swallow a cancel that comes while a stream is closing
         await asyncio.sleep(bridge.presence_retry_seconds)
 
 

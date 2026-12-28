@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, Tool
 
@@ -113,6 +114,16 @@ class FullResultsFetchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.meta[RESULT_META_KEY]["status"], "partial")
         self.assertNotIn("result_id", result.meta[RESULT_META_KEY])
         self.assertEqual(child.fetches, [])
+
+    async def test_the_client_gets_the_text_and_the_summary_but_no_envelope_without_data(self) -> None:
+        child = PagingChild()
+        runtime = await self.runtime(child)
+        bare = {"schema": "batonworks.result/v1", "status": "ok"}
+        runtime.clients["child"] = SimpleNamespace(call_tool=AsyncMock(return_value=CallToolResult(
+            content=[TextContent(type="text", text="45 columns")], structured_content=bare)))
+        result = await self.call(runtime, "child__read", {})
+        self.assertEqual((result.structured_content, result.content[0].text), (None, "45 columns"))
+        self.assertEqual(result.meta[RESULT_META_KEY]["status"], "ok")
 
 
 if __name__ == "__main__":

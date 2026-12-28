@@ -6,7 +6,7 @@ from typing import Any
 from mcp.types import CallToolResult, EmbeddedResource, ImageContent, TextContent, TextResourceContents
 
 from batonworks.hub.results.shape import (
-    is_condensable, parse_page_args, redact_tool_result, with_condensed_meta,
+    is_condensable, parse_page_args, redact_tool_result, with_condensed_meta, without_bare_envelope,
 )
 
 _SCHEMA: dict[str, Any] = {"type": "object", "properties": {"n": {"type": "integer"}}}
@@ -42,6 +42,27 @@ class IsCondensableTest(unittest.TestCase):
 
     def test_error_result_is_not_condensable(self) -> None:
         self.assertFalse(is_condensable(None, _text_result(is_error=True)))
+
+
+class WithoutBareEnvelopeTest(unittest.TestCase):
+    BARE = {"schema": "batonworks.result/v1", "status": "ok"}
+
+    def test_an_envelope_without_data_gives_way_to_the_text(self) -> None:
+        shaped = without_bare_envelope(None, _text_result("45 columns", structured_content=self.BARE))
+        self.assertIsNone(shaped.structured_content, "Claude Code shows the model only structuredContent when present")
+        self.assertEqual(shaped.content[0].text, "45 columns")
+
+    def test_every_other_result_is_unchanged(self) -> None:
+        cases = {
+            "data": (None, _text_result(structured_content={**self.BARE, "data": {"rows": []}})),
+            "own shape": (None, _text_result(structured_content={"n": 1})),
+            "output schema": (_SCHEMA, _text_result(structured_content=self.BARE)),
+            "no text": (None, _text_result(" ", structured_content=self.BARE)),
+            "plain": (None, _text_result()),
+        }
+        for label, (schema, result) in cases.items():
+            with self.subTest(label):
+                self.assertIs(without_bare_envelope(schema, result), result)
 
 
 class WithCondensedMetaTest(unittest.TestCase):

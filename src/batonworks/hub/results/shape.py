@@ -24,6 +24,16 @@ def is_condensable(output_schema: Mapping[str, Any] | None, result: CallToolResu
     return not result.is_error
 
 
+def without_bare_envelope(output_schema: Mapping[str, Any] | None, result: CallToolResult) -> CallToolResult:
+    """`result` without an envelope that has no `data`, when its text holds the answer. Some clients (Claude Code) show
+    the model only `structuredContent` when there is one, so the model would read `status: ok` and never the answer."""
+    envelope = result.structured_content
+    has_text = any(isinstance(block, TextContent) and block.text.strip() for block in result.content)
+    if output_schema or not has_text or not is_envelope(envelope) or "data" in envelope:
+        return result
+    return result.model_copy(update={"structured_content": None})
+
+
 def with_condensed_meta(result: CallToolResult, result_id: str, kept: int, total: int) -> CallToolResult:
     """Mark a condensed result with its full-result ID and counts; the content is not changed (FR-002)."""
     marker = {"result_id": result_id, "kept": kept, "total": total}
