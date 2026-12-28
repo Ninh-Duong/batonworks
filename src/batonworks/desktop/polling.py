@@ -38,6 +38,7 @@ class PollingMixin:
             try:
                 kind, value = self.results.get_nowait()
             except queue.Empty:
+                self._draw_answer()
                 return
             if kind == "snapshot":
                 self._polling = False
@@ -61,6 +62,8 @@ class PollingMixin:
                 self._apply_processing(*value)
             elif kind == "bitnet_install":
                 self.refresh()
+            elif kind.startswith("chat_"):
+                self._chat_result(kind, value)
             elif kind.startswith("gate_"):
                 self._gate_result(kind, value)
             else:

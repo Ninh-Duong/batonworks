@@ -74,5 +74,5 @@ class AppearanceMixin:
                  "card_opacity": look.card_opacity, "tint": look.tint, "glass_style": look.glass_style,
                  "compact": self.compact, "compact_pos": [position.x(), position.y()] if position else None,
                  "window_rect": list(rect.getRect()), "maximized": maximized,
-                 "account_targets": sorted(self.account_targets)}
+                 "account_targets": sorted(self.account_targets), "chat": self._chat_prefs()}
         prefs.save_prefs(self.prefs_path, {key: value for key, value in saved.items() if value is not None})

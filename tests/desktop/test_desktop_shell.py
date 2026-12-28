@@ -73,13 +73,13 @@ class ShellTest(unittest.TestCase):
 
     def visible_pages(self) -> list[str]:
         parts = {"overview": self.window.children_list.itemAt(0).widget(), "accounts": self.window.accounts_page,
-                 "settings": self.window.settings, "updates": self.window.update_card}
+                 "chat": self.window.chat_page, "settings": self.window.settings, "updates": self.window.update_card}
         return [name for name, widget in parts.items() if widget.isVisible()]
 
     def test_one_page_shows_at_every_size_also_after_new_data(self) -> None:
         for width in (400, 800, 1040):
             self.show(width)
-            for page, parts in (("settings", ["settings"]), ("accounts", ["accounts"]), ("overview", ["overview", "updates"])):
+            for page, parts in (("settings", ["settings"]), ("accounts", ["accounts"]), ("chat", ["chat"]), ("overview", ["overview", "updates"])):
                 with self.subTest(width=width, page=page):
                     self.window.nav.pages[page].click()
                     self.window.apply(running(ChildRow(f"mcp-{page}-{width}", "connected", "ok")))
@@ -120,7 +120,7 @@ class ShellTest(unittest.TestCase):
     def test_shortcuts_open_pages_and_full_screen(self) -> None:
         self.show()
         self.window.activateWindow()
-        for key, page in ((Qt.Key.Key_3, "settings"), (Qt.Key.Key_2, "accounts"), (Qt.Key.Key_1, "overview")):
+        for key, page in ((Qt.Key.Key_4, "settings"), (Qt.Key.Key_3, "accounts"), (Qt.Key.Key_2, "chat"), (Qt.Key.Key_1, "overview")):
             QTest.keyClick(self.window, key, Qt.KeyboardModifier.ControlModifier)
             self.assertEqual(self.window.page, page)
         QTest.keyClick(self.window, Qt.Key.Key_F11)

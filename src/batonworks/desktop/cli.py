@@ -10,6 +10,8 @@ from typing import Any
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QGuiApplication
 from . import accounts, prefs, screenshot, status, theme, update, win32
+from .chat_controller import ChatService
+from .hotkey import Hotkey
 from .i18n import LANGUAGES, Translator, system_language
 
 
@@ -48,6 +50,7 @@ def run_screenshots(args: argparse.Namespace) -> int:
         processing_stream=lambda _put, _stop: None,
         updater=update.Updater(screenshot.SAMPLE_CURRENT, lambda: None),
         accounts_store=screenshot.SampleAccounts(),
+        chat_service=screenshot.SampleChat(),
     )
     try:
         saved = screenshot.capture_all(window, Path(args.screenshot), args.states, args.lang, args.theme, args.size)
@@ -89,9 +92,13 @@ def main(argv: list[str] | None = None) -> int:
         updater=update.default_updater(),
         accounts_store=accounts.AccountStore(),
         account_targets=saved.get("account_targets", accounts.TARGETS),
+        chat_service=ChatService(),
+        chat_choice=saved.get("chat"),
     )
     window.restore_place(saved)
     window.show()
     window.restore_compact(saved, lambda x, y: QGuiApplication.screenAt(QPoint(x, y)) is not None)
     window.start()
+    hotkey = Hotkey(window.open_chat)
+    window.show_chat_hotkey(hotkey.active)
     return app.exec()

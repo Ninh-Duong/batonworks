@@ -26,6 +26,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 # cannot import settings.py, so the value is repeated here.
 DRAIN_WAIT_SECONDS = 40
 START_TIMEOUT_SECONDS = DRAIN_WAIT_SECONDS + 15
+KILL_TIMEOUT_SECONDS = 10
 START_SCRIPT = (
     "$ErrorActionPreference = 'Stop'; "
     f"$deadline = (Get-Date).AddSeconds({DRAIN_WAIT_SECONDS}); "
@@ -49,6 +50,20 @@ def start_hub(run: Callable[..., Any] = subprocess.run) -> None:
         raise OSError("The Hub task did not answer in time") from exc
     if result.returncode != 0:
         raise OSError("The Hub task is missing; run batonctl install")
+
+
+def kill_tree(process: Any) -> None:
+    """End a program the app started and everything that program started; never raises."""
+    if sys.platform == "win32":
+        try:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=KILL_TIMEOUT_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        process.kill()  # also when the tree kill failed, or off Windows
+    except OSError:
+        pass
 
 
 def open_file(path: str) -> None:

@@ -85,6 +85,9 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,batonworks Status}"
 [UninstallDelete]
 ; The app's own remembered look and mini-bar place; nothing of the Hub.
 Type: filesandordirs; Name: "{userappdata}\batonworks-status"
+; The Chat page's encrypted chats and working folder. The Hub updater's update.json beside them stays.
+Type: filesandordirs; Name: "{localappdata}\batonworks-status\chats"
+Type: filesandordirs; Name: "{localappdata}\batonworks-status\chat-work"
 
 [Code]
 const

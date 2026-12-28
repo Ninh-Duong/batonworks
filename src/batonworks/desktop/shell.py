@@ -16,8 +16,8 @@ from qfluentwidgets import FluentIcon, ScrollArea, TransparentTogglePushButton, 
 from . import theme
 from .widgets import Card
 
-PAGES = ("overview", "accounts", "settings")
-PAGE_ICONS = {"overview": FluentIcon.HOME, "accounts": FluentIcon.PEOPLE, "settings": FluentIcon.SETTING}
+PAGES = ("overview", "chat", "accounts", "settings")
+PAGE_ICONS = {"overview": FluentIcon.HOME, "chat": FluentIcon.CHAT, "accounts": FluentIcon.PEOPLE, "settings": FluentIcon.SETTING}
 _NAV_STYLE = f"NavButton {{ text-align: left; padding-left: {theme.SPACE_M + theme.GLYPH_COLUMN_WIDTH + theme.SPACE_M}px; }}"
 
 
@@ -140,6 +140,8 @@ class ShellMixin:
             self.load_tab(self.settings.tab)
         elif name == "accounts":
             self.load_accounts()
+        elif name == "chat":
+            self.load_chat()
 
     def show_tab(self, name: str) -> None:
         self.show_page("settings")
