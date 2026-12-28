@@ -97,11 +97,13 @@ class ScrollPage(ScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
+        body.setObjectName("page")
         self.row = QHBoxLayout(body)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(theme.SPACE_M)
         self.setWidget(body)
-        self.enableTransparentBackground()
+        # Not enableTransparentBackground(): its rule for the body also takes the fill of every card in it.
+        self.setStyleSheet("QScrollArea, QWidget#page { background: transparent; border: none; }")
         if card is not None:
             card.setMaximumWidth(theme.FORM_WIDTH)
             self.add_column(1000).insertWidget(0, card)

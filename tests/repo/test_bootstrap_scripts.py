@@ -677,9 +677,9 @@ class StreamedOutputTest(unittest.TestCase):
 
     def test_a_quiet_step_names_the_programs_it_started(self) -> None:
         output = run_batonctl(
-            "$p = Start-Process -FilePath cmd.exe -ArgumentList '/c ping -n 8 127.0.0.1 > nul' -PassThru -WindowStyle Hidden; "
-            "Start-Sleep -Seconds 2; 'WAIT=' + (Get-WaitingOn -ProcessId $p.Id); "
-            "'NONE=' + (Get-WaitingOn -ProcessId 999999) + '|'; Stop-Process -Id $p.Id -Force"
+            "$p = Start-Process -FilePath cmd.exe -ArgumentList '/c ping -n 60 127.0.0.1 > nul' -PassThru -WindowStyle Hidden; "
+            "do { Start-Sleep -Milliseconds 300; $names = Get-WaitingOn -ProcessId $p.Id } until ($names -match 'ping' -or $p.HasExited); "
+            "'WAIT=' + $names; 'NONE=' + (Get-WaitingOn -ProcessId 999999) + '|'; Stop-ProcessTree -ProcessId $p.Id"
         )
         self.assertIn("running:", value_of(output, "WAIT"))
         self.assertIn("ping", value_of(output, "WAIT").lower())

@@ -1,6 +1,7 @@
 """Desktop window tests: Status window (StatusWindow, its default actions, and the Fluent widgets)."""
 from __future__ import annotations
 
+import itertools
 import tempfile
 import threading
 import time
@@ -15,6 +16,12 @@ from unittest.mock import MagicMock, patch
 from batonworks.desktop import i18n, prefs, status, theme
 from batonworks.desktop.status import ChildRow, HubSnapshot
 from tests.helpers.window import QApplication, Qt, QTest, app, mini, screenshot, system, widgets, HyperlinkButton, PrimaryPushButton, ToolButton, QT_MISSING, qt_app, running, assert_rows_fit, texts, checked, pick, enabled, WindowFakeStore
+
+if QT_MISSING is None:
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor
+
+    from batonworks.desktop.shell import PAGES
 
 
 def setUpModule() -> None:
@@ -337,6 +344,22 @@ class StatusWindowTest(unittest.TestCase):
         self.assertEqual(self.window.styleSheet(), theme.stylesheet(theme.Appearance(), glass_active=True))
         self.assertTrue(self.window.appearance_page.opacity.isEnabled())
         self.assertTrue(self.window.appearance_page.unavailable.isHidden())
+
+    def test_cards_are_filled_on_every_page_and_the_window_too_without_glass(self) -> None:
+        """The colors that are drawn, not only what the stylesheet says."""
+        self.window.show()
+        for name, glass, page in itertools.product(theme.THEMES, (False, True), PAGES):
+            with self.subTest(theme=name, glass=glass, page=page):
+                self.glass, palette = glass, theme.PALETTES[name]
+                self.window.appearance = theme.Appearance(theme=name, glass=glass, card_opacity=100)
+                self.window.apply_theme()
+                self.window.show_page(page)
+                QApplication.processEvents()
+                drawn = self.window.grab().toImage()
+                self.assertEqual(drawn.pixelColor(2, 2), QColor(0, 0, 0, 0) if glass else QColor(palette["canvas"]))
+                for card in (card for card in self.window.findChildren(widgets.Card) if card.isVisible()):
+                    inside = card.mapTo(self.window, QPoint(theme.CARD_RADIUS, theme.CARD_RADIUS))
+                    self.assertEqual(drawn.pixelColor(inside).name(), palette["canvas" if card.property("solid") else "surface"])
 
     def test_sliders_change_the_glass_live_and_are_saved_once(self) -> None:
         self.glass = True

@@ -29,7 +29,7 @@ _FORBIDDEN = re.compile(r"danger|bypass|yolo|bash|shell", re.IGNORECASE)
 
 class FakeCliTestCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows lets go of a killed program's folder late
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.worktree = self.root / "worktree"

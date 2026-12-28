@@ -201,6 +201,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, ChatMixin, Gate
         if sys.platform == "win32":
             # Lets the acrylic backdrop show through wherever the stylesheet paints nothing.
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            # That also keeps the window from painting its own background, and without the glass it would be black.
+            self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, False)
 
     # Layout
 
