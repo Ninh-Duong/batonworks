@@ -192,6 +192,8 @@ class PolicySettings:
     # Execution profile confirmation: "always" confirms per-client execution mode and models on new plans; "off" uses profile defaults.
     confirm_execution: str = "always"
     confirm_token_seconds: float = 600.0
+    # A write the Chat page of batonworks Status asked for waits this long for the user, and an approval is usable this long.
+    write_approval_seconds: float = 600.0
     # An identical call that already succeeded is refused, unless this many seconds have passed (0: always refused).
     repeat_after_seconds: float = 0.0
     # Connection checks: allowed only after a failed call, or when the plan says the user asked for checks.

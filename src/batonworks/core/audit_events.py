@@ -18,6 +18,9 @@ TOOL_PINS_ACCEPTED = "tool.pins.accepted"
 # An agent of a run opened or closed its in-process session on the hub; both carry `run_id` and `agent`.
 INTERNAL_SESSION_OPENED = "internal.session.opened"
 INTERNAL_SESSION_CLOSED = "internal.session.closed"
+# A chat in batonworks Status asked for a write, and the user approved or rejected it: `tool`, `server`, never arguments.
+WRITE_APPROVAL_REQUESTED = "write.approval.requested"
+WRITE_APPROVAL_DECIDED = "write.approval.decided"
 # A pipeline run changed state (flow/engine.py): `run_id`, `from_state`, `to_state`, and `partial` or `failed` when it set them.
 FLOW_RUN_STATE = "flow.run.state"
 # The user decided a gate of a write run (through Status or the CLI): `run_id`, `gate` and `approved`.

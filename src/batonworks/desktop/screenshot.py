@@ -17,8 +17,10 @@ from collections.abc import Callable
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from . import accounts, theme, win32
-from .hub_api import AccessGroup, HubSettings, ServerSwitch
+from . import accounts, chat_agents, theme, win32
+from .chat_agents import ChatAgent, Limit, Model
+from .chat_store import Conversation, Message
+from .hub_api import AccessGroup, HubSettings, ServerSwitch, WriteRequest
 from .status import ChildRow, HubSnapshot
 from .update import Release
 from .usage import UsageBoard
@@ -60,7 +62,9 @@ UPDATE_STATES = ("update",)
 SETTINGS_TABS = {"settings": "appearance", "settings-hub": "hub", "settings-mcps": "mcps", "settings-config": "config"}
 # `compact` shows the `ui` sample as the pinned mini bar.
 # `accounts` shows the running sample with the Accounts card open.
-STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", "compact")
+# `chat` shows an answer, `chat-approval` a write that waits for the user, and `chat-new` the page before a question.
+CHAT_STATES = ("chat", "chat-approval", "chat-new")
+STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", *CHAT_STATES, "compact")
 _ON = {"dev": True, "stg": True, "prod": True}
 _LOGS_ACCESS = (AccessGroup("read", {**_ON, "prod": False}), AccessGroup("export", _ON), AccessGroup("execute", None))
 _JIRA_ACCESS = (AccessGroup("read", {"all": True}), AccessGroup("sync", {"all": True}))
@@ -123,6 +127,41 @@ class SampleAccounts:
 
     def switch(self, agent_id: str, name: str, _targets: object) -> accounts.SwitchResult:
         return accounts.SwitchResult(agent_id, name, SAMPLE_ACCOUNTS, ())
+
+
+SAMPLE_WRITE = WriteRequest("sample", "jira__sync_ticket", "mcp-jira-sync", {"issue_key": "ABC-123", "env": "dev"})
+_SAMPLE_MESSAGES = (
+    Message("user", "How many columns does the orders table have in dev?"),
+    Message("agent", "**14 columns.** The first ones are:\n\n| Column | Type |\n|---|---|\n| `order_id` | int |\n| `status` | varchar(20) |\n\n"
+            "Source: `sql__describe_table`, dev.", ["hub__plan (dev)", "sql__describe_table (dev)"], "31.2k in · 214 out · 12 s"),
+)
+
+
+class SampleChat:
+    """Fixed agents and one conversation for screenshots; it starts no program and saves nothing."""
+
+    def agents(self) -> tuple[ChatAgent, ...]:
+        return (ChatAgent(chat_agents.CLAUDE, "Claude Code", Path("sample")), ChatAgent(chat_agents.CODEX, "Codex", Path("sample")))
+
+    def models(self, _agent: ChatAgent) -> tuple[Model, ...]:
+        return (Model("sonnet", "Sonnet", ("low", "medium", "high")),)
+
+    @property
+    def store(self) -> SampleChat:
+        return self
+
+    def load_all(self) -> list[Conversation]:
+        return []
+
+
+def _show_chat(window: Any, state: str) -> None:
+    window.show_page("chat")
+    window.process_results()
+    messages = [] if state == "chat-new" else list(_SAMPLE_MESSAGES)
+    window.chat_limits["claude:default"] = (Limit(300, 0.32), Limit(10080, 0.12))
+    window.open_conversation(Conversation("claude:default", "sonnet", "low", input_tokens=31200, output_tokens=214, messages=messages))
+    window.chat_approvals = (SAMPLE_WRITE,) if state == "chat-approval" else ()
+    window.render()
 
 
 def window_image(window: Any, screen_capture: bool | None = None) -> QImage:
@@ -191,6 +230,8 @@ def capture_all(
                 _show_settings(window, SETTINGS_TABS.get(state))
                 if state == "accounts":
                     window.show_page("accounts")
+                elif state in CHAT_STATES:
+                    _show_chat(window, state)
                 settle(window)
                 path = directory / f"{state}-{language}-{theme_name}-{size}.png"
                 capture(window, path)

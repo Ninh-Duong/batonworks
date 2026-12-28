@@ -9,5 +9,7 @@
   "TOOL_ARGUMENTS_INVALID": "tool.arguments.invalid",
   "TOOL_DEFINITION_CHANGED": "tool.definition.changed",
   "TOOL_DESCRIPTION_SUSPICIOUS": "tool.description.suspicious",
-  "TOOL_PINS_ACCEPTED": "tool.pins.accepted"
+  "TOOL_PINS_ACCEPTED": "tool.pins.accepted",
+  "WRITE_APPROVAL_DECIDED": "write.approval.decided",
+  "WRITE_APPROVAL_REQUESTED": "write.approval.requested"
 }

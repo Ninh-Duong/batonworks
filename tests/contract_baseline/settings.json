@@ -78,6 +78,7 @@
   "policy.workflow_lock_timeout_seconds": 180.0,
   "policy.workflow_max_limit": 50,
   "policy.workflow_max_receipts": 128,
+  "policy.write_approval_seconds": 600.0,
   "protocol.list_changed_debounce_seconds": 1.0,
   "protocol.progress_heartbeat_seconds": 5.0,
   "protocol.tool_exposure": "all",

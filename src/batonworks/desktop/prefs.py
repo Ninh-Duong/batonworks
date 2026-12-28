@@ -1,5 +1,5 @@
 """The app's remembered choices in its own `%APPDATA%/batonworks-status/desktop.json`: look, language, the window's place, the mini bar,
-and which targets an account switch changes.
+which targets an account switch changes, and what the last chat used.
 
 No secrets, and nothing of the Hub: the app keeps its own file outside the Hub's checkout.
 """
@@ -42,6 +42,9 @@ _RULES: dict[str, Callable[[object], bool]] = {
     "maximized": lambda value: isinstance(value, bool),
     "account_targets": lambda value: isinstance(value, list) and all(item in TARGETS for item in value)
     and len(set(value)) == len(value),
+    # The Chat page's last agent, model, effort, and plan mode.
+    "chat": lambda value: isinstance(value, dict) and set(value) <= {"agent", "model", "effort", "mode"}
+    and all(isinstance(item, str) for item in value.values()),
 }
 
 

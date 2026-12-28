@@ -45,6 +45,9 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | POST | `/dashboard/api/update/check` | admin token only | Start asynchronous update discovery; returns update state |
 | POST | `/dashboard/api/update` | admin token only | Start the full update; 409 while another update is running |
 | POST | `/dashboard/api/update/retry` | admin token only | `{"components": [id, ...]}`: retry failed components from the latest run |
+| POST | `/dashboard/api/chat/mode` | admin token only | `{"mode": "auto"\|"plan", "new_question": bool}`: how the Hub plans for the Chat page, until the Hub stops; a new question drops every older write request and approval |
+| GET | `/dashboard/api/chat/approvals` | admin token only | Writes that wait for the user: `{"approvals": [{id, tool, server, arguments}]}` |
+| POST | `/dashboard/api/chat/approvals/{request_id}` | admin token only | `{"action": "approve"\|"reject"}`; 409 when it was decided or expired |
 | GET | `/dashboard/api/activity` | admin token | Activity UI only: one day's calls (`date`, `limit`, `offset`, filters) |
 | GET | `/dashboard/api/activity/stream` | admin token | Activity UI only: live call events (server-sent events, keep-alive every 15 s) |
 

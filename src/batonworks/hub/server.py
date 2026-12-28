@@ -57,6 +57,7 @@ from .results.full_results import FullResultStore
 from .planning import confirm as plan_confirm, policy
 from .planning.playbooks import Playbook, load_playbooks
 from .planning.policy import PLAN_TOOL, CallFacts, PlanBook
+from .planning.write_approvals import WriteApprovals
 from ..core.projects import ProjectConfig
 from .results.cache import ResultCache
 from .schema_rewrite import validate_args
@@ -170,6 +171,8 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, AccessMixin, PinScreeningMi
         )
         self.confirm_tokens = plan_confirm.ConfirmTokens(settings.policy.confirm_token_seconds)
         self.confirm_modes = plan_confirm.SessionModes()
+        self.write_approvals = WriteApprovals(settings.policy.write_approval_seconds)
+        self.chat_mode: str | None = None  # the plan mode the user chose on the Chat page of batonworks Status
         self.playbooks: Mapping[str, Playbook] = load_playbooks() if playbooks is None else playbooks
         self.projects: Mapping[str, ProjectConfig] = projects or {}
         self.client_profiles: ClientProfileCatalog = (
@@ -394,9 +397,12 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, AccessMixin, PinScreeningMi
     async def call_tool(self, ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
         request_id = str(ctx.request_id) if ctx.request_id is not None else "unknown"
         client_name = "unknown"
+        facts = self._call_facts.get(params.name)
         if self.observers:
             self.notify_client(ctx)
             client_name = request_client_name(ctx)
+        elif facts is not None and not facts.read_only:
+            client_name = request_client_name(ctx)  # a write from the Chat page waits for the user
         arguments = params.arguments or {}
         if params.name == "hub__status":
             return self._hub_status(request_id)
@@ -463,6 +469,10 @@ class HubRuntime(ChildLifecycleMixin, ProtocolMixin, AccessMixin, PinScreeningMi
             violation = policy.check(plan, facts, arguments, self._health_tools, plan_id)
         if violation is not None and mode == "enforce":
             return self._policy_denied(name, request_id, violation)
+        if facts is not None and not facts.read_only:
+            waiting = self.write_refusal(name, facts.server_id, arguments, request_id, client_name)
+            if waiting is not None:
+                return waiting
         policy.reserve(plan, name, arguments)
         result = await self._run_recorded(
             plan, name, arguments,
@@ -755,6 +765,7 @@ def provider_tools(providers: Sequence[ToolProvider]) -> tuple[tuple[Tool, ...],
 def create_mcp_server(runtime: HubRuntime, providers: Sequence[ToolProvider] = ()) -> Server:
     # Provider tools are static: build them and their owners once, not on every request.
     extra_tools, owners = provider_tools(providers)
+    writers = {tool.name for tool in extra_tools if not is_read_only_tool(tool)}
 
     async def list_tools(ctx: ServerRequestContext, params: PaginatedRequestParams | None) -> ListToolsResult:
         result = await runtime.list_tools(ctx, params)
@@ -767,6 +778,11 @@ def create_mcp_server(runtime: HubRuntime, providers: Sequence[ToolProvider] = (
         if owner is not None:
             runtime.notify_client(ctx)
             request_id = str(ctx.request_id) if ctx.request_id is not None else "unknown"
+            if params.name in writers:
+                waiting = runtime.write_refusal(
+                    params.name, "batonworks", params.arguments or {}, request_id, request_client_name(ctx))
+                if waiting is not None:
+                    return waiting
             return await runtime.audited(params.name, request_id, lambda: owner.call_tool(params.name, params.arguments or {}))
         return await runtime.call_tool(ctx, params)
 

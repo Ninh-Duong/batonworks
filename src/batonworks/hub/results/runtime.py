@@ -18,7 +18,7 @@ from ...core.child_protocol import FETCH_TOOL, envelope_summary, normalize_resul
 from ...core.extensions import processing_step
 from .condense import cut_end
 from .full_results import CHILD_PAGE_PREFIX
-from .shape import is_condensable, parse_page_args, result_error_summary, with_condensed_meta
+from .shape import is_condensable, parse_page_args, result_error_summary, with_condensed_meta, without_bare_envelope
 
 
 class ResultsMixin:
@@ -74,7 +74,7 @@ class ResultsMixin:
 
     def _shape_child_result(self, name: str, result: CallToolResult) -> CallToolResult:
         """Add the result's envelope summary (`_meta[RESULT_META_KEY]`: status, error kind, evidence IDs, page; never
-        data) and, for a cut result of a compliant child, the ID of its next page."""
+        data) and, for a cut result of a compliant child, the ID of its next page. An envelope without data is left out."""
         route = self.routes.get(name)
         if route is None:
             return result
@@ -85,7 +85,8 @@ class ResultsMixin:
         if next_id is not None:
             summary["result_id"] = next_id
             content.append(TextContent(type="text", text=f"[More: {FULL_RESULT_TOOL} result_id=\"{next_id}\" gives the next page.]"))
-        return result.model_copy(update={"meta": {**(result.meta or {}), RESULT_META_KEY: summary}, "content": content})
+        shaped = result.model_copy(update={"meta": {**(result.meta or {}), RESULT_META_KEY: summary}, "content": content})
+        return without_bare_envelope(self._output_schema(name), shaped)
 
     def _full_result_answer(self, arguments: dict[str, Any]) -> CallToolResult:
         ids = _extract_result_ids(arguments)

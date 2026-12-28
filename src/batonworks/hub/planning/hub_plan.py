@@ -18,7 +18,9 @@ from mcp.types import (
 from ...core.client_profiles import (
     ClientProfile, SessionExecution, default_session_execution, resolve_client_profile, validate_session_execution,
 )
-from ...core.audit_events import INTERNAL_SESSION_CLOSED, INTERNAL_SESSION_OPENED
+from ...core.audit_events import (
+    INTERNAL_SESSION_CLOSED, INTERNAL_SESSION_OPENED, WRITE_APPROVAL_DECIDED, WRITE_APPROVAL_REQUESTED,
+)
 from ...core.extensions import PlanContext, PlanHints
 from ...core.hub_client import InternalSession
 from ...core.extensions import processing_step
@@ -26,6 +28,7 @@ from .merge import merge_plan_arguments
 from . import confirm as plan_confirm, policy
 from .plan_store import write_snapshot
 from .policy import PLAN_TOOL, CallFacts, PlanCatalog, PolicyRefused, Violation
+from .write_approvals import CHAT_CLIENT
 from ...core.rule_files import child_contract
 from ..results.runtime import FULL_RESULT_TOOL, error_result
 from ..results.shape import result_error_summary, result_succeeded
@@ -212,10 +215,42 @@ class PlanningMixin:
         """The session's mode question, then playbook and execution confirmation; returns the arguments to plan with."""
         if internal:
             return None, None, False, arguments
+        chat_mode = self.chat_mode if client_name == CHAT_CLIENT else None
+        if chat_mode is not None:
+            # The user answered on the Chat page; what the agent says about it does not count.
+            self.confirm_modes.set(session, chat_mode)
+            arguments = {key: value for key, value in arguments.items() if key != plan_confirm.MODE_ARG}
         gate, arguments, mode = self._session_mode_gate(arguments, fields, session)
         if gate is not None:
             return gate, None, False, arguments
-        return (*self._confirm_and_execution(arguments, fields, client_name, mode), arguments)
+        return (*self._confirm_and_execution(arguments, fields, client_name, mode or chat_mode), arguments)
+
+    def write_refusal(
+        self, tool: str, server: str, arguments: dict[str, Any], request_id: str, client_name: str,
+    ) -> CallToolResult | None:
+        """The refusal of a chat's write the user has not approved; None for any other client or an approved call."""
+        if client_name != CHAT_CLIENT:
+            return None
+        arguments = policy.split_plan_id(arguments)[1]
+        route = self.routes.get(tool)
+        denied = self._access_denied(route, arguments, request_id) if route is not None else None
+        if denied is not None:
+            return denied  # the user is never asked for a call that an access switch would refuse anyway
+        waiting = len(self.write_approvals.pending())
+        reason = self.write_approvals.refusal(tool, server, arguments)
+        if reason is None:
+            return None
+        if len(self.write_approvals.pending()) > waiting:
+            self.audit.write(WRITE_APPROVAL_REQUESTED, request_id=request_id, server=server, tool=tool)
+        return error_result(reason)
+
+    def decide_write(self, request_id: str, approve: bool) -> bool:
+        """The user's decision on a waiting write, from batonworks Status; False when it no longer waits."""
+        request = self.write_approvals.decide(request_id, approve)
+        if request is None:
+            return False
+        self.audit.write(WRITE_APPROVAL_DECIDED, server=request.server, tool=request.tool, approved=approve)
+        return True
 
     def _session_mode_gate(
         self, arguments: dict[str, Any], fields: dict[str, Any], session: Any,
@@ -264,7 +299,7 @@ class PlanningMixin:
         auto = mode == plan_confirm.AUTO_MODE
         confirm_exec = not continuing and not auto and self.settings.policy.confirm_execution == "always"
         setting = self.settings.policy.confirm_playbook
-        if setting == "session":
+        if setting == "session" or auto:  # auto also comes from the Chat page, whatever the setting
             setting = "always" if not auto else "off" if arguments.get("playbook") or arguments.get("servers") else "ambiguous"
         # A continuation keeps the playbook of the plan it continues, so it is never asked again.
         need_pb = valid_task and not continuing and plan_confirm.needs_confirmation(setting, task, self.playbooks)

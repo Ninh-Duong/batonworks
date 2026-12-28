@@ -8,6 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from .chat_api import ChatHandlers
 from .control import launch_batonctl
 from ..children.access_runtime import AccessMixin
 from ...core.extensions import DashboardExtension, status_flags
@@ -54,6 +55,7 @@ class DashboardHandlers:
             Route("/dashboard/api/security/pins/accept", self.accept_pins, methods=["POST"]),
             *self.settings.routes(),
             *self.updates.routes(),
+            *ChatHandlers(self.runtime).routes(),
         ]
 
     def status_payload(self) -> dict[str, Any]:

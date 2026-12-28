@@ -32,6 +32,28 @@
   },
   {
     "methods": [
+      "GET",
+      "HEAD"
+    ],
+    "name": "list_approvals",
+    "path": "/dashboard/api/chat/approvals"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
+    "name": "decide",
+    "path": "/dashboard/api/chat/approvals/{request_id:str}"
+  },
+  {
+    "methods": [
+      "POST"
+    ],
+    "name": "set_mode",
+    "path": "/dashboard/api/chat/mode"
+  },
+  {
+    "methods": [
       "POST"
     ],
     "name": "service_control",

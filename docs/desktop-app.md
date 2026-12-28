@@ -1,14 +1,15 @@
 # Desktop status app
 
-A resizable frosted-glass window (Qt), installed on its own with `batonworks-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/batonworks/desktop/LICENSE](../src/batonworks/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. Its Accounts page switches which AI agent account the VS Code extension and new terminals use; that is the only change it makes outside its own files and the Hub ([AI agent accounts](#ai-agent-accounts)). It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings page holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
+A resizable frosted-glass window (Qt), installed on its own with `batonworks-status-setup-<version>.exe`. The app and its installer are GPL-3.0-only, because the app uses PySide6-Fluent-Widgets (GPL-3.0); the Hub stays MIT. See [src/batonworks/desktop/LICENSE](../src/batonworks/desktop/LICENSE) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It reads Hub state over HTTP and reads its own preferences and the sanitized update state file under user app data. Its Accounts page switches which AI agent account the VS Code extension and new terminals use; that is the only change it makes outside its own files and the Hub ([AI agent accounts](#ai-agent-accounts)). Its Chat page answers questions through the Hub with the AI agents already signed in on the PC ([Chat](#chat)). It shows whether the Hub and child MCPs are working, and, when enabled, which AI clients use them. Its Settings page holds the Hub's everyday options. It checks for updates on launch and every hour and offers **Check updates** and **Update** actions ([Updates](#updates), [versioning.md](versioning.md)). This file is the reference for the app. Any change to the app follows it, and a change to the app's behavior or design updates it.
 
 ## Purpose and scope
 
 - **Status.** The window shows the Hub state, the Hub mode (fast or activity UI), one row per child MCP, and, with the activity UI, the live AI clients plus those active in the last 30 minutes. With the activity UI, a child in use gets a short line saying which AI client is using it now, or used it in the last 2 minutes, and each AI client row shows the children it uses (see [Child usage line](#child-usage-line)).
 - **Main action.** **Start Hub** runs `batonctl start` in the background, without a window. The ⟳ button beside the Child MCPs count polls at once.
 - **Mini bar (⤡).** **Mini bar** in the side rail (⤡ in the Hub card of a narrow window) shrinks the app to a one-line bar that stays above other windows: one dot per child (blue `◉` while an AI client calls it), the connected count, and the AI-client count; while the Hub is not running, the Hub's dot and state word instead. Drag it anywhere; its last button brings the full window back, with the size, the maximized state and the page it had. When Claude Code profiles exist, a small `C: <profile>` button shows the one in use and opens a menu that switches it ([AI agent accounts](#ai-agent-accounts)). The app reopens in the mode, at the place and with the size it was left (see [Design keywords](#design-keywords)).
-- **Accounts (👤).** The **AI accounts** page (Ctrl+2) shows the signed-in profiles of each AI agent (Claude Code, Codex), which profile the VS Code extension and new terminals use, and a **Switch** button. It works while the Hub is stopped. See [AI agent accounts](#ai-agent-accounts).
-- **Settings (⚙).** The **Settings** page (Ctrl+3) has four tabs:
+- **Chat (💬).** The **Chat** page (Ctrl+2, or Ctrl+Alt+B from any program) asks Claude Code, Codex or Antigravity one question at a time. The agent uses the Hub's tools only. See [Chat](#chat).
+- **Accounts (👤).** The **AI accounts** page (Ctrl+3) shows the signed-in profiles of each AI agent (Claude Code, Codex), which profile the VS Code extension and new terminals use, and a **Switch** button. It works while the Hub is stopped. See [AI agent accounts](#ai-agent-accounts).
+- **Settings (⚙).** The **Settings** page (Ctrl+4) has four tabs:
   - **Appearance:** theme (Light/Dark), language (EN/VI), frosted glass on or off, card opacity (0–100 %), and background tint (0–90 %). These are remembered in the app's own `%APPDATA%\batonworks-status\desktop.json`. **Reset to defaults** turns glass on and restores the theme's tuned opacity and tint, keeping the theme and language. Without a saved choice, the app follows the Windows app theme and display language.
   - **Hub:**
     - Start, Restart, and Stop the Hub (`batonctl start`, `restart`, `stop`).
@@ -26,7 +27,7 @@ A resizable frosted-glass window (Qt), installed on its own with `batonworks-sta
   - Either button first shows what will happen, in plain words, and sends nothing until the user clicks the confirmation: approving a plan means the Writer starts changing code in an isolated copy of the repository; approving a diff means the branch is pushed and a pull request link is shown; rejecting means nothing more is written. Enter never presses a button.
   - The decision (`POST /dashboard/api/runs/{run_id}/gates/{gate}` with `{"action", "digest"}` and the header `X-Batonworks-Channel: status-app`) carries the digest that came with the pages the user read. If the digest changes between pages, the dialog clears the text, says so, and reads again from the first page instead of deciding.
   - An error from the Hub (already decided, expired; HTTP 400, 404, 409 with `{"error": "<sentence>"}`) shows as that plain sentence, the dialog accepts no further decision, and the list is read again. Without a sentence the dialog says `desktop.gates.error.page` or `desktop.gates.error.decision`.
-- **Not in scope.** Full job timelines, logs, tool allowlists, cache times, and every secret stay outside the desktop app. There is no browser interface for job review. The app never shows tool arguments, results, tokens, or file paths.
+- **Not in scope.** Full job timelines, logs, tool allowlists, cache times, and every secret stay outside the desktop app. There is no browser interface for job review. The app never shows tool arguments, results, tokens, or file paths, except on the Chat page: the answers there, the count of LLM tokens used, and the arguments of a write that waits for the user. The Chat page edits no file, runs no command, takes no attachment, and holds one chat at a time.
 
 ## Install, run, disable
 
@@ -40,7 +41,7 @@ A resizable frosted-glass window (Qt), installed on its own with `batonworks-sta
 | Turn the Hub's start at sign-in off / on | Settings → Hub → **Start Hub at sign-in**, or `.\scripts\batonctl.ps1 autostart -Target hub -State off` / `on` |
 | Update | Use **Check updates** or **Update** in the installed app. It updates enabled child MCPs, the Hub, and the app release when available. How versions and upgrades work: [versioning.md](versioning.md). |
 | Run the downloaded installer again (same or older version) | It does not downgrade or reinstall the app; use `Setup.cmd` to refresh to a newer stable Release. |
-| Uninstall | Run the setup again and choose **Uninstall**, or Windows Settings → Apps → **batonworks Status**. It removes the app, its shortcuts, its sign-in entry, and its remembered look; the Hub and its MCPs are not touched. |
+| Uninstall | Run the setup again and choose **Uninstall**, or Windows Settings → Apps → **batonworks Status**. It removes the app, its shortcuts, its sign-in entry, its remembered look, and its saved chats; the Hub and its MCPs are not touched. |
 | Save review screenshots of every state | `uv run python -m batonworks.desktop --screenshot <folder>` (see [Screenshot review](#screenshot-review)) |
 
 - The installer puts the app in `%LOCALAPPDATA%\Programs\batonworks Status` and writes `HKCU\Software\batonworks-status\InstallPath`, which `batonctl app` uses. Without an installed app, `batonctl app` runs the source copy with the venv's `pythonw.exe`.
@@ -153,6 +154,26 @@ A developer with several Claude Code or Codex accounts keeps one folder per acco
 - **Mini bar.** The `C: <profile>` button switches the Claude Code profile from a menu, with the same targets.
 - **Threads.** Reading and switching run on a worker thread (`accounts` and `account_switched` queue kinds); the store touches only the user's machine, so the card never waits for the Hub. `StatusWindow` takes the store as `accounts_store`; without one (tests) the card shows no profile, and the screenshot mode passes fixed sample profiles.
 
+## Chat
+
+The page starts the agent's own command-line program, which signs in by itself; the app never opens a sign-in file and drops API keys from the program's environment, so an answer uses the user's own plan.
+
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Program | the newest VS Code extension, else `claude` on `PATH` | the newest VS Code extension, else `codex` on `PATH` | `agy` on `PATH` |
+| Models and efforts | the aliases `sonnet`, `haiku`, `opus`, `fable` | `codex debug models` | `agy models` |
+| Limits used | sent with each answer | `codex app-server`, after each answer | `agy usage --json`, after each answer |
+
+- **Agent, model, effort.** Every signed-in profile is a choice. A chat stays with its agent and profile, because the agent holds the session; the model and effort may change with each question. The first effort (the fastest) is the default. The last choice is remembered in `desktop.json`.
+- **One turn, one process.** The question goes in on stdin, never on the command line, and the next turn resumes the agent's session. **Stop** ends the program and all it started. A program that prints nothing for `IDLE_SECONDS` (300 s) is ended.
+- **Only the Hub's tools.** The program runs without its own shell, file, browser and web tools, and with one MCP server: `scripts/start.ps1 -Bridge -ClientName "batonworks Chat"`. The page needs a running Hub that is as new as the app.
+- **Auto plan.** On, the Hub accepts the agent's plan; off, the agent asks the user to confirm each plan. The app tells the Hub before every turn.
+- **Writes wait for the user.** The Hub refuses any tool that may write until the user has seen its tool, child, environment and arguments and pressed **Approve** ([Writes from the Chat page](usage-policy.md#writes-from-the-chat-page)). When nothing waits any more, the app tells the agent what was approved, and it repeats the call. The next question, in any chat, ends every older request and approval.
+- **Answers are text from outside.** Markdown is shown without HTML; no image or file is loaded, and no link opens.
+- **Usage.** The footer shows the limits the agent reports and the tokens of this chat; each answer has its own tokens and time. An agent that reports no limits is shown as such, never estimated.
+- **History.** Each chat is one file, encrypted for the Windows user (DPAPI), in `%LOCALAPPDATA%\batonworks-status\chats`. The history menu opens a chat, deletes it, or deletes all, after a confirmation. The agent's program keeps its own copy of a session in its own folder, which the app never deletes. What the agent reads goes to its provider, as in an IDE.
+- **The key.** Ctrl+Alt+B opens the page with the cursor in the question box, from the mini bar too, while the app runs. When another program holds the key, the page says so.
+
 ## Architecture
 
 The app is a client of the shared HTTP service. **It imports nothing from `batonworks` outside `batonworks.desktop`** (`tests/desktop/test_desktop_client.py` checks every import), so the installed bundle holds only the app and Qt, and the app cannot reach a Hub module or file. Core modules never import it. The view uses Qt (`PySide6-Essentials`: QtCore, QtGui, QtWidgets only).
@@ -166,6 +187,7 @@ What the app may touch:
 | Start Hub | `Start-ScheduledTask batonworks` (`system.start_hub`): the Hub's own task, exactly as at sign-in. A stopping Hub closes its port at once but its task runs on while it drains, and the task ignores a new run until then; so the start first waits up to `DRAIN_WAIT_SECONDS` for that instance to end. |
 | Its sign-in entry, its remembered look | The user's Run key value `batonworks-status`, and `%APPDATA%\batonworks-status\desktop.json`. |
 | AI agent accounts | The names of the agent profile folders in the user's home and the presence of their sign-in file (never its content); the `CLAUDE_CONFIG_DIR` entry in the VS Code user `settings.json` (plus its one backup); the `CLAUDE_CONFIG_DIR` and `CODEX_HOME` values under `HKCU\Environment`. See [AI agent accounts](#ai-agent-accounts). |
+| The AI agents of the Chat page | Their own programs, started by `chat_runner.py` with the question on stdin; the working folder `chat-work` and the encrypted `chats` folder under `%LOCALAPPDATA%\batonworks-status`. See [Chat](#chat). |
 | A newer version of itself | Only the installed app, only `https://api.github.com` and this repository's Releases on `https://github.com`, with a connection of its own that never carries the Hub's token (`update.py`, see [Updates](#updates)). The installer is kept in `%TEMP%\batonworks-status-update` until it has run. |
 
 The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"version": 1, "url": "http://127.0.0.1:8765", "token": …, "root": …}`. The service writes it at every start (`service_config.write_connection_file`). Its `token` is the Hub's **admin token**, new at every start and stored nowhere else; the AI clients' token in `service.json` cannot reach the desktop API (see [security-and-logging.md](security-and-logging.md)). The file lives in the user's private app-data folder and is restricted to the user and SYSTEM. `BATONWORKS_CONNECTION_FILE` overrides the path; with `BATONWORKS_PRIVATE_DIR` set (tests) it is `connection.json` in that folder, so tests never replace the real one. Never open, print, or copy it.
@@ -189,6 +211,12 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/accounts.py` | Logic, no Qt. `Agent` (the agent table, `AGENTS`), `discover` (profiles by sign-in file presence), `name_for`, the in-place edit of JSON with comments (`parse_settings`, `write_vscode`, `read_vscode`), the user environment (`read_terminal`, `write_terminal`), and `AccountStore` (`read_states`, `switch`). |
 | `desktop/accounts_page.py` | `AccountsPage`, the content of the AI accounts card: the two target switches, ⟳, one `AgentSection` per agent, and the note. `active_text` and `active_profile` build the caption and the profile in use. |
 | `desktop/accounts_controller.py` | `AccountsMixin`: the worker read and switch, the remembered targets, and the mini bar button. |
+| `desktop/chat_agents.py` | Logic, no Qt. `available` (each installed agent, once per signed-in profile), `read_models` (models and efforts), `other_servers` (what Antigravity must not use), `read_limits`, and the environment an agent runs in. |
+| `desktop/chat_runner.py` | Logic, no Qt. The command line, stdin and working folder of each agent, `PARSERS` (each agent's JSON lines as `Event`s; an unknown line gives none), and `TurnProcess` (run, stop, idle limit). |
+| `desktop/chat_store.py` | Logic, no Qt. `Conversation`, `Message`, and `ChatStore`, the encrypted history. |
+| `desktop/chat_page.py` | `ChatPage`: the choices, `Transcript`, `ApprovalPanel`, and the question box. It shows a `ChatView` and reports through `ChatActions`. |
+| `desktop/chat_controller.py` | `ChatMixin`: the chat's state, the worker calls (`chat_*` queue kinds), and `ChatService`, the parts of the machine that tests replace. |
+| `desktop/hotkey.py` | `Hotkey`: Ctrl+Alt+B through `win32.register_chat_hotkey` and a Qt native event filter. |
 | `desktop/settings.py` | `SettingsPanel`, the Settings card (title, tab row, one visible page, restart notice), and `AppearancePage`. Pages report choices through callbacks and show the current ones through `sync`; `StatusWindow` applies and saves them. |
 | `desktop/hub_page.py` | `HubPage` (Hub control, Track AI clients, BitNet switch, the two sign-in switches) and `ChildrenPage` (one On/Off row per child, which opens its `AccessPanel`). Both show `desktop.settings.needsHub` while the Hub is not running. |
 | `desktop/access_panel.py` | `AccessPanel`: the access switches of one child, rebuilt only when its groups change. |
@@ -262,7 +290,7 @@ One page shows at a time, at every size; the Hub state, the navigation and the f
 | from 640 px | A side rail (`RAIL_WIDTH` 208 px) with the Hub card, the named pages, **Mini bar**, **Full screen**, and the footer; the page beside it. |
 | from `TWO_COLUMN_WIDTH` (1008 px) | The same, with the Overview in two columns. |
 
-- **Pages.** Overview (Child MCPs, Waiting for you, AI clients, Updates), AI accounts, Settings. Ctrl+1, Ctrl+2 and Ctrl+3 open them. Each scrolls on its own and keeps its place. Accounts and Settings are forms of at most `FORM_WIDTH` (640 px).
+- **Pages.** Overview (Child MCPs, Waiting for you, AI clients, Updates), Chat, AI accounts, Settings. Ctrl+1 to Ctrl+4 open them. Each scrolls on its own and keeps its place; Chat fills the page, and only its messages scroll. Accounts and Settings are forms of at most `FORM_WIDTH` (640 px).
 - **Size.** The smallest window is 400 x 420; a first start opens 1040 x 680 in the middle of the screen, or less on a smaller one. The place, the size and the maximized state are remembered; full screen is not. A place on a screen that is gone opens on one that exists (`shell.fit_rect`).
 - **Keyboard.** Every action works from the keyboard. A row that opens something (a child with an incomplete config) is reached with Tab, runs with Enter or Space, and shows a focus ring.
 - **Wheel.** Over a slider the wheel scrolls the page; it never changes the value.
@@ -375,9 +403,11 @@ AI clients: live clients come first, one row each in the `ok` tone, with `×N` f
 
 The app's own keys:
 - `desktop.settings.{open,title,theme,themeLight,themeDark,language,glass,glassStyle,frosted,clear,on,off,cardOpacity,tint,reset,glassUnavailable}`
-- `desktop.nav.{overview,waiting,accounts,miniBar}`, `desktop.fullScreen.{on,off}`
+- `desktop.nav.{overview,waiting,chat,accounts,miniBar}`, `desktop.fullScreen.{on,off}`
 - `desktop.compact.{on,off}`, `desktop.mini.{clients,dot,account,accountTip}`
 - `desktop.section.accounts`, `desktop.accounts.{intro,open,refresh,switch,other,unreadable,unavailable,mismatch,empty,noTargets,failed}`, `desktop.accounts.target.{vscode,terminal}`, `desktop.accounts.active.{vscode,terminal}`, `desktop.accounts.switched.{claude,codex}`, `desktop.accounts.error.{read,switch}`
+- `desktop.chat.{open,you,agent,ask,send,stop,new,history,delete,clear,agentTip,model,effort,effortItem,auto,autoTip,working,note,used,stopped,timedOut,failed,approved,noAgents,agentMissing,hubStopped,hotkeyTaken}`
+- `desktop.chat.history.empty`, `desktop.chat.delete.{text,yes,no}`, `desktop.chat.limits.{used,none,noneTip,reset}`, `desktop.chat.approval.title`, `desktop.chat.error.{hub,start,save,delete,agents,models,approvals,decided}`
 - `desktop.settings.{confirm,pending,restartNow,loading,needsHub}`, `desktop.settings.tab.{appearance,hub,mcps,config}`
 - `desktop.settings.config.{ready,readyRestart,missing,none,invalid,open,opened,note}`, `desktop.settings.config.disabled.{needsHub,readOnly}`
 - `desktop.error.configOpen.{hub,editor}`, `connection.configIncomplete`
@@ -420,7 +450,7 @@ Rules:
 ## Screenshot review
 
 ```powershell
-uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,settings,settings-hub,settings-mcps,settings-config,accounts,compact] [--lang en,vi] [--theme light,dark] [--size narrow,medium,wide]
+uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,settings,settings-hub,settings-mcps,settings-config,accounts,chat,chat-approval,chat-new,compact] [--lang en,vi] [--theme light,dark] [--size narrow,medium,wide]
 ```
 
 The command opens the window on top of other windows and renders fixed sample data for each listed state, language, theme, and size (`screenshot.SIZES`: one per layout). The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` state is the running sample with a newer version offered. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `accounts` state is the running sample with the AI accounts page open on sample profiles (`screenshot.SampleAccounts`, which never reads or writes the machine). The `compact` state is the `ui` sample as the mini bar, with the sample `C: acc2` button. It saves `<state>-<language>-<theme>-<size>.png` for each combination, prints the paths, and exits.
@@ -448,6 +478,8 @@ The command opens the window on top of other windows and renders fixed sample da
 - **`control`** (Hub side): the `launch_batonctl` and `run_batonctl` arguments, failures and timeouts as `OSError`, and the autostart JSON (the Hub's task only).
 
 `tests/desktop/test_desktop_accounts.py` covers the account logic offline, with a temporary home, a temporary `settings.json`, a fake registry, and a fake broadcast: profile names and discovery, the scanner, every in-place edit and refusal, the backup, the BOM, the user variable set and removed, and a switch where one target fails. `tests/desktop/test_desktop_accounts_page.py` covers the page, its button, the remembered targets, compact mode, and the mini bar menu.
+
+`tests/desktop/test_desktop_chat.py` covers the chat logic without Qt (agents, commands, each agent's stream, stop and time limit, encrypted history), and `test_desktop_chat_page.py` the page with a fake agent and Hub: asking, stopping, every failure, approvals, history, and the key.
 
 `tests/desktop/test_desktop_window_status.py`, `test_desktop_settings_panel.py`, `test_desktop_update_window.py`, `test_desktop_screenshot.py`, and `test_desktop_cli.py` cover the window (their shared Qt setup is in `tests/helpers/window.py`) on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`), so no window opens and the tests run on every OS, CI included:
 

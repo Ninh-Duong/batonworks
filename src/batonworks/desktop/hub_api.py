@@ -97,6 +97,16 @@ def _access_from(value: Any) -> tuple[AccessGroup, ...] | None:
                  for item in value if isinstance(item, dict))
 
 
+@dataclass(frozen=True)
+class WriteRequest:
+    """A write the Chat page's agent asked for, exactly as it would run."""
+
+    id: str
+    tool: str
+    server: str
+    arguments: dict[str, Any]
+
+
 class HubClient:
     def __init__(self, *, opener: status.Opener = status.OPENER.open, connection_file: Path | None = None) -> None:
         self.opener, self.connection_file = opener, connection_file
@@ -129,6 +139,19 @@ class HubClient:
         """Approve or reject a gate with the digest of the text that was read; returns the run's new state."""
         body = gates.decision_body(action, digest)
         return gates.state_from(self._gate_call(gates.gate_path(run_id, gate), body, gates.CHANNEL_HEADERS))
+
+    def start_chat_turn(self, mode: str, new_question: bool) -> None:
+        """How the Hub answers the agent's plan question (`auto` or `plan`); a new question drops every older approval."""
+        self._call("/dashboard/api/chat/mode", {"mode": mode, "new_question": new_question})
+
+    def read_chat_approvals(self) -> tuple[WriteRequest, ...]:
+        """The writes of the Chat page's agent that wait for the user."""
+        return tuple(WriteRequest(item["id"], item["tool"], item["server"], item["arguments"])
+                     for item in self._call("/dashboard/api/chat/approvals").get("approvals", []))
+
+    def decide_chat_write(self, request_id: str, approve: bool) -> None:
+        """Raises OSError when the request has expired."""
+        self._call(f"/dashboard/api/chat/approvals/{quote(request_id, safe='')}", {"action": "approve" if approve else "reject"})
 
     def read_settings(self) -> HubSettings:
         return settings_from(self._call("/dashboard/api/settings"))

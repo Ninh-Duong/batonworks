@@ -209,3 +209,51 @@ def capture_screen(rect: tuple[int, int, int, int]) -> tuple[int, int, bytes]:
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(memory)
         user32.ReleaseDC(None, screen)
+
+
+# The system-wide key of the Chat page
+WM_HOTKEY, CHAT_HOTKEY_ID = 0x0312, 1
+_MOD_ALT, _MOD_CONTROL, _MOD_NOREPEAT = 0x1, 0x2, 0x4000
+
+
+def register_chat_hotkey(user32: Any = None) -> bool:
+    """Ctrl+Alt+B for this thread, wherever the user is; False when another program holds it, or off Windows."""
+    if user32 is None:
+        if not hasattr(ctypes, "WinDLL"):
+            return False
+        user32 = ctypes.WinDLL("user32")
+    # No window: the mini bar and the full window are different native windows. Windows frees the key with the thread.
+    return bool(user32.RegisterHotKey(None, CHAT_HOTKEY_ID, _MOD_CONTROL | _MOD_ALT | _MOD_NOREPEAT, ord("B")))
+
+
+# Encryption for the Windows user (DPAPI). The Hub has its own copy (core/security/dpapi.py), which the app cannot import.
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi(name: str, data: bytes) -> bytes:
+    if not hasattr(ctypes, "WinDLL"):
+        raise OSError("DPAPI requires Windows")
+    call = getattr(ctypes.WinDLL("crypt32", use_last_error=True), name)
+    blob = ctypes.POINTER(_DataBlob)
+    call.argtypes = [blob, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, blob]
+    free = ctypes.WinDLL("kernel32").LocalFree
+    free.argtypes = [ctypes.c_void_p]
+    source, result = _DataBlob(len(data), ctypes.create_string_buffer(data, len(data))), _DataBlob()
+    if not call(ctypes.byref(source), None, None, None, None, 0, ctypes.byref(result)):
+        raise OSError(f"{name} failed ({ctypes.get_last_error()})")
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        free(result.data)
+
+
+def protect_data(data: bytes) -> bytes:
+    """Encrypt so that only this Windows user can read it. Raises OSError off Windows or on failure."""
+    return _dpapi("CryptProtectData", data)
+
+
+def unprotect_data(data: bytes) -> bytes:
+    return _dpapi("CryptUnprotectData", data)

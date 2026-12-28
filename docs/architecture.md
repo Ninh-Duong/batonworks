@@ -74,6 +74,7 @@ Inside `core`, the leaf modules `jsonio`, `textnorm`, `clients`, `tool_meta`, `p
 |  | `hub/children/child_lifecycle.py` | `ChildLifecycleMixin`: a connected child's session and routes, lost children, tool changes, and the `tools/list_changed` announcements |
 |  | `hub/call_observers.py` | `CallObserverMixin`: the activity and processing hooks for each child call; an observer failure is logged by its type only |
 |  | `hub/planning/confirm.py`, `hub/planning/merge.py` | The plan confirmation choices and tokens, and the merge of plan arguments and time windows (`fold` comes from `textnorm`) |
+|  | `hub/planning/write_approvals.py`, `hub/admin/chat_api.py` | The writes that the Chat page of batonworks Status waits to have approved (exact call, single use, in memory), and its admin routes, which also set its plan mode |
 |  | `hub/planning/hub_plan.py` | `PlanningMixin` for `hub__plan`: assistance, the confirmation gate, and policy refusals with their audit events |
 |  | `hub/results/runtime.py` | `ResultsMixin` for `hub__get_full_result` and condensed results on `HubRuntime` |
 |  | `hub/children/children.py` | One `ChildSupervisor` task per child: launch (with the environment from `child_environment` in `core/config.py`), handshake, tool listing, reconnect with backoff |

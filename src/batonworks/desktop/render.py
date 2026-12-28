@@ -47,23 +47,27 @@ class RenderMixin:
              self._render_settings),
             ("accounts", (language, self.account_states, self.account_targets, self.account_busy, self.account_feedback),
              self._render_accounts),
+            ("chat", (language, self._chat_view_now()), self._render_chat),
+            ("chat_messages", (language, self.chat.id, len(self.chat.messages)), self._render_messages),
             ("icon", snapshot.tone if snapshot else "wait", self._render_icon),
         )
 
     def _render_texts(self, _hub: str | None) -> None:
         for widget, key in self._texts:
             widget.setText(self.t(key))
-        for widget, key in ((self.nav.pages["accounts"], "desktop.nav.accounts"), (self.nav.pages["settings"], "desktop.settings.open"),
+        for widget, key in ((self.nav.pages["chat"], "desktop.nav.chat"), (self.nav.pages["accounts"], "desktop.nav.accounts"),
+                            (self.nav.pages["settings"], "desktop.settings.open"),
                             (self.nav.compact_button, "desktop.nav.miniBar")):
             widget.setText(self.t(key))
         self._show_full_screen_button()
         for widget, key in ((self.settings_button, "desktop.settings.open"), (self.compact_button, "desktop.compact.on"),
                             (self.mini.expand_button, "desktop.compact.off"), (self.refresh_button, "desktop.refresh"),
-                            (self.accounts_button, "desktop.accounts.open")):
+                            (self.accounts_button, "desktop.accounts.open"), (self.page_buttons["chat"], "desktop.chat.open")):
             widget.setToolTip(self.t(key))
             widget.setAccessibleName(self.t(key))
         self.settings.retranslate(self.t)
         self.accounts_page.retranslate(self.t)
+        self.chat_page.retranslate(self.t)
 
     def _render_icon(self, _hub: str | None) -> None:
         # The taskbar icon is a dot in the Hub's tone, so the state is visible without opening the window.

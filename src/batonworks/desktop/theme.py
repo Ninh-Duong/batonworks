@@ -202,6 +202,8 @@ def _base_rules(palette: dict[str, str], window_bg: str, card_bg: str, card_bord
 QWidget#window {{ background: {window_bg}; }}
 QFrame#card {{ background: {card_bg}; border: 1px solid {card_border}; border-radius: {CARD_RADIUS}px; }}
 QLabel {{ background: transparent; color: {palette["ink"]}; font-size: {points["body"]}pt; }}
+QPlainTextEdit#arguments {{ background: transparent; color: {palette["ink"]}; border: 1px solid {palette["line"]};
+ border-radius: {CARD_RADIUS}px; padding: {SPACE_XS}px; }}
 QLabel[role="headline"] {{ font-size: {points["headline"]}pt; font-weight: 600; }}
 QLabel[role="section"] {{ color: {palette["muted"]}; font-size: {points["section"]}pt; font-weight: 700; }}
 QLabel[role="caption"] {{ color: {palette["muted"]}; font-size: {points["caption"]}pt; }}

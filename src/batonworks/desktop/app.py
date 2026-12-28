@@ -1,7 +1,8 @@
 """The desktop status window (view only). Logic lives in status.py, text in the locales, tokens in theme.py.
 
 The app is a client of the Hub's HTTP API (hub_api.py) and never touches a Hub or child file; starting
-the Hub and its own sign-in entry are the only things it does on the system itself (system.py).
+the Hub, its own sign-in entry (system.py), and the AI agents of the Chat page (chat_runner.py) are the only things it
+does on the system itself.
 
 Network work runs on daemon threads that hand results to the Qt thread through a queue, so a slow
 or stopped Hub never freezes the window. Rendering is incremental: a poll that changes nothing
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QS
 from qfluentwidgets import FluentIcon, InfoBadge
 from . import accounts, gates, hub_api, status, system, theme, update, usage, win32, processing
 from .accounts_page import AccountsPage
+from .chat_page import ChatPage
 from .config_page import ConfigPage, Feedback
 from .gate_dialog import GateDialog
 from .hub_page import ChildrenPage, HubPage
@@ -39,6 +41,7 @@ from .widgets import Card, ProcessingLog, Row, UsageRow, button, icon_button, la
 from .accounts_controller import AccountsMixin
 from .appearance import AppearanceMixin
 from .actions import ActionsMixin
+from .chat_controller import ChatMixin
 from .gates_controller import GatesMixin
 from .live_feeds import LiveFeedsMixin
 from .polling import PollingMixin
@@ -90,7 +93,7 @@ def set_autostart(target: str, enabled: bool) -> dict[str, bool | None]:
     return autostart_state()
 
 
-class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin,
+class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, ChatMixin, GatesMixin, LiveFeedsMixin, PollingMixin, RenderMixin,
                    UpdateMixin, MiniMixin, ShellMixin, QWidget):
     def __init__(
         self,
@@ -112,6 +115,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         updater: update.Updater | None = None,
         accounts_store: accounts.AccountStore | None = None,
         account_targets: Collection[str] = accounts.TARGETS,
+        chat_service: Any = None,
+        chat_choice: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.t = translator
@@ -127,6 +132,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         self.appearance = appearance if appearance.theme in theme.THEMES else replace(appearance, theme="light")
         self._init_state()
         self._init_accounts(accounts_store, account_targets)
+        self._init_chat(chat_service, chat_choice or {})
         self.poll_timer = QTimer(self, interval=theme.POLL_INTERVAL_MS, timeout=self.refresh)
         self.update_timer = QTimer(self, interval=theme.POLL_INTERVAL_MS, timeout=self.refresh_update)
         self.update_check_timer = QTimer(self, interval=60 * 60 * 1000, timeout=self.check_updates)
@@ -225,7 +231,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         self._add_shortcuts()
 
     def _build_pages(self) -> None:
-        """The three pages; one shows at a time."""
+        """The pages; one shows at a time."""
         children_card, self.children_count, self.children_list = self._list_card("desktop.section.children", refresh=True)
         self.gates_card, self.gates_count, self.gates_list = self._list_card("desktop.section.gates")
         self.gates_card.hide()  # shown only while a run waits
@@ -234,7 +240,8 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
         self._build_settings()
         overview = OverviewPage((children_card, self.update_card), (self.gates_card, clients_card),
                                 stacked=(children_card, self.gates_card, clients_card, self.update_card))
-        self.pages = {"overview": overview, "accounts": ScrollPage(self._accounts_card()),
+        self.chat_page = ChatPage(self._chat_actions())
+        self.pages = {"overview": overview, "chat": self.chat_page, "accounts": ScrollPage(self._accounts_card()),
                       "settings": ScrollPage(self.settings)}
         self.stack = QStackedWidget()
         for page in self.pages.values():
@@ -316,6 +323,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, GatesMixin, Liv
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         if self.save_timer.isActive():
             self.flush_prefs()
+        self.close_chat()
         self._stop_usage_stream()
         self._stop_processing_stream()
         super().closeEvent(event)
