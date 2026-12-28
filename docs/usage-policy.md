@@ -94,6 +94,15 @@ The user decides in batonworks Status (Settings > MCPs) what each child may do i
 - **Stored results** are forgotten when something is turned off, so the rest of an earlier answer cannot be read either.
 - **A child that answers no manifest** (`legacy`) has two groups: its `readOnlyHint` tools are Read, all others are Execute, which is off until the user turns it on.
 
+## Writes from the Chat page
+
+The Chat page of batonworks Status connects as the client `batonworks Chat`, and the user is not beside an IDE's approval prompt there. So the Hub itself asks: a call of any tool that may write (its annotations do not say `readOnlyHint: true`, `flow__start` included) that passed the plan is refused with a `Policy:` message, and waits in batonworks Status with its tool and arguments. After the user approves it, the agent repeats the identical call and it runs once. An approval covers that exact tool and those arguments, and expires after `policy.writeApprovalSeconds`. A rejected call stays refused for the same time. The user's next question ends every older request, approval and rejection. Only the admin token decides, so no agent can.
+
+- The plan's `writes`, the access switches and the other rules still apply.
+- The Hub's own one-time sync of a never-synced Jira ticket inside a read is not asked for.
+- The page's `auto` or `plan` switch answers the [session question](#playbook-confirmation), and `auto` also skips the playbook and execution questions, whatever the settings say; a `confirm_mode` from this client is ignored.
+- Every other client is unchanged. The client name is a label, not a credential: this protects the user from the page's agent, not from another program that holds the client token.
+
 ## Plan IDs and argument checks
 
 A plan ID is 128 bits, so it cannot be guessed. The Hub adds `hub_plan_id` to each published schema without changing the child's own keywords: the argument is added to the root `properties`, or, for a root that uses `allOf`, `anyOf`, `oneOf` or `$ref`, the root is wrapped so the argument is valid there too.
