@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/023-status-chat` (spec folder `023-status-chat`)
 **Created**: `2026-12-28`
-**Status**: `In progress`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-28: a small question-and-answer page for AI agents inside batonworks, using the local sign-in of Claude Code, Antigravity and Codex, with a choice of model and effort and the agent's usage, so a quick question ("how many columns does this table have on dev?") does not need an IDE. It may grow into an IDE later.
 

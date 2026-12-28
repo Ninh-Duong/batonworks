@@ -15,10 +15,14 @@ from batonworks.desktop.chat_agents import CLAUDE, CODEX, ChatAgent, Limit, Mode
 from batonworks.desktop.chat_runner import Event, Usage
 from batonworks.desktop.chat_store import ChatStore, Conversation, Message
 from batonworks.desktop.hub_api import HubClient, WriteRequest
-from tests.helpers.window import QT_MISSING, HubSnapshot, QTest, Qt, WindowFakeStore, app, qt_app, running
+from tests.helpers.window import QT_MISSING, HubSnapshot, QApplication, QTest, Qt, WindowFakeStore, app, qt_app, running
 
 if QT_MISSING is None:
-    from batonworks.desktop import chat_controller, chat_page, hotkey
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QColor, QTextCharFormat
+
+    from batonworks.desktop import chat_composer, chat_controller, chat_page, chat_view, hotkey, theme
+    from batonworks.desktop.chat_transcript import tools_line
 
 AGENTS = (ChatAgent(CLAUDE, "Claude Code", Path("claude.exe")), ChatAgent(CLAUDE, "Claude Code", Path("claude.exe"), "acc2"),
           ChatAgent(CODEX, "Codex", Path("codex.exe")))
@@ -119,36 +123,42 @@ class ChatPageTest(unittest.TestCase):
     def page(self):
         return self.window.chat_page
 
+    @property
+    def box(self):
+        return self.window.chat_page.composer
+
+    def shown(self) -> str:
+        return self.window.chat_page.transcript.toPlainText()
+
     def ask(self, text: str = "How many columns?") -> None:
-        self.page.question.setPlainText(text)
-        QTest.keyClick(self.page.question, Qt.Key.Key_Return)
+        self.box.question.setPlainText(text)
+        QTest.keyClick(self.box.question, Qt.Key.Key_Return)
         self.window.process_results()
 
     def test_the_first_agent_model_and_fastest_effort_are_chosen_and_a_saved_choice_wins(self) -> None:
-        page = self.page
+        page, box = self.page, self.box
         self.assertEqual([page.agent_box.itemText(i) for i in range(3)], ["Claude Code · default", "Claude Code · acc2", "Codex"])
-        self.assertEqual((page.model_box.currentText(), page.effort_box.currentText()), ("Sonnet", "Effort: low"))
-        page.effort_box.setCurrentIndex(1)
+        self.assertEqual((box.model_box.currentText(), box.effort_box.currentText()), ("Sonnet", "low"))
+        self.assertEqual((box.effort_box.toolTip(), box.effort_box.accessibleName()), ("Effort: low", "Effort: low"))
+        box.effort_box.setCurrentIndex(1)
         page.agent_box.setCurrentIndex(2)
         self.window.process_results()
-        self.assertEqual((page.model_box.currentText(), page.effort_box.isEnabled()), ("Luna", False))
+        self.assertEqual((box.model_box.currentText(), box.effort_box.isHidden()), ("Luna", True))
         self.assertIn("30d 25%", page.usage._full[0])
-        page.auto_switch.setChecked(False)
+        box.mode_box.setCurrentIndex(1)
         self.window.flush_prefs()
         saved = prefs.load_prefs(self.folder / "desktop.json")["chat"]
         self.assertEqual(saved, {"agent": "codex:default", "model": "luna", "effort": "", "mode": "plan"})
         again = self.open_window(agent="claude:acc2", model="haiku", effort="low", mode="plan")
-        self.assertEqual((again.chat_page.agent_box.currentIndex(), again.chat_page.model_box.currentText()), (1, "Haiku"))
-        self.assertFalse(again.chat_page.auto_switch.isChecked())
+        self.assertEqual((again.chat_page.agent_box.currentIndex(), again.chat_page.composer.model_box.currentText()), (1, "Haiku"))
+        self.assertEqual(again.chat_page.composer.mode_box.currentText(), "Confirm plans")
 
     def test_enter_asks_and_the_answer_shows_and_is_saved(self) -> None:
         self.ask()
-        text = self.page.transcript.toPlainText()
-        for part in ("How many columns?", "sql__describe_table (dev)", "14 columns", "1.2k in · 30 out"):
-            self.assertIn(part, text)
-        self.assertEqual(self.page.question.toPlainText(), "")
+        for part in ("How many columns?", "sql__describe_table (dev)", "14 columns", "1.2k in · 30 out", "Copy"):
+            self.assertIn(part, self.shown())
+        self.assertEqual(self.box.question.toPlainText(), "")
         self.assertIn("5h 50%", self.page.usage._full[0])
-        self.assertFalse(self.page.agent_box.isEnabled())  # the session belongs to this agent
         self.assertEqual(self.hub.modes, [("auto", True)])
         self.ask("And in stg?")
         first, second = (turn for _key, turn in self.chat.turns)
@@ -157,29 +167,29 @@ class ChatPageTest(unittest.TestCase):
         self.assertEqual([(len(item.messages), item.session_id, item.input_tokens) for item in saved], [(4, "s1", 2400)])
 
     def test_shift_enter_starts_a_line_and_nothing_is_sent_while_the_hub_is_stopped(self) -> None:
-        self.page.question.setPlainText("a")
-        QTest.keyClick(self.page.question, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
-        self.assertIn("\n", self.page.question.toPlainText())
+        self.box.question.setPlainText("a")
+        QTest.keyClick(self.box.question, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.assertIn("\n", self.box.question.toPlainText())
         self.window.apply(HubSnapshot(hub="stopped"))
         self.ask("kept")
-        self.assertEqual((self.chat.turns, self.page.question.toPlainText()), ([], "kept"))
-        self.assertFalse(self.page.send_button.isEnabled())
+        self.assertEqual((self.chat.turns, self.box.question.toPlainText()), ([], "kept"))
+        self.assertFalse(self.box.send_button.isEnabled())
         self.assertEqual(self.page.notice.text(), "Start the Hub to ask a question.")
 
     def test_stop_ends_the_turn_and_keeps_what_was_said(self) -> None:
         self.jobs = []
         self.ask()
-        self.assertFalse(self.page.stop_button.isHidden())
+        self.assertFalse(self.box.stop_button.isHidden())
         self.assertFalse(self.page.new_button.isEnabled())
         self.ask("second")  # one at a time
         turn, = self.jobs
         self.jobs = None
-        self.page.stop_button.click()
+        self.box.stop_button.click()
         turn()
         self.window.process_results()
-        self.assertIn("Stopped.", self.page.transcript.toPlainText())
-        self.assertEqual(self.page.question.toPlainText(), "second")
-        self.assertTrue(self.page.stop_button.isHidden())
+        self.assertIn("Stopped.", self.shown())
+        self.assertEqual(self.box.question.toPlainText(), "second")
+        self.assertTrue(self.box.stop_button.isHidden())
 
     def test_closing_the_app_stops_the_agent_and_saves(self) -> None:
         self.jobs = []
@@ -192,10 +202,10 @@ class ChatPageTest(unittest.TestCase):
     def test_every_way_to_fail_says_why(self) -> None:
         self.chat.code, self.chat.events = 3, ()
         self.ask()
-        self.assertIn("ended with code 3", self.page.transcript.toPlainText())
+        self.assertIn("ended with code 3", self.shown())
         self.chat.events = (Event("error", "Not signed in"),)
         self.ask()
-        self.assertIn("Not signed in", self.page.transcript.toPlainText())
+        self.assertIn("Not signed in", self.shown())
         with patch.object(self.chat, "run", side_effect=OSError("no program")):
             self.ask()
         self.assertEqual(self.page.notice.text(), "The agent's program could not start.")
@@ -212,7 +222,7 @@ class ChatPageTest(unittest.TestCase):
         self.chat.error = None
         self.window.show_page("chat")
         self.window.process_results()
-        self.assertTrue(self.page.send_button.isEnabled())
+        self.assertTrue(self.page.view.ready)
 
     def test_an_approved_write_is_repeated_once_and_a_rejected_one_never(self) -> None:
         self.hub.pending = (WRITE,)
@@ -234,6 +244,12 @@ class ChatPageTest(unittest.TestCase):
                          ["I approved: jira__sync_ticket. Repeat the same call now."])
         self.assertEqual(self.hub.modes[-1], ("auto", False))  # the message after an approval keeps it
 
+    def test_long_arguments_scroll_and_leave_room_for_the_conversation(self) -> None:
+        self.window.chat_approvals = (WriteRequest("w1", WRITE.tool, WRITE.server, {f"key{index}": index for index in range(40)}),)
+        self.window.render()
+        arguments = self.page.approval.arguments
+        self.assertLess(arguments.maximumHeight(), (chat_page.ARGUMENT_LINES + 2) * arguments.fontMetrics().lineSpacing())
+
     def test_an_expired_request_is_said_and_a_left_chat_shows_no_request(self) -> None:
         self.hub.pending = (WRITE,)
         self.ask()
@@ -254,7 +270,8 @@ class ChatPageTest(unittest.TestCase):
         self.page.approval.approve_button.click()
         self.window.new_chat()  # before the Hub's answer is read
         self.window.process_results()
-        self.assertEqual((len(self.chat.turns), self.page.transcript.toPlainText()), (1, ""))
+        self.assertEqual(len(self.chat.turns), 1)
+        self.assertIn("Summarize ticket ABC-123", self.shown())  # an empty chat offers examples
         self.window._chat_result("chat_approvals", ("another chat", (WRITE,)))
         self.assertTrue(self.page.approval.isHidden())
 
@@ -276,14 +293,14 @@ class ChatPageTest(unittest.TestCase):
                     self.ask()
                 except RuntimeError:  # the worker's own thread ends with it
                     self.window.process_results()
-            self.assertTrue(self.page.send_button.isEnabled())
+            self.assertTrue(self.page.view.ready)
 
     def test_a_long_answer_is_drawn_once_for_all_pieces_read_together(self) -> None:
         self.chat.events = tuple(Event("text", f"{number} ") for number in range(50))
         with patch.object(self.page, "show_last", wraps=self.page.show_last) as draw:
             self.ask()
         self.assertLessEqual(draw.call_count, 2)
-        self.assertIn("49", self.page.transcript.toPlainText())
+        self.assertIn("49", self.shown())
 
     def test_a_failure_of_another_agent_is_not_shown_here(self) -> None:
         self.window._chat_result("chat_failed", ("codex:default", "models"))
@@ -298,8 +315,7 @@ class ChatPageTest(unittest.TestCase):
     def test_history_opens_and_deletes_after_a_confirmation(self) -> None:
         self.ask("First question")
         self.page.new_button.click()
-        self.assertTrue(self.page.agent_box.isEnabled())
-        self.assertEqual(self.page.transcript.toPlainText(), "")
+        self.assertNotIn("First question", self.shown())
         again = self.open_window()
         page = again.chat_page
         menu = page.history_menu()
@@ -313,13 +329,14 @@ class ChatPageTest(unittest.TestCase):
         self.assertEqual(len(self.chat.store.load_all()), 1)
         with patch.object(page, "confirm", return_value=True):
             page.history_menu().actions()[1].trigger()
-        self.assertEqual((self.chat.store.load_all(), page.transcript.toPlainText()), ([], ""))
+        self.assertEqual(self.chat.store.load_all(), [])
+        self.assertNotIn("14 columns", page.transcript.toPlainText())
 
     def test_a_chat_of_a_missing_agent_can_be_read_but_not_continued(self) -> None:
         self.window.open_conversation(Conversation("antigravity:default", "x", messages=[Message("user", "old")]))
         self.window.process_results()
         self.assertIn("no longer on this PC", self.page.notice.text())
-        self.assertFalse(self.page.send_button.isEnabled())
+        self.assertFalse(self.page.view.ready)
 
     def test_an_answer_loads_nothing_and_its_html_stays_text(self) -> None:
         picture = self.folder / "a.png"
@@ -328,6 +345,155 @@ class ChatPageTest(unittest.TestCase):
         self.assertNotIn("font-weight:700", self.page.transcript.toHtml())
         self.assertNotIn("<img", self.page.transcript.toHtml())
         self.assertFalse(self.page.transcript.openLinks())
+
+    def test_the_links_of_an_answer_only_say_where_they_lead(self) -> None:
+        self.page.show_messages([Message("agent", "[one](https://example.com/x) [two](example:1)")])
+        html = self.page.transcript.toHtml()
+        self.assertNotIn('href="http', html)
+        self.assertNotIn('href="example', html)
+        self.assertIn('title="https://example.com/x"', html)
+
+    def test_an_answer_keeps_its_format_from_the_first_block_on(self) -> None:
+        for markdown, sign in (("- one\n- two", "<ul"), ("```sql\nSELECT 1\n```", "Consolas"), ("## Title", "<h2")):
+            with self.subTest(markdown=markdown):
+                self.page.show_messages([Message("user", "q"), Message("agent", markdown)])
+                self.assertIn(sign, self.page.transcript.toHtml())
+                self.assertNotIn("x", self.shown())  # the placeholder is gone
+                self.assertEqual(self.page.transcript.document().blockCount(), 1 + len([1 for line in markdown.split("\n") if "```" not in line]))
+
+    def test_only_the_composer_looks_like_an_input(self) -> None:
+        self.window.show()
+        self.page.show_messages([Message("user", "q"), Message("agent", "```\n" + "a long line of code " * 20 + "\n```")])
+        QApplication.processEvents()
+        view = self.page.transcript
+        plain = view.grab().toImage()
+        view.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.assertEqual(view.grab().toImage(), plain)  # a click draws no frame and no focus line
+        self.box.question.setFocus()
+        view.setFocus(Qt.FocusReason.TabFocusReason)
+        self.assertNotEqual(view.grab().toImage(), plain)
+        self.assertEqual(view.horizontalScrollBar().maximum(), 0)  # code wraps
+        colors = {plain.pixelColor(plain.width() // 2, y).name() for y in range(plain.height())}
+        for token in ("line", "surface"):  # the panels of the question and of the code
+            self.assertIn(QColor(theme.LIGHT[token]).name(), colors)
+
+    def test_the_composer_grows_with_the_question_and_sends_only_one(self) -> None:
+        self.window.show()
+        box, heights = self.box.question, []
+        for lines in (0, 1, 3, chat_composer.INPUT_LINES, 30):
+            box.setPlainText("\n".join("x" * lines))
+            QApplication.processEvents()
+            heights.append(box.height())
+            self.assertEqual(self.box.send_button.isEnabled(), lines > 0)
+            self.assertEqual(box.verticalScrollBar().maximum() > 0, lines > chat_composer.INPUT_LINES)
+        self.assertEqual((heights[0], heights[3]), (heights[1], heights[4]))
+        self.assertLess(heights[1], heights[2])
+        high = QTextCharFormat()  # as a sign that another font draws: its line is higher than the box's own font says
+        high.setFontPointSize(30)
+        box.clear()
+        box.textCursor().insertText("x", high)
+        QApplication.processEvents()
+        self.assertEqual(box.verticalScrollBar().maximum(), 0)
+
+    def test_an_example_is_written_in_the_box_and_not_sent(self) -> None:
+        self.page.transcript.anchorClicked.emit(QUrl("example:0"))
+        self.assertEqual((self.box.question.toPlainText(), self.chat.turns), ("How many columns does the Orders table have in dev?", []))
+
+    def test_copy_takes_the_markdown_of_its_own_answer(self) -> None:
+        self.ask("one")
+        self.chat.events = (Event("text", "other"), Event("usage", Usage(1, 1)))
+        self.ask("two")
+        self.page.transcript.anchorClicked.emit(QUrl("copy:1"))
+        self.assertEqual(QApplication.clipboard().text(), "**14** columns")
+
+    def test_another_agent_in_a_started_chat_starts_a_new_chat(self) -> None:
+        self.ask("First question")
+        self.box.effort_box.setCurrentIndex(1)
+        self.page.agent_box.setCurrentIndex(1)
+        self.window.process_results()
+        self.assertNotIn("First question", self.shown())
+        self.assertEqual(self.box.effort_box.currentText(), "high")  # what the new agent has too is kept
+        self.ask("Second question")
+        key, turn = self.chat.turns[-1]
+        self.assertEqual((key, turn.session_id, len(self.chat.store.load_all())), ("claude:acc2", None, 2))
+
+    def activate(self) -> None:
+        self.window.show()
+        self.window.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(self.window))
+
+    def test_tab_goes_through_the_page_from_top_to_bottom(self) -> None:
+        self.activate()
+        self.box.question.setPlainText("a long question\n" * 2 * chat_composer.INPUT_LINES)
+        order = [self.page.agent_box, self.page.new_button, self.page.history_button, self.page.transcript, self.box.question,
+                 self.box.model_box, self.box.effort_box, self.box.mode_box, self.box.send_button]
+        self.page.show_messages([Message("agent", "[a link](https://example.com)\n\n" * 100)])
+        order[0].setFocus()
+        for here, following in zip(order, order[1:], strict=False):
+            QTest.keyClick(here, Qt.Key.Key_Tab)
+            self.assertIs(QApplication.focusWidget(), following)
+
+    def test_ctrl_n_starts_a_new_chat(self) -> None:
+        self.ask("First question")
+        self.activate()
+        QTest.keyClick(self.box.question, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
+        self.assertNotIn("First question", self.shown())
+
+    def test_the_side_rail_opens_a_recent_chat_but_not_while_the_agent_works(self) -> None:
+        self.window.resize(1040, 680)
+        self.window.show()
+        self.ask("First question")
+        self.page.new_button.click()
+        self.ask("Second question")
+        chats = self.window.nav.chats
+        self.assertEqual([chats.rows.item(row).text() for row in range(chats.rows.count())], ["Second question", "First question"])
+        QTest.mouseClick(chats.rows.viewport(), Qt.MouseButton.LeftButton, pos=chats.rows.visualItemRect(chats.rows.item(1)).center())
+        self.assertIn("First question", self.shown())
+        self.assertEqual((chats.rows.currentRow(), chats.isVisible()), (1, True))
+        self.window.chat_approvals = (WRITE,)
+        chats.rows.itemActivated.emit(chats.rows.item(1))  # the chat that is open: its write still waits
+        self.window.render()
+        self.assertTrue(self.page.approval.isVisible())
+        self.jobs = []
+        self.ask("Third question")
+        self.assertFalse(chats.rows.isEnabled())
+        for size, room in (((640, 420), False), ((1040, 680), True)):
+            self.window.resize(*size)
+            QApplication.processEvents()
+            self.assertEqual(chats.isVisible(), room, size)
+        self.window.set_compact(True)
+        self.window.render()
+        self.window.set_compact(False)
+        QApplication.processEvents()
+        self.assertTrue(chats.isVisible())
+        self.window.show_page("overview")
+        self.assertFalse(chats.isVisible())
+
+    def test_a_narrow_page_hides_what_only_says_that_all_is_well(self) -> None:
+        self.window.resize(400, 493)
+        self.window.show()
+        frame = (self.window.action_card, self.window.mode_label)
+
+        def shown() -> list[bool]:
+            QApplication.processEvents()
+            return [part.isVisible() for part in frame]
+
+        self.assertEqual(shown(), [False, False])
+        self.assertGreater(self.page.transcript.height(), 2 * 100)
+        self.window.message_key = "desktop.error.controlUnavailable"
+        self.window.render()
+        self.assertEqual(shown(), [True, True])
+        self.window.message_key = None
+        self.window.show_page("overview")
+        self.assertEqual(shown(), [True, True])
+        self.window.show_page("chat")
+        self.assertEqual(shown(), [False, False])
+        self.window.apply(HubSnapshot(hub="stopped"))
+        self.assertEqual(shown(), [True, False])
+        self.assertTrue(self.window.start_button.isVisible())
+        self.window.apply(running())
+        self.window.resize(1040, 680)
+        self.assertEqual(shown(), [True, True])
 
     def test_the_view_follows_the_answer_until_the_user_scrolls_up(self) -> None:
         self.window.show()
@@ -353,11 +519,14 @@ class ChatPageTest(unittest.TestCase):
 
 @unittest.skipIf(QT_MISSING, QT_MISSING or "")
 class ChatPartsTest(unittest.TestCase):
+    def test_every_tool_is_named_once(self) -> None:
+        self.assertEqual(tools_line(["hub__plan", "sql__a (dev)", "sql__a (dev)"]), "↳ hub__plan · sql__a (dev) ×2")
+
     def test_limits_show_only_what_the_agent_reports(self) -> None:
         t = i18n.Translator("en")
-        self.assertEqual(chat_page.limits_text(None, t)[0], "Limits: not reported")
-        shown, tooltip = chat_page.limits_text((Limit(300, 0.32, 1_800_000_000), Limit(None, 1.0)), t)
-        self.assertEqual(shown, "Limits used: 5h 32% · 100%")
+        self.assertEqual(chat_view.limits_text(None, t)[0], "Limits: not reported")
+        shown, tooltip = chat_view.limits_text((Limit(300, 0.32, 1_800_000_000), Limit(None, 1.0)), t)
+        self.assertEqual(shown, "Limits: 5h 32% · 100%")
         self.assertIn("5h resets", tooltip)
 
     def test_the_key_is_asked_for_without_a_window(self) -> None:

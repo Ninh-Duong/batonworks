@@ -13,9 +13,9 @@ from typing import Any
 
 from . import chat_agents, chat_runner
 from .chat_agents import ChatAgent, Limit, Model
-from .chat_page import ChatActions, ChatView, short_count
 from .chat_runner import Event, Turn, TurnProcess, Usage
 from .chat_store import ChatStore, Conversation, Message, data_folder
+from .chat_view import ChatActions, ChatView, short_count
 from .connection import hub_root
 from .hub_api import WriteRequest
 
@@ -88,7 +88,7 @@ class ChatMixin:
         self.activateWindow()
 
     def load_chat(self) -> None:
-        self.chat_page.question.setFocus()
+        self.chat_page.composer.question.setFocus()
         if self.chat_service is None or self.chat_process is not None:
             return
         self._chat_job("agents", "", self.chat_service.agents)
@@ -111,10 +111,11 @@ class ChatMixin:
         self.render()
 
     def choose_chat(self, **choice: Any) -> None:
-        self._show_chat(**choice, notice="")
-        if "agent" in choice:
-            self._use_agent()
-        self._settle_model()
+        if "agent" in choice:  # the agent holds the session, so another one means another chat
+            self.open_conversation(Conversation(choice["agent"], self.chat_view.model, self.chat_view.effort))
+        else:
+            self._show_chat(**choice, notice="")
+            self._settle_model()
         if "model" in choice:
             self._read_limits()  # Antigravity has limits per group of models
         self.save_timer.start()
@@ -155,7 +156,7 @@ class ChatMixin:
         process = self.chat_process = self.chat_service.process()
         self.chat_started = self.clock()
         self.chat_approvals, self.chat_approved = (), []
-        self._show_chat(locked=True, busy=True, activity="", notice="")
+        self._show_chat(begun=True, busy=True, activity="", notice="")
         self.run_worker(lambda: self._run_turn(process, agent, turn, "auto" if view.auto else "plan", new_question))
         return True
 
@@ -249,14 +250,17 @@ class ChatMixin:
         self.open_conversation(Conversation(self.chat_view.agent, self.chat_view.model, self.chat_view.effort))
 
     def open_conversation(self, conversation: Conversation) -> None:
-        if self.chat_process is not None:
+        if self.chat_process is not None or conversation.id == self.chat.id:  # picked again, it keeps its waiting writes
             return
         self.chat_approvals, self.chat_approved = (), []  # the next question ends them in the Hub too
         self.chat = conversation
         self._show_chat(agent=conversation.agent, model=conversation.model, effort=conversation.effort, notice="",
-                        locked=bool(conversation.messages), used=conversation.used)
+                        begun=bool(conversation.messages), used=conversation.used)
         self._use_agent()
-        self.chat_page.question.setFocus()
+        self.chat_page.composer.question.setFocus()
+
+    def open_chat_by_id(self, chat_id: str) -> None:
+        self.open_conversation(next(item for item in self.chat_history if item.id == chat_id))
 
     def _save_chat(self) -> None:
         """A few milliseconds, so it stays on the Qt thread, where nothing else changes the messages."""
@@ -341,6 +345,13 @@ class ChatMixin:
 
     def _render_chat(self, _hub: str | None) -> None:
         self.chat_page.sync(self._chat_view_now())
+
+    def _chat_list(self) -> tuple[tuple[tuple[str, str], ...], str, bool]:
+        """The earlier chats, the one that is open, and whether another may be opened."""
+        return tuple((item.id, item.title) for item in self.chat_history or ()), self.chat.id, not self.chat_view.busy
+
+    def _render_chat_list(self, _hub: str | None) -> None:
+        self.nav.chats.show_chats(*self._chat_list())
 
     def _render_messages(self, _hub: str | None) -> None:
         self.chat_page.show_messages(self.chat.messages)

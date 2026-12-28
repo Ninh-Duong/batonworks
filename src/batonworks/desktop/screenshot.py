@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
@@ -62,8 +63,9 @@ UPDATE_STATES = ("update",)
 SETTINGS_TABS = {"settings": "appearance", "settings-hub": "hub", "settings-mcps": "mcps", "settings-config": "config"}
 # `compact` shows the `ui` sample as the pinned mini bar.
 # `accounts` shows the running sample with the Accounts card open.
-# `chat` shows an answer, `chat-approval` a write that waits for the user, and `chat-new` the page before a question.
-CHAT_STATES = ("chat", "chat-approval", "chat-new")
+# `chat` shows an answer, `chat-busy` the agent at work, `chat-approval` a write that waits for the user, and `chat-new`
+# the page before a question.
+CHAT_STATES = ("chat", "chat-busy", "chat-approval", "chat-new")
 STATES = (*SAMPLES, *SETTINGS_TABS, "accounts", *CHAT_STATES, "compact")
 _ON = {"dev": True, "stg": True, "prod": True}
 _LOGS_ACCESS = (AccessGroup("read", {**_ON, "prod": False}), AccessGroup("export", _ON), AccessGroup("execute", None))
@@ -130,15 +132,31 @@ class SampleAccounts:
 
 
 SAMPLE_WRITE = WriteRequest("sample", "jira__sync_ticket", "mcp-jira-sync", {"issue_key": "ABC-123", "env": "dev"})
-_SAMPLE_MESSAGES = (
-    Message("user", "How many columns does the orders table have in dev?"),
-    Message("agent", "**14 columns.** The first ones are:\n\n| Column | Type |\n|---|---|\n| `order_id` | int |\n| `status` | varchar(20) |\n\n"
-            "Source: `sql__describe_table`, dev.", ["hub__plan (dev)", "sql__describe_table (dev)"], "31.2k in · 214 out · 12 s"),
+_SAMPLE_ANSWER = """**14 columns.** The first ones are:
+
+| Column | Type |
+|---|---|
+| `order_id` | int |
+| `status` | varchar(20) |
+
+To list the open orders:
+
+```sql
+SELECT order_id, status FROM dbo.Orders WHERE status <> 'closed' ORDER BY order_id
+```
+
+- Source: `sql__describe_table`, dev."""
+_SAMPLE_TOOLS = ["hub__plan (dev)", "sql__describe_table (dev)", "sql__describe_table (dev)"]
+_SAMPLE_CHATS = tuple(
+    Conversation("claude:default", "sonnet", "low", input_tokens=31200, output_tokens=214, id=f"sample-{index}",
+                 messages=[Message("user", question), Message("agent", _SAMPLE_ANSWER, _SAMPLE_TOOLS, "31.2k in · 214 out · 12 s")])
+    for index, question in enumerate(("How many columns does the orders table have in dev?", "Which service writes to the orders table?",
+                                      "Summarize ABC-123", "Why did the export fail last night?"))
 )
 
 
 class SampleChat:
-    """Fixed agents and one conversation for screenshots; it starts no program and saves nothing."""
+    """Fixed agents and a few chats for screenshots; it starts no program and saves nothing."""
 
     def agents(self) -> tuple[ChatAgent, ...]:
         return (ChatAgent(chat_agents.CLAUDE, "Claude Code", Path("sample")), ChatAgent(chat_agents.CODEX, "Codex", Path("sample")))
@@ -151,17 +169,21 @@ class SampleChat:
         return self
 
     def load_all(self) -> list[Conversation]:
-        return []
+        return list(_SAMPLE_CHATS)
 
 
 def _show_chat(window: Any, state: str) -> None:
     window.show_page("chat")
     window.process_results()
-    messages = [] if state == "chat-new" else list(_SAMPLE_MESSAGES)
     window.chat_limits["claude:default"] = (Limit(300, 0.32), Limit(10080, 0.12))
-    window.open_conversation(Conversation("claude:default", "sonnet", "low", input_tokens=31200, output_tokens=214, messages=messages))
+    chat = _SAMPLE_CHATS[0]
+    if state == "chat-new":
+        chat = Conversation(chat.agent, chat.model, chat.effort)
+    elif state == "chat-busy":
+        chat = replace(chat, id=state, messages=[chat.messages[0], Message("agent", "", _SAMPLE_TOOLS[:2])])
+    window.open_conversation(chat)
     window.chat_approvals = (SAMPLE_WRITE,) if state == "chat-approval" else ()
-    window.render()
+    window._show_chat(busy=state == "chat-busy", activity=_SAMPLE_TOOLS[1])
 
 
 def window_image(window: Any, screen_capture: bool | None = None) -> QImage:

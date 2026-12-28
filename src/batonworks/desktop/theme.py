@@ -74,6 +74,12 @@ SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
 MINIMUM_SIZE, FIRST_SIZE = (400, 420), (1040, 680)
 WIDE_WIDTH, TWO_COLUMN_WIDTH = 640, 1008
 RAIL_WIDTH, FORM_WIDTH = 208, 640
+# The Chat page: a column whose lines stay short enough to read in a wide window, how much further right a question starts
+# than an answer, and the height of a line of text in percent of the font's own.
+READING_WIDTH, QUESTION_INDENT, LINE_HEIGHT = 720, 3 * SPACE_L, 115
+# A row of the rail's recent chats, the window height from which it has room for two of them, and the room of the arrow in a
+# flat drop-down.
+CHAT_ROW_HEIGHT, RECENT_CHATS_HEIGHT, ARROW_WIDTH = 28, 480, 24
 TITLE_BAR_HEIGHT = 32
 # Qt's largest widget size, which PySide6 does not export.
 NO_LIMIT = 16777215
@@ -84,6 +90,7 @@ ICON_SIZE = 32
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"] if sys.platform == "win32" else []
 FONT_POINTS = {"headline": 12, "section": 9, "body": 10, "caption": 9}
+CODE_FAMILIES = ["Consolas", "Cascadia Mono", "monospace"]
 
 POLL_INTERVAL_MS = 5000
 # While BitNet installs, the Hub is read this often so the percent moves.
@@ -100,6 +107,10 @@ RECENT_SECONDS = 120
 STREAM_RETRY_MAX_SECONDS = 30
 # The accent used when Windows does not report one (or on a platform without it).
 FALLBACK_ACCENT = "blue"
+# The edge of the composer, `muted` at this opacity: the one input of the Chat page is found at once (3:1).
+INPUT_EDGE_ALPHA = .6
+# Under a flat drop-down while the mouse is on it, in both themes.
+HOVER_FILL = "rgba(128, 128, 128, 0.2)"
 
 
 def tone_color(palette: dict[str, str], tone: str) -> str:
@@ -197,13 +208,16 @@ def stylesheet(appearance: Appearance, glass_active: bool) -> str:
 
 
 def _base_rules(palette: dict[str, str], window_bg: str, card_bg: str, card_border: str) -> str:
-    points = FONT_POINTS
+    points, code = FONT_POINTS, ", ".join(f'"{family}"' for family in CODE_FAMILIES)
     return f"""
 QWidget#window {{ background: {window_bg}; }}
 QFrame#card {{ background: {card_bg}; border: 1px solid {card_border}; border-radius: {CARD_RADIUS}px; }}
 QLabel {{ background: transparent; color: {palette["ink"]}; font-size: {points["body"]}pt; }}
-QPlainTextEdit#arguments {{ background: transparent; color: {palette["ink"]}; border: 1px solid {palette["line"]};
- border-radius: {CARD_RADIUS}px; padding: {SPACE_XS}px; }}
+QFrame#card[solid="true"] {{ background: {palette["canvas"]}; }}
+QFrame#panel, QFrame#composer {{ background: {palette["surface"]}; border-radius: {CARD_RADIUS}px; }}
+QFrame#composer {{ border: 1px solid {rgba(palette["muted"], INPUT_EDGE_ALPHA)}; }}
+QFrame#composer[active="true"] {{ border: 1px solid {palette["blue"]}; }}
+QPlainTextEdit#arguments {{ background: transparent; color: {palette["ink"]}; border: none; font-family: {code}; }}
 QLabel[role="headline"] {{ font-size: {points["headline"]}pt; font-weight: 600; }}
 QLabel[role="section"] {{ color: {palette["muted"]}; font-size: {points["section"]}pt; font-weight: 700; }}
 QLabel[role="caption"] {{ color: {palette["muted"]}; font-size: {points["caption"]}pt; }}

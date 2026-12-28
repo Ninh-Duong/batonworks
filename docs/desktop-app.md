@@ -164,15 +164,16 @@ The page starts the agent's own command-line program, which signs in by itself; 
 | Models and efforts | the aliases `sonnet`, `haiku`, `opus`, `fable` | `codex debug models` | `agy models` |
 | Limits used | sent with each answer | `codex app-server`, after each answer | `agy usage --json`, after each answer |
 
-- **Agent, model, effort.** Every signed-in profile is a choice. A chat stays with its agent and profile, because the agent holds the session; the model and effort may change with each question. The first effort (the fastest) is the default. The last choice is remembered in `desktop.json`.
+- **Agent, model, effort.** The agent stands at the top of the page; every signed-in profile is a choice. A chat stays with its agent and profile, because the agent holds the session, so another choice in a started chat starts a new one. The model and effort stand in the composer and may change with each question. The first effort (the fastest) is the default. The last choice is remembered in `desktop.json`.
 - **One turn, one process.** The question goes in on stdin, never on the command line, and the next turn resumes the agent's session. **Stop** ends the program and all it started. A program that prints nothing for `IDLE_SECONDS` (300 s) is ended.
 - **Only the Hub's tools.** The program runs without its own shell, file, browser and web tools, and with one MCP server: `scripts/start.ps1 -Bridge -ClientName "batonworks Chat"`. The page needs a running Hub that is as new as the app.
-- **Auto plan.** On, the Hub accepts the agent's plan; off, the agent asks the user to confirm each plan. The app tells the Hub before every turn.
+- **Plans.** The composer's last choice. With **Auto plan** the Hub accepts the agent's plan; with **Confirm plans** the agent asks the user to confirm each one. The app tells the Hub before every turn.
+- **A new chat** (the + button or Ctrl+N) shows what the page is for, its keys, and three example questions. An example fills the composer; the user sends it.
 - **Writes wait for the user.** The Hub refuses any tool that may write until the user has seen its tool, child, environment and arguments and pressed **Approve** ([Writes from the Chat page](usage-policy.md#writes-from-the-chat-page)). When nothing waits any more, the app tells the agent what was approved, and it repeats the call. The next question, in any chat, ends every older request and approval.
-- **Answers are text from outside.** Markdown is shown without HTML; no image or file is loaded, and no link opens.
-- **Usage.** The footer shows the limits the agent reports and the tokens of this chat; each answer has its own tokens and time. An agent that reports no limits is shown as such, never estimated.
-- **History.** Each chat is one file, encrypted for the Windows user (DPAPI), in `%LOCALAPPDATA%\batonworks-status\chats`. The history menu opens a chat, deletes it, or deletes all, after a confirmation. The agent's program keeps its own copy of a session in its own folder, which the app never deletes. What the agent reads goes to its provider, as in an IDE.
-- **The key.** Ctrl+Alt+B opens the page with the cursor in the question box, from the mini bar too, while the app runs. When another program holds the key, the page says so.
+- **Answers are text from outside.** Markdown is shown without HTML; no image or file is loaded, and no link opens (its tooltip says where it leads). **Copy** under an answer copies its Markdown. One line over it names the tools the agent used, each once.
+- **Usage.** The line under the composer shows the limits the agent reports and the tokens of this chat; each answer has its own tokens and time. An agent that reports no limits is shown as such, never estimated.
+- **History.** Each chat is one file, encrypted for the Windows user (DPAPI), in `%LOCALAPPDATA%\batonworks-status\chats`. The history menu opens a chat, or deletes the open one or all of them, after a confirmation. A wide window lists the chats in the side rail too; a click, or Enter, opens one, but not while the agent works. The agent's program keeps its own copy of a session in its own folder, which the app never deletes. What the agent reads goes to its provider, as in an IDE.
+- **The key.** Ctrl+Alt+B opens the page with the cursor in the composer, from the mini bar too, while the app runs. When another program holds the key, the page says so.
 
 ## Architecture
 
@@ -205,8 +206,8 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/status.py` | Logic, no Qt. It reads the URL and admin token from the connection file. It calls `GET /health`, then `GET /dashboard/api/status` with the bearer, and builds a `HubSnapshot`. Requests go only to the `127.0.0.1` URL in the connection file, bypass any configured proxy, and time out after 3 s. |
 | `desktop/i18n.py` | `Translator`: text from the `desktop.*` keys (plus the shared `connection.*` and `clients.empty` keys) in `desktop/locales/<lang>.json`; `system_language` reads the Windows display language. |
 | `desktop/theme.py` | Every design token: the `LIGHT` and `DARK` palettes, the `GLASS` values per theme, tone tokens, spacing, sizes, fonts, timings. `stylesheet(theme, glass)` builds the Qt stylesheet of the window and its frosted cards; `apply_fluent(look, accent)` themes the Fluent controls; `backdrop_tint(theme)` gives the acrylic tint. |
-| `desktop/widgets.py` | `Card` (the frosted panel, styled by `QFrame#card`), `Row` (tone icon, name, detail), `Page` (a Settings tab, with segmented, switch, and slider rows; `switch_row`), `segments`, `PageSlider` (reports only the user's choices; the wheel scrolls the page), `set_switch` (a switch's value and enabled state), `ElidedLabel` and `show_elided` (one line cut to its width), `ConfirmButton` (two-step confirm), `button` (Fluent push button), `icon_button` (Fluent icon-only button, or a toggle), `label` (plain label with a role), `tone_pixmap` and `arc_pixmap` (the tone icons and the busy arc), `set_props` (dynamic properties), and `dot_icon`. |
-| `desktop/shell.py` | The frame of the window: `NavCard` (the side rail), `ScrollPage` and `OverviewPage`, `fit_rect` (where the window opens, no screen needed), and `ShellMixin` (`show_page`, the breakpoints, full screen, shortcuts, the remembered place). |
+| `desktop/widgets.py` | `Card` (the frosted panel, styled by `QFrame#card`), `Row` (tone icon, name, detail), `Page` (a Settings tab, with segmented, switch, and slider rows; `switch_row`), `segments`, `PageSlider` (reports only the user's choices; the wheel scrolls the page), `set_switch` (a switch's value and enabled state), `ElidedLabel` and `show_elided` (one line cut to its width), `ConfirmButton` (two-step confirm), `button` (Fluent push button), `icon_button` (Fluent icon-only button, or a toggle), `label` (plain label with a role), `tone_pixmap` and `arc_pixmap` (the tone icons and the busy arc), `set_props` (dynamic properties), `borderless` (a Fluent text widget without the look of an input), and `dot_icon` (a dot, or the square of **Stop**). |
+| `desktop/shell.py` | The frame of the window: `NavCard` (the side rail, with `RecentChats` on the Chat page), `ScrollPage` and `OverviewPage`, `fit_rect` (where the window opens, no screen needed), and `ShellMixin` (`show_page`, the breakpoints, what a narrow Chat page hides, full screen, shortcuts, the remembered place). |
 | `desktop/mini.py` | `MiniBar`, the pinned one-line bar of compact mode: dots updated in place, drag to move (`startSystemMove`), and the `C: <profile>` account button with its menu. |
 | `desktop/accounts.py` | Logic, no Qt. `Agent` (the agent table, `AGENTS`), `discover` (profiles by sign-in file presence), `name_for`, the in-place edit of JSON with comments (`parse_settings`, `write_vscode`, `read_vscode`), the user environment (`read_terminal`, `write_terminal`), and `AccountStore` (`read_states`, `switch`). |
 | `desktop/accounts_page.py` | `AccountsPage`, the content of the AI accounts card: the two target switches, ⟳, one `AgentSection` per agent, and the note. `active_text` and `active_profile` build the caption and the profile in use. |
@@ -214,7 +215,10 @@ The **connection file** is `%LOCALAPPDATA%\batonworks\connection.json`: `{"versi
 | `desktop/chat_agents.py` | Logic, no Qt. `available` (each installed agent, once per signed-in profile), `read_models` (models and efforts), `other_servers` (what Antigravity must not use), `read_limits`, and the environment an agent runs in. |
 | `desktop/chat_runner.py` | Logic, no Qt. The command line, stdin and working folder of each agent, `PARSERS` (each agent's JSON lines as `Event`s; an unknown line gives none), and `TurnProcess` (run, stop, idle limit). |
 | `desktop/chat_store.py` | Logic, no Qt. `Conversation`, `Message`, and `ChatStore`, the encrypted history. |
-| `desktop/chat_page.py` | `ChatPage`: the choices, `Transcript`, `ApprovalPanel`, and the question box. It shows a `ChatView` and reports through `ChatActions`. |
+| `desktop/chat_view.py` | Logic, no Qt. `ChatView` (what the page shows but the messages), `ChatActions` (what the user can do on it), and the texts of the limits and counts. |
+| `desktop/chat_page.py` | `ChatPage`: the header (agent, new chat, history), the transcript, `ApprovalPanel`, the composer, and the usage line. It shows a `ChatView` and reports through `ChatActions`. |
+| `desktop/chat_transcript.py` | `Transcript`: the messages as one document, so a selection can span them, and a streaming answer replaces only itself. It gives Markdown the app's look, draws the panels under questions and code, and runs the page's own links (**Copy**, the examples). |
+| `desktop/chat_composer.py` | `Composer`, the page's one input: `QuestionBox` (grows with its text), the model, effort and plan choices (`Picker`, a flat drop-down), **Send** and **Stop**. |
 | `desktop/chat_controller.py` | `ChatMixin`: the chat's state, the worker calls (`chat_*` queue kinds), and `ChatService`, the parts of the machine that tests replace. |
 | `desktop/hotkey.py` | `Hotkey`: Ctrl+Alt+B through `win32.register_chat_hotkey` and a Qt native event filter. |
 | `desktop/settings.py` | `SettingsPanel`, the Settings card (title, tab row, one visible page, restart notice), and `AppearancePage`. Pages report choices through callbacks and show the current ones through `sync`; `StatusWindow` applies and saves them. |
@@ -282,15 +286,16 @@ The title bar stays native (theme-colored, not blurred), for moving the window, 
 
 ## Window and pages
 
-One page shows at a time, at every size; the Hub state, the navigation and the footer always show.
+One page shows at a time, at every size; the Hub state and the navigation always show, and so does the footer, except on a narrow Chat page.
 
 | Window width | Layout |
 |---|---|
 | below `WIDE_WIDTH` (640 px) | One column. The Hub card has icon buttons for the pages and the mini bar. |
-| from 640 px | A side rail (`RAIL_WIDTH` 208 px) with the Hub card, the named pages, **Mini bar**, **Full screen**, and the footer; the page beside it. |
+| from 640 px | A side rail (`RAIL_WIDTH` 208 px) with the Hub card, the named pages, the recent chats (on the Chat page, from `RECENT_CHATS_HEIGHT` 480 px of height), **Mini bar**, **Full screen**, and the footer; the page beside it. |
 | from `TWO_COLUMN_WIDTH` (1008 px) | The same, with the Overview in two columns. |
 
 - **Pages.** Overview (Child MCPs, Waiting for you, AI clients, Updates), Chat, AI accounts, Settings. Ctrl+1 to Ctrl+4 open them. Each scrolls on its own and keeps its place; Chat fills the page, and only its messages scroll. Accounts and Settings are forms of at most `FORM_WIDTH` (640 px).
+- **Narrow Chat page.** Its messages need the height, so in one column the page hides the footer card and the Hub's mode while the Hub runs and nothing went wrong. Both are back as soon as the Hub is not running or an action failed (`ShellMixin._fit_frame`).
 - **Size.** The smallest window is 400 x 420; a first start opens 1040 x 680 in the middle of the screen, or less on a smaller one. The place, the size and the maximized state are remembered; full screen is not. A place on a screen that is gone opens on one that exists (`shell.fit_rect`).
 - **Keyboard.** Every action works from the keyboard. A row that opens something (a child with an incomplete config) is reached with Tab, runs with Enter or Space, and shows a focus ring.
 - **Wheel.** Over a slider the wheel scrolls the page; it never changes the value.
@@ -321,6 +326,12 @@ These are the rules for every UI change in the app. A change that breaks one upd
 - **Responsive controls.** Fluent controls have hover, pressed, and disabled states, and a pointing-hand cursor. A Fluent button is as wide as its label needs, so a row of buttons must leave room for the longest label in both languages (a test checks the update card).
 - **Elided text.** A line that may be long is cut with "…" to the room its row or card has (`widgets.show_elided`). `Row` cuts the state word and the detail to the width they share (`Row.room`), and `ElidedLabel` fills its line. Both cut again on every resize, so a wider window shows the whole text; the tooltip holds the full text while it is cut.
 - **Accounts page.** A page of its own, not a fifth Settings tab: five tabs do not fit the tab row of a narrow window. Its profile list is a Fluent `ComboBox` beside a plain **Switch** button; the targets are `Page.switch_row` switches.
+- **Chat page.** It looks and works like the chat of a code editor, and exactly one thing on it looks like an input.
+  - The card is solid `canvas` (`QFrame#card[solid="true"]`) whatever the glass is, because it is read, not glanced at. On it, a question stands on `line`; code, the composer, and a write that waits stand on `surface`. Text and links reach 4.5:1 on what they stand on, in both themes.
+  - The composer is the only widget with an edge: `muted` at `INPUT_EDGE_ALPHA` (3:1), and `blue` while the question has the focus. The conversation and the arguments of a write have none (`widgets.borderless`); a drop-down shows a fill under the mouse and an edge with Tab.
+  - The page is one centered column of at most `READING_WIDTH` (720 px). A question starts `QUESTION_INDENT` (48 px) further right, the answer is plain text under it, and no label names the speaker.
+  - What is secondary is a caption: the tools over an answer, its tokens and time under it, and the limits.
+  - **Send** is the page's primary button, and **Approve** that of a write that waits. **Send** is disabled without a question, and **Stop** takes its place while the agent works.
 - **Settings page.** One card on a page of its own, never a second window; the overview is hidden while it shows.
   - The title is on the first line and the tab row (Appearance | Hub | MCPs | Config) on the second, from the left edge, because four tabs do not fit beside the title in a narrow window. One tab shows at a time, so the card stays short.
   - Each row is a caption on the left and a control on the right. Theme, language, glass, glass style, and the tabs are a Fluent `SegmentedWidget` (one segment per value; its route key is `str(value)`; the selected one has Fluent's indicator). The four on/off choices (Track AI clients, BitNet, Start Hub at sign-in, Open this app at sign-in) and each child MCP's on/off row are Fluent `SwitchButton`s made by `Page.switch_row`, with the On/Off text from `desktop.settings.on` and `off`; `widgets.set_switch` shows the value, and an unknown value (the Hub is not running) shows off and disabled. Amounts are Fluent sliders with their value in percent.
@@ -406,7 +417,8 @@ The app's own keys:
 - `desktop.nav.{overview,waiting,chat,accounts,miniBar}`, `desktop.fullScreen.{on,off}`
 - `desktop.compact.{on,off}`, `desktop.mini.{clients,dot,account,accountTip}`
 - `desktop.section.accounts`, `desktop.accounts.{intro,open,refresh,switch,other,unreadable,unavailable,mismatch,empty,noTargets,failed}`, `desktop.accounts.target.{vscode,terminal}`, `desktop.accounts.active.{vscode,terminal}`, `desktop.accounts.switched.{claude,codex}`, `desktop.accounts.error.{read,switch}`
-- `desktop.chat.{open,you,agent,ask,send,stop,new,history,delete,clear,agentTip,model,effort,effortItem,auto,autoTip,working,note,used,stopped,timedOut,failed,approved,noAgents,agentMissing,hubStopped,hotkeyTaken}`
+- `desktop.chat.{open,conversation,recent,ask,send,stop,new,history,delete,clear,agentTip,model,effort,mode,working,note,used,copy,copied,stopped,timedOut,failed,approved,noAgents,agentMissing,hubStopped,hotkeyTaken}`
+- `desktop.chat.welcome`, `desktop.chat.welcome.{tools,keys}`, `desktop.chat.example.{data,code,ticket}`, `desktop.chat.mode.{auto,plan}`
 - `desktop.chat.history.empty`, `desktop.chat.delete.{text,yes,no}`, `desktop.chat.limits.{used,none,noneTip,reset}`, `desktop.chat.approval.title`, `desktop.chat.error.{hub,start,save,delete,agents,models,approvals,decided}`
 - `desktop.settings.{confirm,pending,restartNow,loading,needsHub}`, `desktop.settings.tab.{appearance,hub,mcps,config}`
 - `desktop.settings.config.{ready,readyRestart,missing,none,invalid,open,opened,note}`, `desktop.settings.config.disabled.{needsHub,readOnly}`
@@ -450,10 +462,10 @@ Rules:
 ## Screenshot review
 
 ```powershell
-uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,settings,settings-hub,settings-mcps,settings-config,accounts,chat,chat-approval,chat-new,compact] [--lang en,vi] [--theme light,dark] [--size narrow,medium,wide]
+uv run python -m batonworks.desktop --screenshot <folder> [--states running,ui,starting,stopped,not_installed,unauthorized,update,settings,settings-hub,settings-mcps,settings-config,accounts,chat,chat-busy,chat-approval,chat-new,compact] [--lang en,vi] [--theme light,dark] [--size narrow,medium,wide]
 ```
 
-The command opens the window on top of other windows and renders fixed sample data for each listed state, language, theme, and size (`screenshot.SIZES`: one per layout). The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` state is the running sample with a newer version offered. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `accounts` state is the running sample with the AI accounts page open on sample profiles (`screenshot.SampleAccounts`, which never reads or writes the machine). The `compact` state is the `ui` sample as the mini bar, with the sample `C: acc2` button. It saves `<state>-<language>-<theme>-<size>.png` for each combination, prints the paths, and exits.
+The command opens the window on top of other windows and renders fixed sample data for each listed state, language, theme, and size (`screenshot.SIZES`: one per layout). The `settings`, `settings-hub`, and `settings-mcps` states are the running sample with that Settings tab open, filled with sample Hub settings. The `update` state is the running sample with a newer version offered. The update sample offers `screenshot.SAMPLE_RELEASE` (0.5.1) over `SAMPLE_CURRENT` (0.5.0), so it is a real newer version. The `accounts` state is the running sample with the AI accounts page open on sample profiles (`screenshot.SampleAccounts`, which never reads or writes the machine). The `chat` states show sample chats (`screenshot.SampleChat`, which starts no program): an answer, the agent at work (`chat-busy`), a write that waits (`chat-approval`), and a new chat (`chat-new`). The `compact` state is the `ui` sample as the mini bar, with the sample `C: acc2` button. It saves `<state>-<language>-<theme>-<size>.png` for each combination, prints the paths, and exits.
 
 - It never reads or changes the live Hub, `hub.json`, the sign-in tasks, or the agent accounts, so a review never restarts or switches anything.
 - Every list defaults to all values.
@@ -479,7 +491,7 @@ The command opens the window on top of other windows and renders fixed sample da
 
 `tests/desktop/test_desktop_accounts.py` covers the account logic offline, with a temporary home, a temporary `settings.json`, a fake registry, and a fake broadcast: profile names and discovery, the scanner, every in-place edit and refusal, the backup, the BOM, the user variable set and removed, and a switch where one target fails. `tests/desktop/test_desktop_accounts_page.py` covers the page, its button, the remembered targets, compact mode, and the mini bar menu.
 
-`tests/desktop/test_desktop_chat.py` covers the chat logic without Qt (agents, commands, each agent's stream, stop and time limit, encrypted history), and `test_desktop_chat_page.py` the page with a fake agent and Hub: asking, stopping, every failure, approvals, history, and the key.
+`tests/desktop/test_desktop_chat.py` covers the chat logic without Qt (agents, commands, each agent's stream, stop and time limit, encrypted history), and `test_desktop_chat_page.py` the page with a fake agent and Hub: asking, stopping, every failure, approvals, history and the recent chats, the composer, the look of an answer, the Tab order, what a narrow page hides, and the key.
 
 `tests/desktop/test_desktop_window_status.py`, `test_desktop_settings_panel.py`, `test_desktop_update_window.py`, `test_desktop_screenshot.py`, and `test_desktop_cli.py` cover the window (their shared Qt setup is in `tests/helpers/window.py`) on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`), so no window opens and the tests run on every OS, CI included:
 

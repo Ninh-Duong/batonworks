@@ -101,8 +101,8 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_samples_cover_every_hub_state(self) -> None:
         self.assertEqual({sample.hub for sample in screenshot.SAMPLES.values()}, set(status.HUB_TONES))
-        self.assertEqual(screenshot.STATES[-9:], ("settings", "settings-hub", "settings-mcps", "settings-config",
-                                                  "accounts", "chat", "chat-approval", "chat-new", "compact"))
+        self.assertEqual(screenshot.STATES[-10:], ("settings", "settings-hub", "settings-mcps", "settings-config",
+                                                   "accounts", "chat", "chat-busy", "chat-approval", "chat-new", "compact"))
         accounts_sample = screenshot.SampleAccounts()
         self.assertIs(accounts_sample.read_states(), screenshot.SAMPLE_ACCOUNTS)
         self.assertEqual(accounts_sample.switch("claude", "default", ()).failed, ())

@@ -100,7 +100,7 @@ The Chat page of batonworks Status connects as the client `batonworks Chat`, and
 
 - The plan's `writes`, the access switches and the other rules still apply.
 - The Hub's own one-time sync of a never-synced Jira ticket inside a read is not asked for.
-- The page's `auto` or `plan` switch answers the [session question](#playbook-confirmation), and `auto` also skips the playbook and execution questions, whatever the settings say; a `confirm_mode` from this client is ignored.
+- The page's plan choice, `auto` or `plan`, answers the [session question](#playbook-confirmation), and `auto` also skips the playbook and execution questions, whatever the settings say; a `confirm_mode` from this client is ignored.
 - Every other client is unchanged. The client name is a label, not a credential: this protects the user from the page's agent, not from another program that holds the client token.
 
 ## Plan IDs and argument checks

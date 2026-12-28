@@ -38,7 +38,8 @@ def write_private_config(private: Path) -> Path:
     hub_path.write_text(json.dumps({
         "version": 1,
         "servers": {"fake-child": {"enabled": True, "configFile": str(child_path), "access": {"execute": True}}},
-        "settings": {"policy": {"confirmPlaybook": "off"}, "children": {"protocolMode": "legacy"}},
+        # The wait ends when the child answers; a busy computer can need more than the default 10 seconds for that.
+        "settings": {"policy": {"confirmPlaybook": "off"}, "children": {"protocolMode": "legacy", "startupWaitSeconds": 60}},
         "features": {"fake-feature": {
             "enabled": True,
             "tools": [{"server": "fake-child", "name": "echo_unicode", "exposeAs": "fake__echo_unicode"}],
