@@ -268,6 +268,8 @@ On Windows, `win32.style_window` styles the native window in three steps:
 
 The window has `WA_TranslucentBackground`, and with glass the stylesheet leaves the window background transparent. Cards are the theme's `surface` at `card_alpha`, with a light edge (`GLASS[theme]["border"]`). The blurred desktop shows through every card, and Qt draws text with correct alpha, so text stays crisp.
 
+Two things keep the window readable while the glass is off. `WA_TranslucentBackground` also turns on `WA_NoSystemBackground`, so the window turns that one off again: otherwise nobody paints its `canvas`, and it is black. And a page (`ScrollPage`) makes only itself transparent: a rule for every `QWidget` in it, as in qfluentwidgets' `enableTransparentBackground`, would take the fill of its cards, with and without glass.
+
 **Contrast.** Every caption must reach 4.5:1 on the card over the worst-case desktop, white or black, in both themes, so the defaults are tuned for it. The light `muted` color is `#3e454e` (it was `#6b7788`). The dark card default alpha is 0.82 (it was 0.45). Measured on the default card and tint, light `muted` gives 9.60:1 on white and 4.51:1 on black, dark `muted` gives 4.61:1 on white and 6.48:1 on black, and `ink` passes everywhere.
 
 **Why not the documented backdrop.** A spike compared it with the accent above. `DWMWA_SYSTEMBACKDROP_TYPE` (acrylic) looked right only while the window was active: once another window took focus, Windows replaced the blur with a flat gray fallback. A status window spends most of its time inactive. The accent policy stays blurred in both states, so the app uses it, although the API is undocumented. If a Windows update breaks it, `set_acrylic` returns False and the app falls back to the opaque design below.
@@ -280,7 +282,7 @@ The window has `WA_TranslucentBackground`, and with glass the stylesheet leaves 
 
 The tint slider applies to both styles.
 
-**Fallback.** Where the acrylic accent is unavailable (it failed, other systems, the offscreen test platform), `glass` is False: the window background is the opaque `canvas` color, and cards are opaque `surface` with a `line` edge.
+**Without glass.** While the user has it off, or where the acrylic accent is unavailable (it failed, other systems, the offscreen test platform), `glass` is False: the window background is the opaque `canvas` color, and cards are opaque `surface` with a `line` edge.
 
 The title bar stays native (theme-colored, not blurred), for moving the window, the taskbar, and Alt+Tab.
 
@@ -499,7 +501,7 @@ The command opens the window on top of other windows and renders fixed sample da
 - starting/stopped transitions and footer errors;
 - the buttons, the Settings page, and its controls:
   - the theme and language segments;
-  - the glass switch;
+  - the glass switch, and the colors that are drawn on every page with and without glass;
   - the sliders: a live restyle, and one save after a delay or on close;
   - controls disabled when glass is unavailable;
   - reset;
