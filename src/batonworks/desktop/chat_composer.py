@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from math import ceil
 from typing import Any
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
@@ -77,8 +78,15 @@ class QuestionBox(PlainTextEdit):
         self.textChanged.connect(self.fit)
 
     def fit(self) -> None:
-        lines = max(1, min(int(self.document().size().height()), INPUT_LINES))
-        self.setFixedHeight(self.fontMetrics().lineSpacing() * lines + 2 * theme.SPACE_S + 1)  # one pixel less scrolls
+        """Each line counts as high as it is drawn: a font can need more than its own line spacing, and so can an emoji."""
+        lines: list[float] = []
+        block = self.document().firstBlock()
+        while block.isValid() and len(lines) < INPUT_LINES:
+            self.blockBoundingRect(block)  # lays out a block that was just written
+            layout = block.layout()
+            lines += [layout.lineAt(index).height() for index in range(layout.lineCount())]
+            block = block.next()
+        self.setFixedHeight(ceil(sum(lines[:INPUT_LINES])) + 2 * theme.SPACE_S + 1)  # one pixel less scrolls
 
     def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         super().resizeEvent(event)

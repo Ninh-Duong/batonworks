@@ -19,7 +19,7 @@ from tests.helpers.window import QT_MISSING, HubSnapshot, QApplication, QTest, Q
 
 if QT_MISSING is None:
     from PySide6.QtCore import QUrl
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QTextCharFormat
 
     from batonworks.desktop import chat_composer, chat_controller, chat_page, chat_view, hotkey, theme
     from batonworks.desktop.chat_transcript import tools_line
@@ -388,6 +388,12 @@ class ChatPageTest(unittest.TestCase):
             self.assertEqual(box.verticalScrollBar().maximum() > 0, lines > chat_composer.INPUT_LINES)
         self.assertEqual((heights[0], heights[3]), (heights[1], heights[4]))
         self.assertLess(heights[1], heights[2])
+        high = QTextCharFormat()  # as a sign that another font draws: its line is higher than the box's own font says
+        high.setFontPointSize(30)
+        box.clear()
+        box.textCursor().insertText("x", high)
+        QApplication.processEvents()
+        self.assertEqual(box.verticalScrollBar().maximum(), 0)
 
     def test_an_example_is_written_in_the_box_and_not_sent(self) -> None:
         self.page.transcript.anchorClicked.emit(QUrl("example:0"))
@@ -418,10 +424,10 @@ class ChatPageTest(unittest.TestCase):
 
     def test_tab_goes_through_the_page_from_top_to_bottom(self) -> None:
         self.activate()
-        self.box.question.setPlainText("a question")
+        self.box.question.setPlainText("a long question\n" * 2 * chat_composer.INPUT_LINES)
         order = [self.page.agent_box, self.page.new_button, self.page.history_button, self.page.transcript, self.box.question,
                  self.box.model_box, self.box.effort_box, self.box.mode_box, self.box.send_button]
-        self.page.show_messages([Message("agent", "[a link](https://example.com)")])
+        self.page.show_messages([Message("agent", "[a link](https://example.com)\n\n" * 100)])
         order[0].setFocus()
         for here, following in zip(order, order[1:], strict=False):
             QTest.keyClick(here, Qt.Key.Key_Tab)

@@ -23,7 +23,7 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon, InfoBadge
+from qfluentwidgets import FluentIcon, InfoBadge, ScrollBar
 from . import accounts, gates, hub_api, status, system, theme, update, usage, win32, processing
 from .accounts_page import AccountsPage
 from .chat_page import ChatPage
@@ -229,6 +229,9 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, ChatMixin, Gate
         self._arrange(self.width())
         self.show_page("overview")
         self._add_shortcuts()
+        for bar in self.findChildren(ScrollBar):
+            for arrow in (bar.groove.upButton, bar.groove.downButton):
+                arrow.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Tab would stop on them, and nothing shows where it is
 
     def _build_pages(self) -> None:
         """The pages; one shows at a time."""
