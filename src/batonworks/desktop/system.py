@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -53,15 +54,21 @@ def start_hub(run: Callable[..., Any] = subprocess.run) -> None:
 
 
 def kill_tree(process: Any) -> None:
-    """End a program the app started and everything that program started; never raises."""
+    """End a program the app started and everything that program started; never raises. Off Windows the program must have
+    been started with `start_new_session`, which Windows ignores."""
     if sys.platform == "win32":
         try:
             subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True,
                            timeout=KILL_TIMEOUT_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError):
             pass
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass  # it has ended, or leads no group
     try:
-        process.kill()  # also when the tree kill failed, or off Windows
+        process.kill()  # also when the tree kill failed
     except OSError:
         pass
 

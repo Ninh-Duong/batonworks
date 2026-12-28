@@ -268,7 +268,7 @@ class TurnProcess:
                 return 0
             process = self._process = self._start(
                 argv, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+                encoding="utf-8", errors="replace", creationflags=NO_WINDOW, start_new_session=True)
         self._heard = time.monotonic()
         ended = threading.Event()
         threading.Thread(target=self._watch, args=(process, ended), name="batonworks-status-chat-watch", daemon=True).start()

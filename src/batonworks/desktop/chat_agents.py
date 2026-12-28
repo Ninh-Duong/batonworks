@@ -214,7 +214,8 @@ def read_limits(agent: ChatAgent, model_title: str, run: Run = subprocess.run,
 def _ask_app_server(agent: ChatAgent, method: str, start: Callable[..., Any]) -> dict[str, Any]:
     """One request to `codex app-server`, a JSON-RPC server on stdin and stdout."""
     server = start([str(agent.program), "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                   stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", env=agent.environment(), creationflags=NO_WINDOW)
+                   stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", env=agent.environment(), creationflags=NO_WINDOW,
+                   start_new_session=True)
     timer = threading.Timer(QUERY_TIMEOUT_SECONDS, kill_tree, (server,))
     timer.start()
     with server as process:
