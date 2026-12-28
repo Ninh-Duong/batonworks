@@ -246,6 +246,17 @@ class ContrastTest(unittest.TestCase):
                     with self.subTest(theme=name, desktop=desktop, token=token):
                         self.assertGreaterEqual(theme.contrast(theme.PALETTES[name][token], card), 4.5)
 
+    def test_the_chat_page_is_readable_and_its_input_is_seen(self) -> None:
+        for name, palette in theme.PALETTES.items():
+            for background, tokens in (("canvas", ("ink", "muted", "blue", "red")), ("surface", ("ink", "muted")), ("line", ("ink",))):
+                for token in tokens:
+                    with self.subTest(theme=name, background=background, token=token):
+                        self.assertGreaterEqual(theme.contrast(palette[token], palette[background]), 4.5)
+            edge = _over(_rgb(palette["muted"]), _rgb(palette["surface"]), theme.INPUT_EDGE_ALPHA)
+            self.assertGreaterEqual(theme.contrast("#" + "".join(f"{round(channel):02x}" for channel in edge), palette["canvas"]), 3)
+            rules = theme.stylesheet(theme.Appearance(theme=name, card_opacity=0), glass_active=True)
+            self.assertIn(f'QFrame#card[solid="true"] {{ background: {palette["canvas"]}; }}', rules)  # whatever the glass is
+
     def test_the_breakpoints_are_ordered_and_the_first_size_uses_both_columns(self) -> None:
         widths = (theme.MINIMUM_SIZE[0], theme.WIDE_WIDTH, theme.TWO_COLUMN_WIDTH, theme.FIRST_SIZE[0])
         self.assertEqual(list(widths), sorted(set(widths)))

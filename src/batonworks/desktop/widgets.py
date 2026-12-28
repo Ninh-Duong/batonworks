@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import (
     InfoBarIcon, PrimaryPushButton, PushButton, SegmentedWidget, Slider, SwitchButton, ToolButton, TransparentToggleToolButton,
-    TransparentToolButton, isDarkTheme,
+    TransparentToolButton, isDarkTheme, setCustomStyleSheet,
 )
 
 from . import theme
@@ -37,6 +37,14 @@ def set_props(widget: QWidget, **properties: object) -> None:
         widget.setProperty(name, value)
     widget.style().unpolish(widget)
     widget.style().polish(widget)
+
+
+def borderless(edit: Any) -> None:
+    """Take the frame, the fill, and the focus line off a Fluent text widget, so it does not look like an input."""
+    name = type(edit).__name__
+    rule = f"{name}, {name}:hover, {name}:focus {{ background: transparent; border: none; padding: 0; }}"
+    setCustomStyleSheet(edit, rule, rule)
+    edit.layer.hide()
 
 
 def label(text: str = "", *, role: str | None = None, wrap: bool = False) -> QLabel:
@@ -515,14 +523,15 @@ class ProcessingLog(FadingLog):
         return text
 
 
-def dot_icon(color: str, size: int = theme.ICON_SIZE) -> QIcon:
-    """An antialiased filled circle on a transparent square."""
+def dot_icon(color: str, size: int = theme.ICON_SIZE, *, square: bool = False) -> QIcon:
+    """An antialiased filled circle on a transparent square; `square` is the smaller, square sign of a Stop button."""
+    inset, radius = (size / 5, size / 8) if square else (1, size / 2)
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(color))
-    painter.drawEllipse(1, 1, size - 2, size - 2)
+    painter.drawRoundedRect(QRectF(inset, inset, size - 2 * inset, size - 2 * inset), radius, radius)
     painter.end()
     return QIcon(pixmap)

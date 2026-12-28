@@ -10,11 +10,11 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QRect, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon, ScrollArea, TransparentTogglePushButton, setCustomStyleSheet
+from PySide6.QtWidgets import QHBoxLayout, QListWidgetItem, QVBoxLayout, QWidget
+from qfluentwidgets import FluentIcon, ListWidget, ScrollArea, TransparentTogglePushButton, setCustomStyleSheet
 
 from . import theme
-from .widgets import Card
+from .widgets import Card, label
 
 PAGES = ("overview", "chat", "accounts", "settings")
 PAGE_ICONS = {"overview": FluentIcon.HOME, "chat": FluentIcon.CHAT, "accounts": FluentIcon.PEOPLE, "settings": FluentIcon.SETTING}
@@ -36,11 +36,45 @@ class NavButton(TransparentTogglePushButton):
         return QSize(0, super().minimumSizeHint().height())  # Fluent draws the icon at the left edge for width 0
 
 
+class RecentChats(QWidget):
+    """The chats under the rail's pages while the Chat page shows; a click, or Enter, opens one."""
+
+    def __init__(self, on_chat: Callable[[str], None]) -> None:
+        super().__init__()
+        self._chats: tuple[tuple[str, str], ...] = ()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, theme.SPACE_M, 0, theme.SPACE_S)
+        column.setSpacing(theme.SPACE_XS)
+        self.title = label(role="section")
+        self.title.setContentsMargins(theme.SPACE_M, 0, 0, 0)
+        self.rows = ListWidget()
+        self.rows.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        for opened in (self.rows.itemClicked, self.rows.itemActivated):
+            opened.connect(lambda row: on_chat(row.data(Qt.ItemDataRole.UserRole)))
+        column.addWidget(self.title)
+        column.addWidget(self.rows, 1)
+
+    def show_chats(self, chats: tuple[tuple[str, str], ...], current: str, enabled: bool) -> None:
+        """`chats` are (ID, title), newest first; the list keeps its place while they stay the same."""
+        if chats != self._chats:
+            self._chats = chats
+            self.rows.clear()
+            for chat_id, title in chats:
+                row = QListWidgetItem(title)
+                row.setData(Qt.ItemDataRole.UserRole, chat_id)
+                row.setToolTip(title)
+                row.setSizeHint(QSize(1, theme.CHAT_ROW_HEIGHT))  # no wider than the list, so a long title is cut
+                self.rows.addItem(row)
+        self.title.setVisible(bool(chats))
+        self.rows.setCurrentRow(next((index for index, (chat_id, _title) in enumerate(chats) if chat_id == current), -1))
+        self.rows.setEnabled(enabled)
+
+
 class NavCard(Card):
     """The side rail's navigation: the pages at the top, the window's own actions at the bottom."""
 
     def __init__(self, *, on_page: Callable[[str], None], on_compact: Callable[[], None],
-                 on_full_screen: Callable[[], None]) -> None:
+                 on_full_screen: Callable[[], None], on_chat: Callable[[str], None]) -> None:
         super().__init__()
         self.content.setContentsMargins(theme.SPACE_XS, theme.SPACE_S, theme.SPACE_XS, theme.SPACE_S)
         self.pages = {name: NavButton(PAGE_ICONS[name], lambda chosen=name: on_page(chosen)) for name in PAGES}
@@ -48,6 +82,8 @@ class NavCard(Card):
         self.full_screen_button = NavButton(FluentIcon.FULL_SCREEN, on_full_screen, checkable=False)
         for entry in self.pages.values():
             self.content.addWidget(entry)
+        self.chats = RecentChats(on_chat)
+        self.content.addWidget(self.chats, 1000)
         self.content.addStretch(1)
         self.content.addWidget(self.compact_button)
         self.content.addWidget(self.full_screen_button)
@@ -136,6 +172,7 @@ class ShellMixin:
         for key in PAGES:
             self.nav.pages[key].setChecked(key == name)
             self.page_buttons[key].setChecked(key == name)
+        self._fit_frame()
         if name == "settings":
             self.load_tab(self.settings.tab)
         elif name == "accounts":
@@ -172,6 +209,15 @@ class ShellMixin:
         self.pages["overview"].set_columns(columns)
         self.hub_row.fit()  # the row lost or gained its buttons
 
+    def _fit_frame(self) -> None:
+        """Beside the Chat page a rail that is high enough lists the chats; in one column, what only says that all is well makes
+        room for the messages."""
+        chat = self.page == "chat"
+        quiet = chat and not self._arranged[0] and self._hub_running() and not self.message_key
+        self.nav.chats.setVisible(chat and self.height() >= theme.RECENT_CHATS_HEIGHT)
+        self.action_card.setVisible(not quiet)
+        self.mode_label.setVisible(bool(self.mode_label.text()) and not quiet)
+
     def _show_waiting(self) -> None:
         """How many runs wait for the user, on the Overview entry."""
         waiting = self.gates_count.text()
@@ -187,6 +233,7 @@ class ShellMixin:
         super().resizeEvent(event)
         if not self.compact:
             self._arrange(self.width())
+            self._fit_frame()  # not from a card's own resize: a part hidden while the layout runs misplaces the others
             self.save_timer.start()
 
     # Full screen

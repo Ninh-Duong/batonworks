@@ -49,6 +49,7 @@ class RenderMixin:
              self._render_accounts),
             ("chat", (language, self._chat_view_now()), self._render_chat),
             ("chat_messages", (language, self.chat.id, len(self.chat.messages)), self._render_messages),
+            ("chat_list", self._chat_list(), self._render_chat_list),
             ("icon", snapshot.tone if snapshot else "wait", self._render_icon),
         )
 
@@ -56,6 +57,7 @@ class RenderMixin:
         for widget, key in self._texts:
             widget.setText(self.t(key))
         for widget, key in ((self.nav.pages["chat"], "desktop.nav.chat"), (self.nav.pages["accounts"], "desktop.nav.accounts"),
+                            (self.nav.chats.title, "desktop.chat.recent"),
                             (self.nav.pages["settings"], "desktop.settings.open"),
                             (self.nav.compact_button, "desktop.nav.miniBar")):
             widget.setText(self.t(key))
@@ -65,6 +67,7 @@ class RenderMixin:
                             (self.accounts_button, "desktop.accounts.open"), (self.page_buttons["chat"], "desktop.chat.open")):
             widget.setToolTip(self.t(key))
             widget.setAccessibleName(self.t(key))
+        self.nav.chats.rows.setAccessibleName(self.t("desktop.chat.recent"))
         self.settings.retranslate(self.t)
         self.accounts_page.retranslate(self.t)
         self.chat_page.retranslate(self.t)
@@ -85,8 +88,7 @@ class RenderMixin:
             self.hub_row.show_state(self.snapshot.tone, self.t.hub_label(self.snapshot.hub))
             if hub == "running":
                 mode = self.t("desktop.mode.activityUi" if self.snapshot.activity_ui else "desktop.mode.fast")
-        self.mode_label.setText(mode)
-        self.mode_label.setVisible(bool(mode))
+        self.mode_label.setText(mode)  # _fit_frame shows it
 
     def clear_rows(self, rows: QVBoxLayout) -> None:
         while rows.count():
@@ -256,3 +258,4 @@ class RenderMixin:
             self.footer.setText(state[0])
             set_props(self.footer, role=state[1])
             self._footer_state = state
+        self._fit_frame()

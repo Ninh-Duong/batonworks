@@ -215,7 +215,7 @@ class StatusWindow(AppearanceMixin, ActionsMixin, AccountsMixin, ChatMixin, Gate
         self.grid.setRowStretch(1, 1)
         self._build_hub_card()
         self.nav = NavCard(on_page=self.show_page, on_compact=lambda: self.set_compact(True),
-                           on_full_screen=self.toggle_full_screen)
+                           on_full_screen=self.toggle_full_screen, on_chat=self.open_chat_by_id)
         self._build_action_card()
         self._build_pages()
         for row, card in enumerate((self.hub_card, self.nav, self.action_card)):
