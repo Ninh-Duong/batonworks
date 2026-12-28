@@ -29,7 +29,7 @@ from batonworks.core.settings import ChildrenSettings, Settings
 FAKE_CHILD = HUB_ROOT / "tests" / "fake_stdio_child.py"
 FAST = Backoff(initial=0.05, maximum=0.2)
 SLOW = Backoff(initial=30.0, maximum=60.0)  # no retry within a test
-WAIT_SECONDS = 20.0
+WAIT_SECONDS = 60.0  # every wait ends with what it waits for; a busy computer starts a child slowly
 
 
 class RecordingAudit(AuditLog):
@@ -101,7 +101,8 @@ class SupervisedChildTest(unittest.IsolatedAsyncioTestCase):
             self.tmp / "hub.json", {server.server_id: server for server in servers},
             tuple(route(server.server_id) for server in servers),
         )
-        runtime = HubRuntime(config, self.audit, Settings(children=ChildrenSettings(protocol_mode="legacy")))  # an outside server: no BCP
+        children = ChildrenSettings(protocol_mode="legacy", startup_wait_seconds=WAIT_SECONDS)  # an outside server: no BCP
+        runtime = HubRuntime(config, self.audit, Settings(children=children))
         runtime.child_backoff = backoff
         runtime.child_log_dir = self.tmp / "children"
         if opener is not None:
