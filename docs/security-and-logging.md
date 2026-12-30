@@ -51,7 +51,7 @@ Investigation timeline events live in the SQLite job store, not in `logs/batonwo
 
 Do not log credentials, full environment maps, complete tool arguments, or complete tool results by default. Log only safe metadata or explicitly reviewed, redacted fields. Keep logs local under `logs/`, restrict access, and rotate them to avoid unbounded growth.
 
-`scripts/check_leaks.py` scans tracked and non-ignored untracked files, including `uv.lock`, for machine paths, non-`example.com` email domains, and `config/private/`, `.local/`, `logs/`, `.env`, or `.env.*` path components. It skips only its own source and reports locations without printing matched text.
+`scripts/check_leaks.py` scans tracked and non-ignored untracked files, including `uv.lock`, for machine paths, non-`example.com` email domains, and `config/private/`, `.local/`, `logs/`, `.env`, or `.env.*` path components. It skips only its own source, does not check `.specify/` for absolute paths, and reports locations without printing matched text.
 
 When the Hub uses MCP `stdio`, stdout is reserved for protocol messages. Send application logs to a file or stderr; never write diagnostic text to stdout.
 
@@ -138,6 +138,6 @@ The BitNet [processing stream](bitnet.md#processing-stream) is transient metadat
 
 Every event that an agent's call writes, from its plan to its last tool call, also carries `run_id` and `agent` (never arguments or results). The Hub honors only a session that it registered itself: a client that claims to be an agent, over HTTP or stdio, gets neither the tags nor the skipped playbook offer ([research R2](../specs/011-batonworks-restructure/research.md)).
 
-`hub.started` of the shared service also lists the loaded `extensions`, empty in the default fast mode; the stdio Hub's carries `config`, `servers`, and `tool_count` instead. The result cache lives only in the Hub process memory and is cleared on restart; it never writes tool results to disk. It stores only results that pass the Hub's failure check: not `is_error`, and a first text block that does not start with `❌` or `Error:`. A successful or failed call to a tool without `readOnlyHint=true` drops that child's cached results.
+`hub.started` of the shared service also lists the loaded `extensions`, only `bitnet-setup` in the default fast mode; the stdio Hub's carries `config`, `servers`, and `tool_count` instead. The result cache lives only in the Hub process memory and is cleared on restart; it never writes tool results to disk. It stores only results that pass the Hub's failure check: not `is_error`, and a first text block that does not start with `❌` or `Error:`. A successful or failed call to a tool without `readOnlyHint=true` drops that child's cached results.
 
 To diagnose a failure, search for the `request_id` returned in the tool's error text.

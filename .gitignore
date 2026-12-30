@@ -35,7 +35,7 @@ config/**/*.local.yaml
 logs/
 *.log
 
-# Downloaded third-party sources, builds and models (created by preflight)
+# Downloaded third-party sources, builds and models (installed by the desktop app)
 vendor/*
 !vendor/README.md
 

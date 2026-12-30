@@ -17,9 +17,9 @@ The values an operator may want to change live in one optional `settings` object
 - **Every group and key is optional.** A missing one keeps its default.
 - **Unknown groups or keys are refused.** So is a value of the wrong type or out of range. The Hub does not start; `config.load.failed` in `logs/batonworks.jsonl` names the key, so a typo never silently keeps a default. The one exception is a [retired setting](#retired-settings).
 - Keys are camelCase, like the rest of the Hub config.
-- **Whole numbers:** a key whose default is a whole number takes only whole numbers.
-- **Other numbers:** every other numeric key takes any finite number.
-- **Text and lists:** `policy.mode`, `policy.confirmPlaybook`, `policy.confirmExecution`, `protocol.validateArguments`, `protocol.toolExposure`, `security.toolPinMode`, and `children.protocolMode` take one of the listed words; `policy.healthCheckTools` takes a list of tool names.
+- **Whole numbers:** every numeric key takes only whole numbers, except the ones below.
+- **Other numbers:** a key that is a time in seconds or minutes takes any finite number.
+- **Text and lists:** `policy.mode`, `policy.confirmPlaybook`, `policy.confirmExecution`, `protocol.validateArguments`, `protocol.toolExposure`, `security.toolPinMode`, and `children.protocolMode` take one of the listed words; `bitnet.model` and `bitnet.releaseRepository` take any text that is not empty; `policy.healthCheckTools` takes a list of tool names.
 - **True or false:** `jobs.promptCache` and `security.redactResults` take `true` or `false`.
 - All values must be positive, except where the table gives another range.
 
@@ -64,8 +64,8 @@ The values an operator may want to change live in one optional `settings` object
 | `jobs` | `contextChars` | `48000` | Character budget of a reader's conversation; older tool results are replaced by one-line evidence references. |
 | `jobs` | `promptCache` | `true` | Ask the model provider to cache the stable start of each prompt (tool definitions first). |
 | `jobs` | `providerTimeoutSeconds` | `60` | Timeout of one request to a model provider (OpenAI, Anthropic, Gemini, OpenCode). |
-| `jobs` | `providerOutputTokens` | `2048` | Output budget of one model call made by the Planner or a reader. |
-| `jobs` | `coordinatorInputChars` | `12000` | Characters of the findings the Analyst reads, and of the diff the Code reviewer reads (and the redaction limit of that payload). |
+| `jobs` | `providerOutputTokens` | `2048` | Output budget of one model call made by the Planner or a reader. The Test agent has its own fixed budget (8192), because it writes whole files. |
+| `jobs` | `coordinatorInputChars` | `12000` | Characters of the findings the Analyst reads; the Code reviewer reads up to four times as many of a diff (and the redaction limit of that payload). |
 | `jobs` | `coordinatorOutputTokens` | `1200` | Output budget of the Analyst's and the Code reviewer's answer. |
 | `jobs` | `detailPageLimit` | `2000` | Default page size of `hub__get_job_detail` when the caller gives no `limit`. |
 | `jobs` | `questionMaxChars` | `5000` | Longest question `hub__submit_issue` accepts (and the longest request `flow__start` accepts). |

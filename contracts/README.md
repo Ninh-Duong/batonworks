@@ -1,6 +1,6 @@
 # Child MCP contracts
 
-One folder per child MCP, `contracts/<server-id>/`, with four files:
+One folder per child MCP, `contracts/<server-id>/`, with three files:
 
 | File | For | What it holds |
 |---|---|---|

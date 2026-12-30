@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/016-batonworks-child-protocol` (spec folder `016-batonworks-child-protocol`)
 **Created**: `2026-12-15`
-**Status**: `Draft`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Maintainer request of 2026-12-15: batonworks must stay the standard. A child MCP that wants to connect follows the batonworks standard: a connection handshake, an output tool through which the child returns data to batonworks, and the other tools the Hub needs. Adding a child must never need a Hub code change. Every enhancement must then pass a health check that connects and tests each important case, so the repo is not broken and the Hub is not blocked.
 

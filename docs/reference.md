@@ -7,10 +7,10 @@ This is the one list of both. `scripts/check_docs.py` (part of `package_qc.py`) 
 | Variable | Read by | Effect |
 |---|---|---|
 | `BATONWORKS_CONFIG` | `core/config.py` | Use this Hub config file instead of merging `config/private/hub.json` with the defaults. It must be inside `config/private/`, and every server in it must be `"enabled": true`. The desktop app and the settings API then show the settings read-only. |
-| `BATONWORKS_PRIVATE_DIR` | `core/config.py`, `batonctl.ps1`, `desktop/connection.py` | Move `config/private/` (tests and tools). The connection file then lives in that folder, so tests never replace the real one. |
+| `BATONWORKS_PRIVATE_DIR` | `core/config.py`, `hub/service_config.py`, `batonctl.ps1`, `desktop/connection.py` | Move `config/private/` (tests and tools). The connection file then lives in that folder, so tests never replace the real one. |
 | `BATONWORKS_LOG_DIR` | `core/audit.py` | Move `logs/` (the audit log and child stderr logs; tests and tools). |
 | `BATONWORKS_SETUP_LOG` | `setup-common.ps1`, `setup.ps1`, `batonctl.ps1` | Path of the active Setup log (`logs/setup-<time>.log`). Setup sets it for itself and for the `batonctl` it starts, so both write one file; unset, `batonctl install` starts its own. Not a setting to change. |
-| `BATONWORKS_SETUP_STEP` | `setup-common.ps1`, `setup.ps1`, `batonctl.ps1` | The step number of the running Setup (`1` to `7`), the first part of the `[<step>/<sub-step>]` context of a Setup log line. Setup sets it so the `batonctl` it starts logs under the same step; unset, the step shows as `-`. Not a setting to change. |
+| `BATONWORKS_SETUP_STEP` | `setup-common.ps1`, `setup.ps1`, `batonctl.ps1` | The step number of the running Setup (`1` to `6`), the first part of the `[<step>/<sub-step>]` context of a Setup log line. Setup sets it so the `batonctl` it starts logs under the same step; unset, the step shows as `-`. Not a setting to change. |
 | `BATONWORKS_CONNECTION_FILE` | `hub/service_config.py`, `batonctl.ps1`, `desktop/connection.py` | Path of the connection file (default `%LOCALAPPDATA%\batonworks\connection.json`). |
 | `BATONWORKS_CLIENT_NAME` | `hub/bridge.py` | The AI client's name the stdio bridge reports; `start.ps1 -Bridge -ClientName <name>` sets it. Default `unknown`. |
 | `BATONWORKS_E2E` | `tests/app/test_stdio.py` | `1` runs the launcher test that needs the network (CI sets it). |
@@ -31,7 +31,7 @@ The shared service listens on `127.0.0.1` and `settings.http.port` (default 8765
 | POST | `/dashboard/api/control/{command}` | admin token | `restart` or `stop` through `batonctl` in the background (404 for another command, 503 off Windows) |
 | POST | `/dashboard/api/service/shutdown` | admin token | Graceful stop; `batonctl stop` uses it |
 | POST | `/dashboard/api/security/pins/accept` | admin token only | `{"server_id"?: str}`: accept changed tool definitions for one or all connected children |
-| GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, and whether the config is editable: booleans, IDs, and per child a `state` (`unchecked` for an enabled child that has gaps in its Hub file but never reports through `baton_health`, else `checked`) and `access` (its groups with their switches, `switches: null` for one it does not support; `null` while the child is not connected) |
+| GET | `/dashboard/api/settings` | admin token only | Children on/off, tracking, BitNet on/off, and whether the config is editable: booleans, IDs, and per child a `state` (`unchecked` for an enabled child that has gaps in its Hub file but never reports through `baton_health`, else `checked`) and `access` (its groups with their switches, `switches: null` for one it does not support; `null` while the child is not connected) |
 | POST | `/dashboard/api/settings/tracking` | admin token only | `{"enabled": bool}`: the activity UI at the next start |
 | POST | `/dashboard/api/settings/bitnet` | admin token only | `{"enabled": bool}`: the BitNet extension at the next start |
 | POST | `/dashboard/api/bitnet/install` | admin token only | Start the BitNet install in the background (`202` with the `bitnet` status block; `409` when installed); see [bitnet.md](bitnet.md#install-from-the-desktop-app) |

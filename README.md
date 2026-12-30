@@ -17,7 +17,7 @@ For macOS, Linux or manual setup, see [manual setup](docs/manual-setup.md).
 
 ## Use it in your AI client
 
-Write **Use batonworks** followed by your request. With the default settings, the AI asks which playbook to use before starting each new task. Choose one, provide any missing details, and let it follow the steps.
+Write **Use batonworks** followed by your request. With the default settings, the AI asks once per session whether to pick the playbooks automatically or to confirm each plan with you. Choose one, provide any missing details, and let it follow the steps.
 
 | You want to | Choose | What to provide |
 |---|---|---|
@@ -106,7 +106,7 @@ You can also use `/batonworks <server-id> <request>` when your client has the co
 
 Jira sync includes images and other attachments in its encrypted cache by default, within the configured per-file size limit. File names and availability are reported; interpreting PDF/Office content depends on the client's document support.
 
-- **Choose a playbook:** each new task starts with your choice.
+- **Choose how to plan:** once per session you pick automatic plans, or confirm each plan yourself.
 - **Provide missing details:** for example, a log time, service name or PR URL. Supply only what is missing.
 - **Allow a cache refresh:** Jira sync and many PR readers can update the encrypted local cache. The AI asks before calling a write-capable tool. Declining means it must stop or explain the limitation.
 - **Change the search scope:** a different environment, time window, project or request needs your confirmation and a new scoped plan.
@@ -119,7 +119,7 @@ The answer should include evidence and any missing information. A limited search
 |---|---|
 | Hub stopped | Click **Start Hub** in batonworks Status. |
 | No tools in the AI client | Reload its MCP connection. If still missing, follow [client connection](docs/connecting-a-client.md). |
-| Missing account or project settings | Complete the settings in the owning child repository, then restart the Hub. |
+| Missing account or project settings | Complete the settings in the private config files Setup lists, or in the child's own files, then restart the Hub. |
 | Upstream connection, access or timeout error | Ask the AI for the request ID and failing tool. Check the account/network/access for that system; use [diagnostics](docs/security-and-logging.md). |
 | Workflow asks for input or denies a step | Provide the missing detail or follow the allowed next step. Ask for a new plan if your scope changed. |
 | Installation files or a default child are missing | Run **Setup.cmd** again. |
@@ -140,7 +140,7 @@ Use **Check updates**, **Update** and **Retry** in batonworks Status for upgrade
 | Folder | What it holds |
 |---|---|
 | `src/batonworks/` | The code, in parts: `core`, `llm`, `hub` (the gateway), `agents`, `flow`, `runners`, `ops`, `app`, and `desktop`. See [architecture](docs/architecture.md) for what each part may import |
-| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, and each child MCP's rules, skills and setup |
+| `skills/`, `kb/`, `pipelines/`, `playbooks/`, `rules/`, `schemas/`, `contracts/` | Files the Hub reads at run time: agent prompts, the shared knowledge base, pipelines, task recipes, the common rules, the child protocol schemas, and each child MCP's rules, skills and setup |
 | `config/` | Configuration templates; your own values go in `config/private/` (never committed) |
 | `scripts/` | Setup, `batonctl`, and the quality checks |
 | `tests/` | Offline unit tests, one folder per part |

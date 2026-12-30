@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_comment": "One entry per agent. provider is one of: openai, gemini, anthropic, opencode. base_url is only for opencode (empty uses the default address). Replace each <SET_BY_USER> to turn an agent on. The writer is the coding CLI that edits the run's worktree: runner is claude-code or codex, and model is optional. The code-reviewer's model must differ from the writer's. The old names coordinator, logs, sql and jira are still read for one release (analyst, runtime, data, ticket).",
+  "_comment": "One entry per agent. provider is one of: openai, gemini, anthropic, opencode. base_url is only for opencode (empty uses the default address). Replace each <SET_BY_USER> to turn an agent on. The writer is the coding CLI that edits the run's worktree: runner is claude-code or codex, and model is optional. The code-reviewer's model must differ from the writer's. An entry under an old name (coordinator, logs, sql, jira) is ignored; use analyst, runtime, data and ticket.",
   "agents": {
     "planner": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },
     "ticket": { "provider": "<SET_BY_USER>", "model": "<SET_BY_USER>", "api_key": "<SET_BY_USER>", "base_url": "" },

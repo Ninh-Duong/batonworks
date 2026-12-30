@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/018-lean-legacy-typecheck`
 **Created**: `2026-12-22`
-**Status**: `Draft`
+**Status**: `Implemented`
 **Author**: Claude (agent), for the batonworks maintainer
 **Input**: Architecture review of 2026-12-22. The maintainer chose three follow-ups: remove the compatibility code for older versions now, measure a static type check before adopting it, and keep both orchestration paths with a stated reason.
 

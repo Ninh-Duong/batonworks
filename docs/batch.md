@@ -34,7 +34,7 @@ Each result is headed `[i] <tool>: ok|error (<ms> ms)`. The `hub_plan_id` comes 
   - redaction;
   - the result cache;
   - the child's timeout.
-- **Result shape is kept.** A batch item whose tool declares an `outputSchema`, returns `structuredContent`, or returns a non-text block is not condensed or compacted, and each item's argument check runs as for a direct call (`tool.arguments.invalid` in `warn` or `enforce` mode; `enforce` rejects invalid arguments before calling the child).
+- **Result shape is kept.** A batch item whose tool declares an `outputSchema`, returns `structuredContent` that is not a result envelope, or returns a non-text block is not condensed or compacted, and each item's argument check runs as for a direct call (`tool.arguments.invalid` in `warn` or `enforce` mode; `enforce` rejects invalid arguments before calling the child).
 - **Limits come from [settings](settings.md):**
   - `settings.batch.maxCalls` (8): the most calls in one batch;
   - `timeoutSeconds` (120): the time the whole batch may take;
