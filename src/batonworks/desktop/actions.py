@@ -108,8 +108,11 @@ class ActionsMixin:
         self.config_page.focus_row(server_id)
 
     def set_child(self, server_id: str, enabled: bool) -> None:
-        write = partial(self.hub_store.set_server_enabled, server_id, enabled)
-        self._run("hub_changed", self._write_hub_settings, write, error_key="desktop.error.settings")
+        self._run("child_changed", self._write_child, server_id, enabled, error_key="desktop.error.settings")
+
+    def _write_child(self, server_id: str, enabled: bool) -> tuple[hub_api.HubSettings, bool]:
+        applied = self.hub_store.set_server_enabled(server_id, enabled)
+        return self.hub_store.read_settings(), applied
 
     def set_access(self, server_id: str, group: str, env: str, enabled: bool) -> None:
         write = partial(self.hub_store.set_access, server_id, group, env, enabled)

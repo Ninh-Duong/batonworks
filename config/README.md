@@ -9,7 +9,7 @@ This folder holds tracked templates for `batonworks`. Real local configurations 
 | `hub.example.json` | `config/private/hub.json` (optional overrides) | Default curated child MCPs, `repository` URLs cloned by `Setup.cmd`, `prepare` prerequisites, tool allowlists, and `cacheSeconds` defaults. Loaded at runtime and merged with `config/private/hub.json`. |
 | `projects.example.json` | `config/private/projects.json` | Safe empty starter (`{"version": 1, "projects": {}}`) valid immediately after copying. |
 | `projects.full.example.json` | `config/private/projects.json` (reference) | Complete schema example showing `default_env`, `allowed_envs`, `logs` targets, optional `sql` database hints, and the optional code-change keys of the `ticket-to-pr` pipeline: `repo` (local path of the git repository), `base_branch` (default `main`), `test_command`, and `lint_command`. See [the project keys](../docs/agents-and-pipelines.md#project-keys-for-code-changes). |
-| `agents.example.json` | `config/private/agents.json` | Model provider (`openai`, `gemini`, `anthropic`, `opencode`), model name, API key, and an optional `base_url` (`opencode` only) for each of the ten agents (`planner`, `ticket`, `source`, `data`, `runtime`, `pr`, `analyst`, `test`, `writer`, `code-reviewer`; the old names `coordinator`, `logs`, `sql`, `jira` are still read). The `writer` takes a `runner` (`claude-code` or `codex`) instead of a provider, and the `code-reviewer`'s model must differ from the writer's. An agent with an empty `api_key` stays unconfigured. See [agents and pipelines](../docs/agents-and-pipelines.md#configuration). |
+| `agents.example.json` | `config/private/agents.json` | Model provider (`openai`, `gemini`, `anthropic`, `opencode`), model name, API key, and an optional `base_url` (`opencode` only) for each of the ten agents (`planner`, `ticket`, `source`, `data`, `runtime`, `pr`, `analyst`, `test`, `writer`, `code-reviewer`; an entry under an old name, `coordinator`, `logs`, `sql` or `jira`, is ignored with a warning). The `writer` takes a `runner` (`claude-code` or `codex`) instead of a provider, and the `code-reviewer`'s model must differ from the writer's. An agent with an empty `api_key` stays unconfigured. See [agents and pipelines](../docs/agents-and-pipelines.md#configuration). |
 | `client_profiles.example.json` | `config/private/client_profiles.json` (optional override) | Per-AI-client execution modes (`multi_agent` / `single_agent`) and allowed orchestrate/execute models used by `hub__plan`. |
 | `mcps/mcp-*.example.json` | `config/private/mcps/<server-id>.json` (optional override) | Launch settings and empty credential sections (`openobserve`/`seq`, `jira`, `bitbucket`, `mssql`) for each default child MCP. A child's own files take priority over this file, per value. |
 | `mcps/example.example.json` | `config/private/mcps/<id>.json` | Minimal `stdio` template for adding a custom child MCP ([adding-a-child-mcp.md](../docs/adding-a-child-mcp.md)). |
@@ -19,7 +19,7 @@ This folder holds tracked templates for `batonworks`. Real local configurations 
 
 Two kinds of template sit side by side, and only the first kind is ever copied for you:
 
-- **Starter** (`<name>.example.json`): safe to copy as it is. Secrets and required values are empty strings, so the Hub and the desktop app show exactly what is still missing, and the child falls back to its own local files. `Setup.cmd` and `private_config.py init` copy only these.
+- **Starter** (`<name>.example.json`): safe to copy as it is. Secrets and required values are empty strings or `<SET_BY_USER>`, so the Hub and the desktop app show exactly what is still missing, and the child falls back to its own local files. `Setup.cmd` and `private_config.py init` copy only these.
 - **Full sample** (`<name>.full.example.json`): every key the code reads, with a realistic value, so you can see the format. Never copied automatically and never read by the Hub. Open it, copy the values you need into your private file, and keep secrets out of chat. A `_comment` key at its top says where it goes; the Hub and the children ignore that key.
 
 | Full sample | Goes to | Shows |
@@ -35,7 +35,7 @@ Two kinds of template sit side by side, and only the first kind is ever copied f
 | `hub.private.example.json` | `config/private/hub.json` | The minimal overlay: server and feature switches, `extensions`, and one key from each commonly changed `settings` group |
 | `../mcp-read-source/config/projects.full.example.json` | `../mcp-read-source/config/private/projects.json` | Version 2 entries: `path`, `languages`, `url`, `environments` (branch per env), `default_env`, `fetch` |
 
-`tests/core/test_config_examples.py` loads every full sample with the real loaders, so a sample cannot drift from the code. A starter key missing from its full sample fails the same test.
+`tests/core/test_config_examples.py` loads every full sample with the real loaders, so a sample cannot drift from the code. A starter key of a child's file (`mcp-*`) missing from its full sample fails the same test.
 
 ## Provisioning the private files
 

@@ -37,7 +37,7 @@ The extension is disabled by default. The install switches it on; afterwards it 
 - The desktop status app under **⚙ Settings → Hub → BitNet (local AI)** (shown once BitNet is installed).
 - Or via the desktop app's settings API (`POST /dashboard/api/settings/bitnet`).
 
-When enabled, the Hub starts the background supervisor (`Sidecar`), which ensures `llama-server.exe` is running on `127.0.0.1:8766`.
+When enabled, the Hub starts the background supervisor (`Sidecar`), which ensures `llama-server.exe` is running on `127.0.0.1:8766`. The Hub calls it directly and ignores any configured proxy, so prompts stay on this machine.
 
 ## Processing stream
 
@@ -91,7 +91,7 @@ See [security-and-logging.md](security-and-logging.md#event-reference-logsbatonw
 ## Fallback behavior
 
 BitNet is designed with zero-downtime graceful fallbacks:
-- If BitNet is not installed, is installing, or the sidecar is stopped or unavailable, `hub__plan` falls back to deterministic rule matching.
+- With the extension on, if BitNet is not installed, is installing, or the sidecar is stopped or unavailable, `hub__plan` falls back to deterministic rule matching.
 - Result condensing falls back to extractive rule-based deduplication without calling the local model.
 - If condensation fails or times out, the raw uncompressed result is returned untouched.
 - Investigations never use the local model: without a configured model for an agent the run needs, it ends with a message that names the missing agent.

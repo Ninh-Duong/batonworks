@@ -148,6 +148,7 @@ class WindowFakeStore:
         self.bitnet = False
         self.reads = 0
         self.enabled = {"mcp-server-logs": True, "mcp-jira-sync": False}
+        self.reloads = True  # the Hub applies a child switch at once
         self.access: dict[str, tuple] = {}
         self.access_error: Exception | None = None
         self.update = UpdateStatus("", "idle", (), ())
@@ -215,5 +216,6 @@ class WindowFakeStore:
             replace(item, switches={**item.switches, env: enabled}) if item.group == group else item
             for item in self.access[server_id])
 
-    def set_server_enabled(self, server_id: str, enabled: bool) -> None:
+    def set_server_enabled(self, server_id: str, enabled: bool) -> bool:
         self.enabled[server_id] = enabled
+        return self.reloads

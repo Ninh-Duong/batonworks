@@ -159,6 +159,16 @@ class UpdateWindowTest(unittest.TestCase):
                 close.assert_not_called()
         self.assertEqual(self.installed, [])
 
+    def test_a_polled_check_that_ends_partial_is_not_red_and_its_retry_works(self) -> None:
+        self.offer(running(ChildRow("mcp-jira-sync", "connected", "ok")))
+        self.window._update_changed("update_status", self.partial_run())
+        self.assertEqual((self.card().note.text(), self.card().note.property("role")), ("Some items need attention.", "caption"))
+        self.assertTrue(self.card().retry_button.isEnabled())
+        with patch.object(self.store, "retry_update", return_value=replace(self.partial_run(), state="running")) as retry:
+            self.card().retry_button.click()
+            self.window.process_results()
+        retry.assert_called_once_with(("mcp-jira-sync",))
+
     def test_a_hub_check_that_needs_attention_is_not_shown_as_an_install_failure(self) -> None:
         self.store.update = self.partial_run()
         self.offer(running(ChildRow("a", "connected", "ok")))

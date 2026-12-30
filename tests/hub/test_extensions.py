@@ -273,7 +273,7 @@ class ActivityRecorderTest(_AuditCase):
 class LaunchFileTest(_AuditCase):
     def test_launch_file_is_read_once_and_deleted(self) -> None:
         path = self.root / "launch.json"
-        path.write_text('﻿{"extensions": ["activity-ui", 3]}', encoding="utf-8")
+        path.write_text('\uFEFF{"extensions": ["activity-ui", 3]}', encoding="utf-8")
         self.assertEqual(read_launch_extensions(path), frozenset({ACTIVITY_UI}))
         self.assertFalse(path.exists())
         self.assertEqual(read_launch_extensions(path), frozenset())

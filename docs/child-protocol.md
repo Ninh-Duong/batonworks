@@ -63,7 +63,7 @@ Keys of `tools` are the child's own tool names, not the Hub aliases. The optiona
 | `freshness` | a freshness probe a continued plan may add. It may sync the cache it checks, so it need not be `readOnlyHint`; it is not a cache refresh and an agent never gets it |
 | `probe` | short timeout although not a `check` (a discovery listing) |
 | `entities` | which argument carries which scope key |
-| `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to the playbook's max), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `bind_if_planned` (entities bound only when the plan names them), `requires_prior` (a successful read with the same entity first) |
+| `scope` | workflow constraints: `bind` (arguments that must equal the plan's), `window` (`{from, to}` equal to the plan's absolute window), `limit` (from 1 to `settings.policy.workflowMaxLimit`), `nonempty`, `enum`, `path_gate` (only a discovered, bound or changed path), `bind_if_planned` (entities bound only when the plan names them), `requires_prior` (a successful read with the same entity first) |
 | `evidence` | evidence types the result may carry |
 | `unlocks` | this tool's evidence allows later reads of that entity: with `file_path`, each `file` evidence `ref` of its result unlocks its path |
 | `cache` | `{missing_error, sync_tool}`: on that error, a plan that allows it runs the sync tool once and reads again |
@@ -107,7 +107,7 @@ The user turns each group of a child on or off in batonworks Status, for DEV, ST
 - evidence types: `log`, `ticket`, `file`, `row`, `pr`, `asset`, `snapshot`;
 - error kinds: `not_configured`, `no_access`, `not_found`, `cache_missing`, `invalid_input`, `upstream`, `timeout`.
 
-The annotations must agree with the manifest: a tool with `writes` is not `readOnlyHint: true`; a `read`, `list`, `search` or `check` tool without `writes` is `readOnlyHint: true`.
+The annotations must agree with the manifest: a tool with `writes` is not `readOnlyHint: true`; a `read`, `list`, `search` or `check` tool without `writes` is `readOnlyHint: true` (except a `freshness` probe).
 
 The allowlist in the Hub config still decides which tools are exposed; a manifest cannot expose a tool on its own. The manifest's hash is pinned with the tool pins, so a change is audited under `security.toolPinMode`.
 

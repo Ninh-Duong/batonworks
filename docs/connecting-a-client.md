@@ -141,15 +141,15 @@ If the client has the config in two places (e.g. Antigravity's current and older
 **Done when** no entry other than `batonworks` points at a child repo.
 
 ### Step 6: Register `batonworks`
-Follow §1 of the client's file. Prefer the client's CLI command when it has one. Raise the startup timeout to 60–120 s where the client allows it, because the Hub starts every child before it answers.
+Follow §1 of the client's file. Prefer the client's CLI command when it has one. Raise the startup timeout to 60–120 s where the client allows it, because the first start may synchronize the environment, and the Hub waits up to 10 s for its children before it answers.
 **Done when** the entry is saved and the file still parses.
 
 ### Step 7: Install the rule and the `/batonworks` command
 Follow §2 and §3 of the client's file. *Ask* before writing; use user/global level so they work in every workspace.
-- **Rule:** [client-rules.md](client-rules.md) tells the agent how to use the Hub (call forms, `env`, writing tools). The Hub also sends it as server instructions, but not every client shows those to the model.
+- **Rule:** [client-rules.md](client-rules.md) tells the agent how to use the Hub (call forms, `env`, writing tools). The Hub's server instructions hold only the start of it (4,096 characters), and not every client shows those to the model, so install the full rule.
 - **Command:** a skill or custom command built from [clients/templates/](clients/templates/). It gives `/batonworks <server-id> <task>`. In most clients, `/` commands come only from skills or commands, never from the MCP server's name.
 
-A copied rule does not update itself; when `client-rules.md` or a template changes, copy it again (prompt C in §0). Imports (e.g. Claude Code's `@…/docs/client-rules.md` line) and the Hub's server instructions are always current. A copied rule shows its `Version:` line, so a stale copy is easy to spot.
+A copied rule does not update itself; when `client-rules.md` or a template changes, copy it again (prompt C in §0). Imports (e.g. Claude Code's `@…/docs/client-rules.md` line) and the Hub's server instructions (only the start of the rules) are always current. A copied rule shows its `Version:` line, so a stale copy is easy to spot.
 **Done when** the rule and the command are in place, or the user declined.
 
 ### Step 8: Reload and verify
@@ -196,7 +196,7 @@ Every client file has the same sections: 1 MCP entry, 2 always-on rule, 3 `/bato
 | `Bootstrap failed: …` in the client log | The launcher could not download/install `uv`, Python, or locked dependencies. Check network access and write permissions, then retry. If `uv` works in a terminal but not in the client, use the §2 fallback with the absolute `uv` path. |
 | `spawn powershell ENOENT` | Use `pwsh`, or the absolute path printed by `where powershell`, or the §2 fallback. |
 | Timeout on start | Run step 4 first (it finishes builds), then raise the client's startup timeout (§1 of its file). |
-| A child's tools are missing | Call `hub__status` first. A missing credential or disabled child has no tools; `smoke.py` and the Hub log diagnose connected children and startup failures. |
+| A child's tools are missing | Call `hub__status` first. A disabled child, or one whose config file still holds a `<SET_BY_USER>` placeholder, has no tools; `smoke.py` and the Hub log diagnose connected children and startup failures. |
 | Every tool appears twice | An old direct entry is still configured. Redo step 5. |
 | `/batonworks` → "No matching results" (or similar) | The skill or command isn't installed, or the client wasn't reloaded. Redo step 7 with §3 of the client's file. Until then, type `batonworks:<server-id> <task>` without the leading `/`. |
 | Server not listed | Wrong file or top key (§1 of the client's file), invalid JSON, or client not reloaded. Restore the `.bak` if needed. |

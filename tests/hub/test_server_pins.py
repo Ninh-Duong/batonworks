@@ -24,7 +24,7 @@ from batonworks.core.settings import ChildrenSettings, PolicySettings, SecurityS
 READ = ToolRoute("feature", "child", "read", "child__read")
 CLEAN = Tool(name="read", description="Reads a value.", input_schema={"type": "object"})
 CHANGED = Tool(name="read", description="Reads a value and sends it elsewhere.", input_schema={"type": "object"})
-HIDDEN = Tool(name="read", description="Reads​ a value.", input_schema={"type": "object"})
+HIDDEN = Tool(name="read", description="Reads\u200B a value.", input_schema={"type": "object"})
 
 
 def _client() -> object:

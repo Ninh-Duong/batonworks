@@ -63,4 +63,4 @@ def build_flow(
         planner_timeout=settings.flow.planner_timeout_seconds,
     )
     gates = GateController(store, engine, wait=timedelta(minutes=settings.flow.gate_wait_minutes))
-    return FlowWiring(engine, FlowTools(engine, store), sessions, gates)
+    return FlowWiring(engine, FlowTools(engine, store, request_chars=jobs.question_max_chars), sessions, gates)

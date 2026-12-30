@@ -8,7 +8,7 @@ Write a new child by copying [`templates/child-mcp/`](../templates/child-mcp/): 
 
 ```powershell
 uv run python scripts/check_child.py --command "python path/to/server.py"   # before it is registered
-uv run python scripts/check_child.py <id>                                   # once it is in config/private/hub.json
+uv run python scripts/check_child.py <id>                                   # once it is enabled in config/private/hub.json (stdio only)
 ```
 
 It prints one `PASS` or `FAIL` line per check (handshake, manifest, tools, health, the envelope of each read tool that needs no arguments and reaches no outside system, so it never calls upstream; fetch) and then `child_check=PASS` or `child_check=FAIL`; a `FAIL` names the reason (`not_bcp`, `invalid_manifest`, `invalid_envelope`, ...). Exit code 0 means compliant. `uv run python scripts/health_check.py --live <id>` runs the same check. Values from the child's config are used, never printed.
@@ -76,7 +76,7 @@ Add a new server **disabled** and allowlist only the tools that are needed. For 
 
 ### Declare where Setup downloads it (`repository`)
 
-A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its folder `contracts/<id>/` with `rules.md`, `skills.md` (it must list every allowlisted tool) and `setup.md`, plus a legacy `manifest.json` until the child answers `baton_describe` itself ([child protocol](child-protocol.md)), and an ID prefix in `scripts/check_rules.py`; `scripts/check_docs.py` and `scripts/check_rules.py` fail without them.
+A default child (cloned automatically next to this repo by `Setup.cmd`) has one more key in its entry of `config/hub.example.json`: `"repository": "https://github.com/<owner>/<id>.git"`. It must be an `https` address with no credentials and end in `/<id>.git`. `scripts/setup.ps1` reads this list, so never repeat the address anywhere else. Also give the child its folder `contracts/<id>/` with `rules.md`, `skills.md` (it must list every allowlisted tool) and `setup.md`, and an ID prefix in `scripts/check_rules.py`; `scripts/check_docs.py` and `scripts/check_rules.py` fail without them.
 
 A child must start and list its tools while its account is not filled in, and its read-only check must then say so in words the smoke check recognizes (`not configured` or `No Bitbucket credentials`, see `_NOT_SET_MARKERS` in `scripts/smoke.py`): the smoke check then prints `WARN` instead of `FAIL`.
 
@@ -103,15 +103,15 @@ When the child needs a system runtime or a dependency/build step, declare it onc
 
 ## 4. Write the contract
 
-Create the folder `contracts/<id>/` with `rules.md`, `skills.md` and `setup.md`, as [contracts/README.md](../contracts/README.md) describes. The Hub sends `rules.md` and `skills.md` with every plan that uses the child and serves all three as the `<id>` prompt, so write the first two for an agent that will call the tools. Put the read-only smoke tool and its expected success behavior in `setup.md`. A child that does not yet answer `baton_describe` also needs `manifest.json` there, the same manifest it would return (see [contracts/README.md](../contracts/README.md)); the Hub never serves it as a prompt.
+Create the folder `contracts/<id>/` with `rules.md`, `skills.md` and `setup.md`, as [contracts/README.md](../contracts/README.md) describes. The Hub sends `rules.md` and `skills.md` with every plan that uses the child and serves them as the `<id>` prompt, so write those two for an agent that will call the tools. Put the read-only smoke tool and its expected success behavior in `setup.md`. The manifest is not a file here: the child returns it from `baton_describe` ([child protocol](child-protocol.md)). A child that does not answer `baton_describe` is rejected unless `settings.children.protocolMode` is `legacy`.
 
 ## 5. Hand off secrets, then enable
 
 1. Ask the user to fill the child's section in `config/private/mcps/<id>.json` (and replace any `<SET_BY_USER>`), listing the key names (from `keys <id>`), or to keep the accounts in the child's own files. Never ask for the values in chat. If the child declares `hub-requirements.json` (see [child-mcp-compatibility.md](child-mcp-compatibility.md#declaring-required-settings)), the desktop app's Config tab lists the keys that are still empty; you may name those keys, never their values.
 2. After the user confirms, set `"enabled": true` for the server and the feature in `hub.json`.
-3. Restart the MCP client that runs the Hub (`scripts/start.ps1` / `scripts/start.sh`, see [manual-setup.md → Run](manual-setup.md#run)). Config is read only at startup.
+3. Restart the Hub: for the shared service run `batonctl restart`; for a per-client stdio Hub (`scripts/start.ps1` / `scripts/start.sh`, see [manual-setup.md → Run](manual-setup.md#run)) restart the MCP client. Config is read only at startup.
 
-4. Tell the user which access groups the child has (batonworks Status > Settings > MCPs). A child without a manifest starts with its write tools off, because they count as Execute. Never write `access` in `hub.json` yourself.
+4. Tell the user which access groups the child has (batonworks Status > Settings > MCPs). With `children.protocolMode` `legacy`, a child without a manifest starts with its write tools off, because they count as Execute; the default `strict` offers none of its tools. Never write `access` in `hub.json` yourself.
 
 ## 6. Verify
 

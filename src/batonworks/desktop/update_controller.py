@@ -52,7 +52,7 @@ class UpdateMixin:
             self._update_polling = False
             self.update_status = value
             if value is not None and value.state in {"complete", "partial"}:
-                self.update_state = FAILED if value.state == "partial" else READY
+                self.update_state = READY  # a partial run is named by the card's rows; FAILED is only for the app's own install
                 if self._user_update:
                     self._user_update = False
                     self._install_desktop_update()
@@ -102,7 +102,7 @@ class UpdateMixin:
         self._start_system_update()
 
     def retry_update(self) -> None:
-        if self.update_state != FAILED:
+        if self.update_state not in {READY, FAILED}:
             return
         if self.update_status and self.update_status.state == "complete":
             self._install_desktop_update()

@@ -53,6 +53,7 @@ CLIENT_COPIES = {
     ".gemini/commands/batonworks.toml": "docs/clients/templates/batonworks.toml",
     ".codex/AGENTS.md": "docs/client-rules.md",
     ".gemini/config/rules/batonworks.md": "docs/client-rules.md",
+    ".gemini/BATONWORKS.md": "docs/client-rules.md",
 }
 
 

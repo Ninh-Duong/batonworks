@@ -54,7 +54,8 @@ class TestAgentFunctionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(vars(task)), ["criteria", "framework", "signatures"])  # the plan the call carried never reaches the agent
         self.assertEqual(result.output, {"files": {"tests/test_a.py": "def test_a(): pass\n"}, "summary": "one test"})
         options = run.call_args.kwargs
-        self.assertEqual((options["output_tokens"], options["result_chars"]), (77, 555))
+        self.assertEqual(options["result_chars"], 555)
+        self.assertNotIn("output_tokens", options)  # a reader's answer budget would cut whole test files: the agent keeps its own
         self.assertEqual(options["redactor"]("a SECRET b"), "a [masked] b")
 
     async def test_without_criteria_there_is_nothing_to_write_tests_from(self) -> None:
@@ -90,6 +91,7 @@ class WriterFunctionTest(unittest.IsolatedAsyncioTestCase):
             ))
         runner, request, cwd = run.call_args.args
         self.assertEqual((runner, cwd, run.call_args.kwargs["model"]), ("claude-code", Path(folder), "writer-model"))
+        self.assertTrue(request.startswith(load_roster()["writer"].prompt.strip()))  # editing skills/writer.md changes the Writer
         for text in ("PLAN TEXT", "tests/test_feature.py", "src/feature.txt:1: not covered", "test: FAILED"):
             self.assertIn(text, request)
         self.assertGreater(run.call_args.kwargs["timeout"], 0)

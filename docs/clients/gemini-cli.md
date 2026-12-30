@@ -14,7 +14,11 @@ Do the general procedure in [../connecting-a-client.md](../connecting-a-client.m
 - `timeout` there is a per-request timeout (default 600000 ms), not a startup timeout.
 
 ## 2. Always-on rule
-- Not needed. Gemini CLI appends MCP server instructions to its system instructions, and the Hub's instructions include the rules.
+- Gemini CLI appends MCP server instructions to its system instructions, but the Hub's instructions hold only the start of the rules (4,096 characters), so install the full rule as well.
+- **File:** copy the content of `<P>/docs/client-rules.md` to `~/.gemini/BATONWORKS.md`, and name that file in `~/.gemini/settings.json`; keep the names the user already has there:
+  ```json
+  { "context": { "fileName": ["GEMINI.md", "BATONWORKS.md"] } }
+  ```
 - Do not add the rule to `~/.gemini/GEMINI.md`. Antigravity also reads that file, so the rules would be duplicated there.
 
 ## 3. The `/batonworks` command
@@ -35,4 +39,4 @@ Do the general procedure in [../connecting-a-client.md](../connecting-a-client.m
 - Run `gemini --debug`, or press F12 for the debug console; it captures server stderr. `/mcp list` shows connection errors.
 - Stdio servers connect only in trusted folders.
 
-Sources: [MCP servers](https://geminicli.com/docs/tools/mcp-server/), [Commands](https://geminicli.com/docs/reference/commands), [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/), [Custom commands](https://geminicli.com/docs/cli/custom-commands/), [Skills](https://geminicli.com/docs/cli/skills/).
+Sources: [MCP servers](https://geminicli.com/docs/tools/mcp-server/), [Commands](https://geminicli.com/docs/reference/commands), [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/), [Configuration](https://geminicli.com/docs/reference/configuration/), [Custom commands](https://geminicli.com/docs/cli/custom-commands/), [Skills](https://geminicli.com/docs/cli/skills/).

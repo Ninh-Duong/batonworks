@@ -37,6 +37,7 @@ BATONCTL = ROOT / "scripts" / "batonctl.ps1"
 RETIRED = (
     "-Target hub|app", "discards child stderr", "batonworks-status-setup.exe", "GLYPH_COLUMN_CHARS", "Get-ServiceToken",
     "start.ps1 -Service", "same bearer token", "Needs Windows DPAPI", "full_result.stored", "style.css",
+    "CACHE_SYNC_TOOLS", "result_shape.is_condensable", "update_blocked",
 )
 _LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 ENV_SCHEMA = re.compile(r"\bBATONWORKS_[A-Z0-9_]*[A-Z0-9]\b")

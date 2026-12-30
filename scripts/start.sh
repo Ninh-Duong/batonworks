@@ -114,6 +114,6 @@ if ! python_version_available; then
 fi
 
 set +e
-"$uv_bin" run --locked --python "$python_version" batonworks
+"$uv_bin" run --locked --no-default-groups --python "$python_version" batonworks
 status=$?
 exit "$status"

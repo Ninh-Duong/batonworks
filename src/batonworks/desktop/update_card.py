@@ -1,6 +1,6 @@
 """The desktop app's whole-system update card.
 
-Compact by design: a title (with "What's new" beside it), one status note, one summary line of the
+Compact by design: a title (with "What's new" under the buttons), one status note, one summary line of the
 components, a rolling log of at most theme.LOG_ROWS progress lines, and one main button plus a check glyph.
 """
 from __future__ import annotations
