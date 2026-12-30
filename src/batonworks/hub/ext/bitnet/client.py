@@ -58,7 +58,7 @@ class BitnetClient:
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(base_url=self.base_url, transport=self._transport)
+            self._client = httpx.AsyncClient(base_url=self.base_url, transport=self._transport, trust_env=False)
         return self._client
 
     async def aclose(self) -> None:

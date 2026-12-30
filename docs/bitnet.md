@@ -37,7 +37,7 @@ The extension is disabled by default. The install switches it on; afterwards it 
 - The desktop status app under **⚙ Settings → Hub → BitNet (local AI)** (shown once BitNet is installed).
 - Or via the desktop app's settings API (`POST /dashboard/api/settings/bitnet`).
 
-When enabled, the Hub starts the background supervisor (`Sidecar`), which ensures `llama-server.exe` is running on `127.0.0.1:8766`.
+When enabled, the Hub starts the background supervisor (`Sidecar`), which ensures `llama-server.exe` is running on `127.0.0.1:8766`. The Hub calls it directly and ignores any configured proxy, so prompts stay on this machine.
 
 ## Processing stream
 

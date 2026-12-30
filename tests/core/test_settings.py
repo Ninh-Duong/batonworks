@@ -76,7 +76,7 @@ class SettingsTest(unittest.TestCase):
             with patch.object(config, "PRIVATE_ROOT", root), patch.dict(config.os.environ, {}, clear=False):
                 config.os.environ.pop("BATONWORKS_CONFIG", None)
                 self.assertEqual(load_settings(root / "hub.json"), Settings())  # no file: defaults
-                (root / "hub.json").write_text("﻿" + json.dumps({"version": 1, "settings": {"jobs": {"maxActive": 5}}}),
+                (root / "hub.json").write_text("\uFEFF" + json.dumps({"version": 1, "settings": {"jobs": {"maxActive": 5}}}),
                                                encoding="utf-8")
                 self.assertEqual(load_settings(root / "hub.json").jobs.max_active, 5)
                 (root / "hub.json").write_text(json.dumps({"version": 1, "settings": []}), encoding="utf-8")

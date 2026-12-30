@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 import httpx
 
@@ -9,6 +11,15 @@ from batonworks.hub.ext.bitnet.client import BitnetClient
 
 
 class BitnetClientTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_configured_proxy_never_sees_the_prompt(self) -> None:
+        client = BitnetClient(8080)
+        with patch.dict(os.environ, {"HTTP_PROXY": "http://proxy.example.com:8080"}):
+            http_client = await client._get_client()
+        try:
+            self.assertFalse(http_client.trust_env)
+        finally:
+            await client.aclose()
+
     async def test_valid_json_reply(self) -> None:
         expected = {"playbook": "log-errors", "env": "prod"}
 
