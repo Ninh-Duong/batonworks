@@ -55,7 +55,7 @@ class BootstrapScriptsTest(unittest.TestCase):
                 self.assertIn("UV_INSTALL_DIR", script)
                 self.assertIn("UV_NO_MODIFY_PATH", script)
                 self.assertIn("python install", script)
-                self.assertIn("run --locked", script)
+                self.assertIn("run --locked --no-default-groups", script)  # no QC tools or Qt for a plain start
 
     def test_uv_installer_is_pinned_and_verified_before_it_runs(self) -> None:
         windows = (HUB_ROOT / "scripts" / "start.ps1").read_text(encoding="utf-8")

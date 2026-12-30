@@ -2,8 +2,8 @@
 
 Hub: start, restart, or stop the service; track AI clients (the saved activity-UI mode); the Hub's
 sign-in task and the app's own sign-in entry. MCPs: each child on or off, and what it may do. The Hub keeps these settings
-and changes them through its API, so they show only while it runs. An access switch applies at once; the other
-changes apply at the next Hub start, so the Settings card then offers a restart. Secrets (API keys, child credentials) are never shown here.
+and changes them through its API, so they show only while it runs. A child switch and an access
+switch apply at once; tracking and BitNet apply at the next Hub start, so the Settings card then offers a restart. Secrets (API keys, child credentials) are never shown here.
 """
 from __future__ import annotations
 

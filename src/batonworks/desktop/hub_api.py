@@ -166,8 +166,10 @@ class HubClient:
         """Start the BitNet install in the Hub; its progress comes with the next status reads."""
         self._call("/dashboard/api/bitnet/install", {})
 
-    def set_server_enabled(self, server_id: str, enabled: bool) -> None:
-        self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}", {"enabled": enabled})
+    def set_server_enabled(self, server_id: str, enabled: bool) -> bool:
+        """Save a child's switch; True when the Hub already applied it, so no restart is needed."""
+        value = self._call(f"/dashboard/api/settings/servers/{quote(server_id, safe='')}", {"enabled": enabled})
+        return value.get("reloaded") is True
 
     def set_access(self, server_id: str, group: str, env: str, enabled: bool) -> None:
         """One access switch of a child; the Hub saves it and uses it from the next call on."""

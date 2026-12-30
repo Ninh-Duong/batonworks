@@ -611,7 +611,11 @@ class StatusWindowTest(unittest.TestCase):
         self.window.process_results()
         self.assertTrue(self.store.enabled["mcp-jira-sync"])
         self.assertTrue(page.switches["mcp-jira-sync"][0].isChecked())
-        self.assertTrue(self.window.restart_needed)
+        self.assertFalse(self.window.restart_needed)  # the Hub reloaded the child at once
+        self.store.reloads = False
+        page.switches["mcp-jira-sync"][0].toggleChecked()
+        self.window.process_results()
+        self.assertTrue(self.window.restart_needed)  # saved, but the Hub could not apply it
         self.window.apply(HubSnapshot(hub="stopped"))
         self.assertFalse(self.window.restart_needed)
 

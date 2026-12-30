@@ -43,6 +43,9 @@ class PollingMixin:
             if kind == "snapshot":
                 self._polling = False
                 self.apply(value)
+            elif kind == "child_changed":
+                settings, applied = value
+                self._settings_loaded(settings, changed=not applied)
             elif kind in ("hub_settings", "hub_changed"):
                 self._settings_loaded(value, changed=kind == "hub_changed")
             elif kind == "autostart":

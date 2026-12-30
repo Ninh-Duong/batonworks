@@ -396,6 +396,6 @@ function Invoke-PrivateConfigInit {
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { return [pscustomobject]@{ ExitCode = 2; Files = @() } }
     $tool = Join-Path $RepoRoot "scripts\private_config.py"
     $arguments = ConvertTo-ArgumentString @($tool, "init")
-    $result = Invoke-Streamed -FilePath $Python -Arguments $arguments -WorkingDirectory $RepoRoot -Label "Create the private config files"
+    $result = Invoke-Streamed -FilePath $Python -Arguments $arguments -WorkingDirectory $RepoRoot -Label "Create the private config files" -TimeoutSeconds 120
     return [pscustomobject]@{ ExitCode = $result.ExitCode; Files = @(Get-FilesToFill -Lines $result.Lines) }
 }

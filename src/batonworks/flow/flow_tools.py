@@ -18,12 +18,12 @@ from .store import JobStore
 
 PARTS = ("report", "evidence", "diff", "workflow")
 MAX_SOURCE_IDS = 8
-_REQUEST_CHARS = JobSettings().question_max_chars
 _PAGE = JobSettings().detail_page_limit
 
 
 class FlowTools:
-    def __init__(self, engine: FlowEngine, store: JobStore) -> None:
+    def __init__(self, engine: FlowEngine, store: JobStore, *, request_chars: int = JobSettings().question_max_chars) -> None:
+        self.request_chars = request_chars
         self.engine = engine
         self.store = store
 
@@ -33,7 +33,7 @@ class FlowTools:
             _tool("flow__start", "Start a run from the user's request, typed as it is. The Planner chooses a pipeline and the workflow comes back for "
                   "you to show (pipeline, scope, agents in order, budget, gates, and the optional agents that are not available). "
                   "A read-only run then goes on by itself: poll flow__status.",
-                  {"request": {"type": "string", "minLength": 1, "maxLength": _REQUEST_CHARS}, "project": {"type": "string"},
+                  {"request": {"type": "string", "minLength": 1, "maxLength": self.request_chars}, "project": {"type": "string"},
                    "env": {"type": "string"}}, ("request",), read_only=False),
             _tool("flow__status", "The state of a run: its steps, whether it is partial or failed, the question it asks, and a gate "
                   "that waits for the user.", run_id, ("run_id",), read_only=True),
@@ -64,7 +64,7 @@ class FlowTools:
     # --- the five tools -------------------------------------------------------------------------------------------
 
     async def _start(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        request = _text(arguments, "request", maximum=_REQUEST_CHARS)
+        request = _text(arguments, "request", maximum=self.request_chars)
         project, env = (_optional_text(arguments, key) for key in ("project", "env"))
         return await self.engine.start(request, project=project, env=env)
 

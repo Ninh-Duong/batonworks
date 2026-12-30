@@ -108,7 +108,7 @@ class ScreenshotTest(unittest.TestCase):
         self.assertEqual(accounts_sample.switch("claude", "default", ()).failed, ())
         sample = screenshot.SampleSettings()
         self.assertIsNone(sample.set_activity_ui(True))
-        self.assertIsNone(sample.set_server_enabled("mcp-server-logs", False))
+        self.assertTrue(sample.set_server_enabled("mcp-server-logs", False))
         self.assertIs(sample.read_settings(), screenshot.SAMPLE_HUB_SETTINGS)
 
     def test_window_image_renders_or_reads_the_screen(self) -> None:

@@ -51,6 +51,13 @@ class FlowToolsTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait(run_id), WAIT)
         return run_id
 
+    async def test_the_longest_request_follows_the_setting(self) -> None:
+        tools = FlowTools(self.engine, self.store, request_chars=8)
+        start = next(tool for tool in tools.tool_definitions() if tool.name == "flow__start")
+        self.assertEqual(start.input_schema["properties"]["request"]["maxLength"], 8)
+        refused = await tools.call_tool("flow__start", {"request": "read AB-123"})
+        self.assertTrue(refused.is_error)
+
     # --- the definitions ------------------------------------------------------------------------------------
 
     def test_it_is_a_tool_provider_with_the_five_flow_tools(self) -> None:

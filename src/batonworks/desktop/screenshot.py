@@ -104,8 +104,8 @@ class SampleSettings:
     def set_activity_ui(self, _enabled: bool) -> None:
         return None
 
-    def set_server_enabled(self, _server_id: str, _enabled: bool) -> None:
-        return None
+    def set_server_enabled(self, _server_id: str, _enabled: bool) -> bool:
+        return True
 
     def set_access(self, _server_id: str, _group: str, _env: str, _enabled: bool) -> None:
         return None

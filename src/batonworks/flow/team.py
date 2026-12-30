@@ -183,7 +183,7 @@ class Team:
             try:
                 written = await run_test_agent(
                     self.roster["test"], self.providers["test"], hub, task, max_rounds=call.budget.max_rounds_per_agent,
-                    output_tokens=self.limits.provider_output_tokens, result_chars=self.limits.tool_result_chars, redactor=self._redactor(),
+                    result_chars=self.limits.tool_result_chars, redactor=self._redactor(),
                 )
             except TestAgentFailed as failed:
                 return AgentResult(failed=str(failed)[:300])
@@ -192,7 +192,8 @@ class Team:
     async def _writer(self, call: AgentCall) -> AgentResult:
         """One Writer round: the coding CLI changes the files in the worktree. Its words are kept in the step, shown to nobody else."""
         request = build_writer_request(
-            str(call.inputs.get("plan") or ""), list(call.inputs.get("tests", [])), round_number=int(call.inputs.get("round", 1)),
+            self.roster["writer"].prompt, str(call.inputs.get("plan") or ""), list(call.inputs.get("tests", [])),
+            round_number=int(call.inputs.get("round", 1)),
             review=list(call.inputs.get("review", [])), check_failures=str(call.inputs.get("check_failures") or ""),
         )
         ran = await run_writer(self.writer_runner or "", request, Path(call.inputs["worktree"]), model=self.writer_model,

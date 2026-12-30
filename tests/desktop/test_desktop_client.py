@@ -61,7 +61,7 @@ class HubClientTest(unittest.TestCase):
         client, opener = self.client({
             "/dashboard/api/settings": settings, "/dashboard/api/settings/tracking": settings,
             "/dashboard/api/settings/bitnet": settings,
-            "/dashboard/api/settings/servers/other%20child": settings,
+            "/dashboard/api/settings/servers/other%20child": {**settings, "reloaded": True},
             "/dashboard/api/settings/servers/other%20child/access": settings,
         })
         read = client.read_settings()
@@ -75,7 +75,7 @@ class HubClientTest(unittest.TestCase):
 
         client.set_activity_ui(False)
         client.set_bitnet(True)
-        client.set_server_enabled("other child", True)
+        self.assertTrue(client.set_server_enabled("other child", True))  # the Hub applied it
         client.set_access("other child", "data", "prod", False)
         self.assertEqual([request[:3] for request in opener.requests], [
             ("GET", "/dashboard/api/settings", f"Bearer {TOKEN}"),
